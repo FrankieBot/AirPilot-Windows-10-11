@@ -10,17 +10,17 @@ La ausencia de gestos en estas fuentes no demuestra que el producto sea incapaz 
 
 ## Qué aportan los creadores
 
-Se revisaron las transcripciones automáticas de los tres primeros videos y los capítulos publicados de los otros dos. La tabla resume lo descrito por los autores. Las afirmaciones de rendimiento y precisión no se han reproducido en Mac. Los tiempos son puntos de entrada para volver a revisar la demostración.
+Se revisaron las transcripciones automáticas de los tres primeros videos y los capítulos publicados de los otros dos. La tabla resume lo descrito por los autores. La columna de pruebas se actualizó para la versión 0.2. Las afirmaciones de rendimiento y precisión no se han reproducido en Mac. Los tiempos son puntos de entrada para volver a revisar la demostración.
 
 | Referencia | Observación | Qué se puede probar aquí |
 | --- | --- | --- |
-| [Alex Finn · 02:32](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=152s) | Construye una comparación visual en Excalidraw y describe cómo cambia una instrucción al hablar. | Separar una pregunta de una orden de control. La conversación continua y la edición de diagramas están pendientes. |
+| [Alex Finn · 02:32](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=152s) | Construye una comparación visual en Excalidraw y describe cómo cambia una instrucción al hablar. | Separar una pregunta de una orden de control. Hay contexto de texto opcional y tareas que se pueden corregir. La conversación continua y la edición de diagramas están pendientes. |
 | [Alex Finn · 05:03](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=303s) | Pide traducción sobre video y contadores por interlocutor. | Traducir texto visible en un fotograma aprobado. La traducción de audio y el seguimiento de interlocutores quedan fuera de esta versión. |
 | [Alex Finn · 12:14](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=734s) | Describe probar software, anotar hallazgos y devolver comentarios al entorno de desarrollo. | El acceso Revisar solicita observaciones visibles. Guardar la respuesta como Markdown permite conservar una revisión. |
 | [Alex Finn · 19:00](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=1140s) | Relata una edición de CapCut mediante transcripción y eliminación de pausas. | El acceso CapCut pide localizar el control de transcripción. El ensayo marca una interfaz ficticia. No se modifican proyectos de video. |
-| [Alex Finn · 21:26](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=1286s) | Describe anotación y explicación de jugadas en video. | Señalar una región en una imagen fija y dibujar manualmente en Windows. No hay análisis continuo. |
+| [Alex Finn · 21:26](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=1286s) | Describe anotación y explicación de jugadas en video. | Pasar una marca de una imagen fija a la capa persistente y dibujar a mano. No hay análisis continuo. |
 | [Adam Stewart · 07:29](https://www.youtube.com/watch?v=u3q9B4JcaSg&t=449s) y [09:39](https://www.youtube.com/watch?v=u3q9B4JcaSg&t=579s) | Considera satisfactorios el conteo de dedos en Photo Booth y el juego de manos. Luego solicita instrucciones para aprender Blender. | Seguir manos en un módulo separado y ofrecer guía visual sin ejecutar acciones. |
-| [Dot CSV Lab · 02:11](https://www.youtube.com/watch?v=bdr2ttnrrq8&t=131s) y [10:05](https://www.youtube.com/watch?v=bdr2ttnrrq8&t=605s) | Corrige una instrucción sobre archivos y cuestiona si hacer clic siempre es la vía más eficiente. | Cancelar antes de F8 y usar órdenes directas para tareas simples. Sin borrado de archivos. |
+| [Dot CSV Lab · 02:11](https://www.youtube.com/watch?v=bdr2ttnrrq8&t=131s) y [10:05](https://www.youtube.com/watch?v=bdr2ttnrrq8&t=605s) | Corrige una instrucción sobre archivos y cuestiona si hacer clic siempre es la vía más eficiente. | Pausar el plan, sustituir pasos pendientes y cancelar antes de F8. Sin borrado de archivos. |
 | [Arsh Goyal · 02:40](https://www.youtube.com/watch?v=cUJUVNi-yb8&t=160s) | El autor incluye disposición de varias ventanas y personalización. | La organización automática se limita al tablero. |
 | [Chaen · 02:34](https://www.youtube.com/watch?v=ADOM9jRE2Xg&t=154s) | Enumera PowerPoint, calendario y borradores de correo. | Ejemplos futuros para guía visual con datos ficticios. No hay envío de correo. |
 

@@ -159,7 +159,7 @@ export class Board {
       e.preventDefault();this.paint(c);
     };
   }
-  async import(file){
+  async importFile(file){
     if(file.size>8000000)throw new Error('El máximo por archivo es de 8 MB.');
     const ext=file.name.split('.').pop().toLowerCase();
     if(ext==='md'||ext==='txt'){

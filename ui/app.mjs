@@ -1,18 +1,27 @@
+import {makeLayer,layerTools} from './layer.mjs';
+import {taskUI,transform} from './tasks.mjs';
 import {Board,$,icon,el} from './board.mjs';
 import {parse,actions} from './logic.mjs';
 import {Hands,describe,makeTracker} from './gesture.mjs';
 
-const token=location.hash.slice(1)||sessionStorage.getItem('pilot');
-const demo=location.pathname==='/demo'||!token;
-if(location.hash){history.replaceState({},'','/');sessionStorage.setItem('pilot',token)}
+const offline=location.protocol==='file:'||document.documentElement.hasAttribute('data-offline');
+const token=offline?null:location.hash.slice(1)||sessionStorage.getItem('pilot');
+const demo=offline||location.pathname==='/demo'||!token;
+if(!offline&&location.hash){history.replaceState({},'',location.pathname);sessionStorage.setItem('pilot',token)}
 let timed=null,epoch=0,busy=false,guide=false,model='',prefs='',language='es-PR',voice=null;
 let feed=null,screenCard=null,cam=null,tracker=null,camId='',camEpoch=0,sharing=0;
 const camera=$('webcam'),input=$('input'),modal=$('modal'),body=$('body');
 let demoTimer=0;
+let provider=demo?'demo':'ollama',remember=false,conversation=[];
+const backends=[['ollama','Ollama · 11434'],['studio','Compatible local · 1234'],['local','Compatible local · 8080']];
+function clearContext(){
+  conversation=[];remember=false;
+  mode(guide);
+}
 if(demo){
   model='Simulación';
   document.title='AirPilot · Simulación';
-  document.querySelector('.build').textContent='SIMULACIÓN';
+  document.querySelector('.build').textContent='SIMULACIÓN · 0.2';
   document.querySelector('.heading h1').textContent='Tablero de prueba';
 }
 const cursors=[...document.querySelectorAll('.hand')];
@@ -39,7 +48,7 @@ const errorText=e=>e.name==='NotAllowedError'?'Permiso denegado o selección can
 async function job(message,fn){
   if(busy){say('Hay una tarea en curso. Puedes detenerla antes de empezar otra.');return}
   const task=++epoch;busy=true;say(message,0);$('send').disabled=true;
-  try{await fn(()=>task===epoch)}
+  try{return await fn(()=>task===epoch)}
   catch(e){if(task===epoch)say(errorText(e),7400)}
   finally{if(task===epoch){busy=false;$('send').disabled=false}}
 }
@@ -79,6 +88,40 @@ async function edit(c){
   else {try{board.add('note',name,content.value);board.reset(false)}catch(e){say(e.message)}}
 }
 const board=new Board(edit,say),hands=new Hands(board);
+const layer=makeLayer({$,say});
+const tasks=taskUI({$,demo,execute:runStep,notify:say,stop});
+let pad=null;
+function mockAction(kind,value,target){
+  if(layerTools.includes(kind)||kind==='layer'){
+    layer.open(kind,value,target);
+    return;
+  }
+  if(kind==='notepad'){
+    pad=board.add('note','Bloc de notas · Simulación','');
+    board.reset(false);
+  } else if(kind==='write'){
+    if(!pad||!board.items.includes(pad))pad=board.add('note','Bloc de notas · Simulación','');
+    pad.node.hidden=false;pad.content.textContent+=(pad.content.textContent?'\n':'')+value;
+    board.choose(pad);board.reset(false);
+  }
+}
+async function runStep({kind,value},live=()=>true){
+  if(busy)throw new Error('Hay una operación pendiente.');
+  if(!live())return;
+  if(kind==='note'){board.add('note','Nota rápida',value);board.reset(false);return 'Nota creada'}
+  if(kind==='reset'){board.reset();return 'Tarjetas reunidas'}
+  if(['spin','left','zoom','shrink'].includes(kind)){
+    const c=board.current()?.mesh?board.current():[...board.items].reverse().find(c=>c.mesh&&!c.node.hidden);
+    transform(c,kind);board.choose(c);board.paint(c);return 'Modelo actualizado';
+  }
+  if(Object.hasOwn(actions,kind))return action(kind,value);
+  throw new Error('Paso no admitido.');
+}
+$('inkToggle').onclick=()=>{
+  if(demo&&layer.visible()){layer.close();return}
+  if(demo){tasks.pause();layer.open();return}
+  action('layer');
+};
 board.discard=async c=>{
   if(await show('Quitar tarjeta','Quitar',p=>{
     p('Se retirará «'+c.title+'» de la sesión. El archivo original se conserva. Si hiciste cambios, guarda una copia antes de quitar la tarjeta.');
@@ -88,7 +131,7 @@ $('new').onclick=()=>edit();$('reset').onclick=()=>board.reset();
 $('upload').onclick=()=>$('files').click();
 async function importFiles(files){
   let errors=[];
-  for(const f of files){try{await board.import(f)}catch(e){errors.push(errorText(e))}}
+  for(const f of files){try{await board.importFile(f)}catch(e){errors.push(errorText(e))}}
   board.reset(false);if(errors.length)say(errors[0]);
 }
 $('files').onchange=e=>{importFiles([...e.target.files]);e.target.value=''};
@@ -96,8 +139,10 @@ document.ondragover=e=>e.preventDefault();
 document.ondrop=e=>{e.preventDefault();if(!modal.open)importFiles([...e.dataTransfer.files])};
 function help(){
   return show('Guía rápida',null,p=>{
+    p('Anotar pantalla mantiene las marcas al cambiar de ventana. Elige Texto y pulsa sobre el lugar deseado. Usa flechas, recuadros o lápiz. Al soltar puedes volver a trabajar debajo de las marcas.');
+    p('Tareas permite preparar hasta ocho pasos. Puedes pausar y editar los pendientes. Prueba «abre el Bloc de notas y escribe Hola».');
     p('Control reconoce órdenes como «nota revisar propuesta», «abre calculadora», «escribe hola», «sube», «clic», «señala Prueba» y «dibuja». Antes de actuar en otra ventana te pide confirmación.');
-    p('Guía IA responde con el modelo de Ollama que elijas. Comparte una ventana para consultar un fotograma. La IA no controla Windows.');
+    p('Guía IA usa el servicio local que elijas. Para dar seguimiento, activa el contexto de tres turnos en Ajustes. Las respuestas nunca ejecutan órdenes.');
     p('Arrastra archivos MD, TXT, PNG, JPG, WebP, OBJ o GLB. Con el ratón puedes arrastrar, ampliar con la rueda y girar con Mayús. Con el teclado usa Tab, flechas, +, − y R.');
     p('Gestos experimentales. Junta índice y pulgar sobre una tarjeta para moverla. Mantén la pinza quieta un segundo y gira la muñeca. Usa dos pinzas para ampliar. Suelta con velocidad para ocultar.');
     p('Para atraer una tarjeta, apunta con pulgar e índice abiertos medio segundo y cierra el puño. Separa y junta rápidamente las palmas abiertas para reunir todo. También puedes escribir «ordena».');
@@ -108,40 +153,79 @@ $('help').onclick=help;
 function mode(isGuide) {
   guide=isGuide;
   $('control').classList.toggle('on',!guide);$('advise').classList.toggle('on',guide);
-  $('modeInfo').textContent=guide?(model||'Elegir modelo local'):'Órdenes directas';
+  $('modeInfo').textContent=guide?((model||'Elegir modelo local')+(remember?' · '+conversation.length+'/3':'')):'Órdenes directas';
   $('configModel').hidden=!guide;
-  $('tip').textContent=guide?(feed?'Verás una captura antes de consultar.':'Solo se comparte tu pregunta con Ollama.'):'Arrastra para mover   ·   Rueda para ampliar   ·   Mayús + arrastre para girar';
+  $('tip').textContent=guide?(feed?'Verás una captura antes de consultar.':(remember?'La guía puede usar los últimos tres turnos de texto.':'La guía recibe una pregunta por turno.')):'Arrastra para mover   ·   Rueda para ampliar   ·   Mayús + arrastre para girar';
   input.placeholder=guide?(feed?'¿Dónde está el control que necesito?':'Escribe una pregunta para tu IA local'):'Prueba «nota llamar al cliente» o «abre calculadora»';
   input.focus();
 }
 async function settings(){
-  let list=[],status='Abre Ollama desde Inicio y pulsa Volver a detectar.',languageBox,which,instructions;
-  try{list=(await post('models')).models;if(list.length)status='Solo se muestran modelos locales instalados. Elige uno con visión para analizar una ventana.'}
-  catch(e){status=errorText(e)+' '+status}
-  if(demo)status='Simulación activa. No se usa un modelo real ni se envía información a Ollama.';
-  let retry=false;
+  if(busy){say('Espera a que termine la tarea o pulsa Detener.');return false}
+  let languageBox,which,instructions,backend,check,requestId=0;
+  const originalModel=model,originalProvider=provider;
   const ok=await show('Ajustes de la sesión','Guardar',p=>{
-    which=select('Modelo de Ollama',[['','Sin modelo'],...list.map(m=>[m,m])],model);
-    p(status);const btn=el('button','','Volver a detectar');btn.onclick=()=>{retry=true;modal.close('no')};if(!demo)body.append(btn);
+    backend=select('Asistente',demo?[['demo','Simulación sin conexión']]:backends,provider);
+    which=select('Modelo',model?[[model,model]]:[['','Sin modelo']],model);
+    const hint=p(demo?'Las respuestas de prueba son plantillas. No se consulta ningún modelo.':
+      'Abre el servidor elegido y pulsa Detectar modelos. Debe escuchar en este PC. Comprueba que el servidor tampoco reenvíe tus datos a internet.');
+    if(!demo){
+      const detect=el('button','','Detectar modelos');body.append(detect);
+      backend.onchange=()=>{
+        ++requestId;detect.disabled=false;which.replaceChildren(new Option('Sin modelo',''));
+        hint.textContent='Pulsa Detectar modelos para consultar el puerto seleccionado.';
+      };
+      detect.onclick=async()=>{
+        const id=++requestId,choice=backend.value;
+        hint.textContent='Buscando modelos locales…';detect.disabled=true;
+        try{
+          const list=(await post('models',{provider:choice})).models;
+          if(id!==requestId)return;
+          which.replaceChildren(new Option('Sin modelo',''));
+          for(const m of list)which.add(new Option(m,m,false,choice===originalProvider&&m===originalModel));
+          hint.textContent=list.length?'Selecciona un modelo con visión para consultar imágenes.':'El servicio no devolvió modelos utilizables.';
+        }catch(e){if(id===requestId)hint.textContent=errorText(e)}
+        finally{if(id===requestId)detect.disabled=false}
+      };
+    }
     languageBox=select('Idioma de dictado',[['es-PR','Español · Puerto Rico'],['es-US','Español · EE. UU.'],['en-US','English · US']],language);
     instructions=entry('Preferencias para las respuestas','textarea',prefs,500);instructions.rows=2;
-    p('Estos ajustes se descartan al salir.');
+    const lab=el('label');check=el('input');check.type='checkbox';check.checked=remember;
+    lab.append(check,document.createTextNode(' Usar los últimos tres turnos de texto.'));body.append(lab);
+    p('No se reutilizan imágenes. Detener, desactivar el contexto o cambiar de modelo borra el historial de la guía. Las tarjetas visibles se conservan.');
+    const erase=el('button','','Olvidar conversación');erase.onclick=()=>{check.checked=false;clearContext();erase.textContent='Contexto borrado';erase.disabled=true};body.append(erase);
   });
-  if(retry)return settings();
-  if(ok){model=which.value;language=languageBox.value;prefs=instructions.value;mode(guide)}
+  requestId++;
+  if(ok){
+    if(backend.value!==provider||which.value!==model||!check.checked)conversation=[];
+    model=which.value;provider=backend.value;language=languageBox.value;prefs=instructions.value;
+    remember=check.checked;mode(guide);
+  }
   return ok;
 }
 $('control').onclick=()=>mode(false);$('advise').onclick=()=>{mode(true);if(!model)settings()};
 $('settings').onclick=$('configModel').onclick=settings;
-async function action(kind,value='') {
+async function action(kind,value='',point=null,target=null) {
   if(busy){say('Termina o detén la orden anterior.');return}
+  if(kind==='mark'&&(value.length>90||!value.trim()||/[\u0000-\u001f]/.test(value)))throw new Error('Usa una etiqueta de 1 a 90 caracteres.');
+  if(demo&&(layerTools.includes(kind)||kind==='layer')){
+    mockAction(kind,value,target);
+    return 'Capa de prueba';
+  }
   const [title,detail]=actions[kind], targeted=!['notepad','calculator','paint'].includes(kind);
+  const revision=epoch;
   if(!await show(title,demo?'Simular':targeted?'Preparar F8':'Abrir',p=>{
-    p(demo?'Es un ensayo. La orden no saldrá del tablero.':detail);if(value)body.append(el('pre','',value));
+    p(demo?'Es un ensayo. La orden no saldrá del tablero.':point?
+      'Apunta al mismo monitor compartido y pulsa F8. La posición se estima a partir del fotograma. Confirma que la vista no haya cambiado.':detail);
+    if(value)body.append(el('pre','',value));
     if(targeted&&!demo)p('Tienes 16 segundos para confirmar en la ventana de destino. Esc cancela.');
-  }))return;
-  job(targeted?'Activa el destino y pulsa F8. Esc cancela.':'Abriendo…',async live=>{
-    const result=await post('action',{kind,value,approve:true});if(live())say(result.message);
+  })||revision!==epoch)return;
+  return job(targeted?'Activa el destino y pulsa F8. Esc cancela.':'Abriendo…',async live=>{
+    const result=await post('action',{kind,value,approve:true,...(point?{point}:{})});
+    if(!live())return;
+    if(demo)mockAction(kind,value,target);
+    say(result.message);
+    if(result.cancelled)return;
+    return demo?'Simulado':'Enviado · comprueba el resultado';
   });
 }
 $('draw').onclick=()=>action('draw');$('mark').onclick=()=>{mode(false);input.value='señala ';input.focus()};
@@ -186,7 +270,7 @@ async function screen() {
     panel.append(menu);screenCard=board.add('capture','Vista en directo',panel);
     screenCard.close=endScreen;board.reset(false);mode(true);
     label('screen','Dejar de compartir');$('screen').classList.add('live');
-    say('Solo verás la vista previa. Cada fotograma para Ollama requiere tu aprobación.');
+    say('Solo verás la vista previa. Cada fotograma que recibe el modelo requiere tu aprobación.');
   }catch(e){stream?.getTracks().forEach(t=>t.stop());if(id===sharing)endScreen();say(errorText(e))}
 }
 $('screen').onclick=screen;
@@ -202,19 +286,40 @@ async function ask(text){
   if(!model){input.value=text;if(!await settings()||!model)return}
   if(board.items.length+(feed?2:1)>24){say('Libera espacio en el tablero antes de consultar.');return}
   const snapshot=feed?capture():null;
+  const surface=feed;
+  const fullMonitor=!demo&&feed?.srcObject?.getVideoTracks()[0]?.getSettings()?.displaySurface==='monitor';
+  const ratio=fullMonitor?feed.videoWidth/feed.videoHeight:null;
+  const queryEpoch=epoch;
   if(snapshot&&!await show('Revisar fotograma','Consultar en local',p=>{
     const img=el('img');img.src=snapshot;img.alt='Imagen exacta que verá el modelo';body.append(img);
     p(demo?'Ejemplo ficticio. La respuesta se genera con una plantilla local.':'Se enviará esta imagen con tu pregunta a '+model+' en este PC. Revisa que no contenga datos sensibles.');
   }))return;
+  if(queryEpoch!==epoch||surface!==feed){say('Cambió la pantalla compartida. Vuelve a revisar la consulta.');return}
   input.value='';
   job('Consultando a '+model+'…',async live=>{
-    const result=await post('ask',{text,model,prefs,frame:snapshot?.split(',')[1]});
-    if(!live())return;
+    const result=await post('ask',{text,model,provider,prefs,remember,history:remember?conversation:[],frame:snapshot?.split(',')[1]});
+    if(!live()||!result.answer)return;
+    if(remember){
+      conversation=[...conversation,{question:text.slice(0,1200),answer:result.answer.slice(0,1200)}].slice(-3);
+      mode(guide);
+    }
     if(snapshot&&Number.isFinite(result.x)){
       const frame=el('div','frame'),img=el('img'),pin=el('div','pin');
       img.src=snapshot;img.alt='Fotograma consultado';pin.style.left=result.x+'%';pin.style.top=result.y+'%';
       frame.append(img,pin);
-      const still=board.add('capture','Ubicación estimada',frame);
+      const holder=el('div'),quick=el('div','quick'),place=el('button','',demo||fullMonitor?'Mostrar en la capa':'Marcar a mano');
+      place.onclick=async()=>{
+        let field;
+        if(!await show('Texto sobre la pantalla','Continuar',p=>{
+          field=entry('Etiqueta','input',result.answer.slice(0,90).replace(/\s+/g,' '),90);
+          p(demo?'La etiqueta quedará visible en el tablero de prueba.':fullMonitor?'Usa el monitor original. Las coordenadas son aproximadas.':'Elige el punto con el ratón y confirma con F8.');
+        }))return;
+        if(!field.value.trim())return;
+        const position=fullMonitor&&feed===surface?{x:result.x,y:result.y,ratio}:null;
+        await action('mark',field.value.trim(),position,pin);
+      };
+      quick.append(place);holder.append(frame,quick);
+      const still=board.add('capture','Ubicación estimada',holder);
       still.close=()=>board.remove(still);
     }
     board.add('note','Respuesta · '+model,result.answer);board.reset(false);say('Respuesta lista. Confirma las indicaciones antes de usarlas.');
@@ -224,8 +329,15 @@ async function submit(){
   const raw=input.value.trim();if(!raw)return;
   const {kind,value}=parse(raw);
   if(kind==='stop'){stop();return}
+  if(!guide&&kind==='pause'){tasks.pause();return}
+  if(!guide&&kind==='resume'){tasks.resume();return}
+  if(!guide&&kind==='tasks'){tasks.show();return}
+  if(tasks.active()){tasks.pause();say('Tarea pausada. Revisa la nueva orden antes de enviarla.');return}
   if(busy){say('Hay una tarea pendiente. Puedes detenerla.');return}
   if(guide){await ask(raw);return}
+  if(/;|\s+y luego\s+|^abre (?:el )?bloc de notas\s+y\s+escribe\s+/iu.test(raw)){
+    tasks.prepare(raw);input.value='';return;
+  }
   if(kind==='ask'&&value===raw){say('Orden no reconocida. Abre Guía IA para hacer una pregunta o Guía para ver las órdenes.',6500);return}
   if(kind==='ask'){mode(true);await ask(value);return}
   input.value='';
@@ -234,7 +346,7 @@ async function submit(){
   else if(kind==='reset')board.reset();
   else if(kind==='camera')await startCamera();
   else if(kind==='screen')await screen();
-  else if(Object.hasOwn(actions,kind))await action(kind,value);
+  else await runStep({kind,value});
 }
 $('form').onsubmit=e=>{e.preventDefault();submit().catch(e=>say(errorText(e)))};
 
@@ -353,7 +465,7 @@ $('mic').onclick=async()=>{
 };
 function stop(){
   epoch++;busy=false;$('send').disabled=false;if(modal.open)modal.close('no');
-  endVoice();endCamera();endScreen();
+  tasks.cancel();layer.close();endVoice();endCamera();endScreen();clearContext();
   if(token)post('stop').catch(()=>say('Servicio desconectado. Revisa la consola de AirPilot.'));
   say('Sensores apagados. Se cancelaron las órdenes pendientes.');
 }
@@ -372,16 +484,17 @@ document.addEventListener('keydown',e=>{
 });
 $('exit').onclick=async()=>{
   if(!await show('Salir de AirPilot','Salir',p=>p('Se cerrará esta sesión. Guarda las notas que quieras conservar antes de salir.')))return;
-  stop();sessionStorage.removeItem('pilot');
+  stop();if(!offline)sessionStorage.removeItem('pilot');
   if(token)await post('exit').catch(()=>{});
   document.body.replaceChildren(el('p','bye','Sesión cerrada. Ya puedes cerrar esta ventana.'));
   window.close();
 };
-window.addEventListener('pagehide',()=>{endVoice();endCamera();endScreen();if(token)post('stop').catch(()=>{})});
+window.addEventListener('pagehide',()=>{tasks.cancel();layer.close();endVoice();endCamera();endScreen();if(token)post('stop').catch(()=>{})});
 if(token)setInterval(()=>post('ping').catch(()=>say('Servicio local desconectado. Vuelve a abrir AirPilot.')),30000);
 
 
 function demoAnswer(data){
+  if(data.history?.length&&/anterior|pregunt[eé]|recuerda/i.test(data.text))return {answer:'Simulación · Tu pregunta anterior fue «'+data.history.at(-1).question+'».'};
   if(!data.frame)return {answer:'Esta respuesta es simulada. Prueba «Pantalla de ejemplo» y elige «Señalar». No se ha ejecutado ningún modelo.'};
   if(/tradu/i.test(data.text))return {answer:'Ejemplo de traducción · Transcript → Transcripción. Export → Exportar. Preview → Vista previa.',x:17,y:39};
   return {answer:'Ejemplo de orientación · La pestaña de transcripción está en el panel izquierdo. Antes de aplicar cambios, revisa las pausas en la línea de tiempo.',x:17,y:39};
@@ -433,5 +546,5 @@ function demoHands(){
 if(demo){
   label('camera','Simular gestos');label('screen','Pantalla de ejemplo');
   $('mic').title='Ensayar dictado sin micrófono';
-  $('tip').textContent='Simulación sin sensores ni IA · Prueba los gestos o la pantalla de ejemplo';
+  $('tip').textContent='Simulación · Prueba Anotar pantalla y cambia del editor a las notas';
 }

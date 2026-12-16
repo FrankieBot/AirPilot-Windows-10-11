@@ -1,8 +1,8 @@
-# Verificación técnica · AirPilot 0.1
+# Verificación técnica · AirPilot 0.2
 
 ## Estado al 16 de diciembre de 2026
 
-Se ejecutaron **38 pruebas automatizadas en modo aislado**, 24 con Python y 14 con Node. Pasaron las 38. Se revisó también la interfaz en un navegador con datos ficticios. Ningún resultado constituye una prueba con cámara física, micrófono, captura de escritorio, una instancia real de Ollama o una ventana de producción.
+Se ejecutaron **75 pruebas automatizadas en modo aislado**, 47 con Python y 28 con Node. Pasaron las 75. Se revisó también la interfaz en un navegador con datos ficticios. Ningún resultado constituye una prueba con cámara física, micrófono, captura de escritorio, una instancia real de Ollama o una ventana de producción.
 
 ### Cómo repetir la comprobación sin dispositivos
 
@@ -10,10 +10,10 @@ Desde una terminal en la carpeta del proyecto, con Python 3.10 o superior y Node
 
 ```powershell
 python -B -m unittest discover -v -s tests
-node --test --test-reporter=spec tests/board.test.mjs
+node --test --test-reporter=spec tests/board.test.mjs tests/tasks.test.mjs
 ```
 
-Node es necesario únicamente para ejecutar las pruebas de JavaScript. La aplicación usa módulos ES en el navegador. Las pruebas no requieren instalar paquetes. En un equipo sin Windows, el caso específico de edición Win32 se omite.
+Si editas la interfaz, vuelve a generar el archivo portátil con `python -B offline_demo.py` antes de probar. La prueba de reproducibilidad compara el archivo con el resultado de ensamblar los módulos. Node es necesario únicamente para ejecutar las pruebas de JavaScript. La aplicación usa módulos ES en el navegador. Las pruebas no requieren instalar paquetes. En un equipo sin Windows, el caso específico de edición Win32 se omite.
 
 | Grupo | Cobertura | Evidencia y límite |
 | --- | --- | --- |
@@ -23,23 +23,36 @@ Node es necesario únicamente para ejecutar las pruebas de JavaScript. La aplica
 | Edición de prueba | 1 caso | Un control EDIT oculto del propio proceso recibió texto Unicode. La identidad y el foco fueron simulados. La prueba rechazó reemplazar una selección existente. |
 | Modo demostración | 2 casos | Denegación en el servidor y cabeceras de permisos para los tres sensores. |
 | Tablero | 14 casos | Intenciones, límites, OBJ y GLB, malla de muestra y gestos con coordenadas sintéticas. |
-| Revisión manual | Adicional | Se comprobó en navegador el tablero, la nota por texto, ocultar y reunir, el rechazo de una orden no admitida, la confirmación previa, la parada, el giro 3D, la entrada de voz ficticia y el marcador de la pantalla de ejemplo. |
+| Capa nativa simulada | 16 casos | Proyección, límites, coordenadas negativas, cancelación, historial, estilos de paso de clics y ciclo de vida del proceso. Se sustituyeron las funciones Win32 de la capa por dobles de prueba. |
+| Adaptadores de IA | 5 casos | Proveedores locales simulados, imágenes, historial de texto y bloqueo de destinos no admitidos. |
+| HTML portátil | 2 casos | Integridad del HTML, huella del script incorporado y exclusión de adaptadores de red y dispositivos. |
+| Tareas y capa de navegador | 14 casos | Edición y pausa, acciones no permitidas, cancelación tardía, formas, deshacer, zoom, giro y liberación del ratón. |
+| Revisión manual | Adicional | Se comprobó en navegador el tablero, la nota por texto, ocultar y reunir, el rechazo de una orden no admitida, la confirmación previa, la parada, el giro 3D, la entrada de voz ficticia y el marcador de la pantalla de ejemplo. En la versión 0.2 se mantuvieron tres marcas al cambiar del editor ficticio al bloc y se comprobó que el campo de abajo seguía aceptando texto. Se probó una pausa tras el primer paso de cuatro, se sustituyeron los tres restantes por una nota y se creó una sola vez. |
 
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
 2. **Control**. `ui/logic.mjs` reconoce una gramática corta. `desktop/native.py` valida otra vez la acción, los argumentos y el tipo de destino. F8 se registra temporalmente cuando se prepara una acción sobre otra ventana. El sistema puede ignorar mensajes Win32 y algunas aplicaciones elevadas pueden impedirlos. Solicitar una acción no comprueba su efecto.
-3. **Guía**. `desktop/brain.py` usa únicamente el puerto local 11434. Solo acepta un modelo instalado que supere el filtro local. La respuesta se reduce a texto y, si hay imagen, dos coordenadas opcionales en porcentaje. Nunca se interpreta como código, HTML ni una orden del sistema. La precisión del punto depende del modelo. El primer uso real requiere verificar la configuración y privacidad de la instancia local de Ollama.
+3. **Guía**. `desktop/brain.py` admite Ollama en 11434 y dos opciones locales en 1234 y 8080. Estas últimas requieren GET `/v1/models` y POST `/v1/chat/completions` sin claves, imágenes en URL de datos para visión y JSON con el campo `answer`. Las conexiones se restringen a 127.0.0.1 y no cambian de destino automáticamente. El operador debe verificar si el servicio elegido reenvía las peticiones a terceros. Solo se aceptan identificadores devueltos por ese servicio que pasen el filtro. La respuesta se reduce a texto y, si hay imagen, dos coordenadas opcionales en porcentaje. Nunca se interpreta como código, HTML ni una orden del sistema. La precisión del punto depende del modelo. El primer uso real requiere verificar la configuración y privacidad del servicio local seleccionado.
 4. **Cámara**. `desktop/hands.py` admite una descarga opcional del paquete @mediapipe/tasks-vision 0.10.14 de npm y el modelo Hand Landmarker float16 v1 de Google. Verifica la integridad SHA-512 contra los metadatos de npm y crea un inventario SHA-256 de la caché. La primera descarga del modelo confía en HTTPS y su ubicación versionada. La caché queda en el equipo. `ui/gesture.mjs` transforma los puntos en acciones de tablero, sin salida de ratón de Windows.
-5. **Datos**. No hay telemetría de la aplicación, registro de contenido ni reintento automático de operaciones. Los nombres de archivos, notas y fotogramas se mantienen en la sesión. La voz del navegador es opcional y puede transmitirse al proveedor de reconocimiento. Compartir con Ollama una imagen en la que aparezca la vista previa de cámara también compartiría esos píxeles.
+5. **Datos**. No hay telemetría de la aplicación, registro de contenido ni reintento automático de operaciones. Los nombres de archivos, notas y fotogramas se mantienen en la sesión. La voz del navegador es opcional y puede transmitirse al proveedor de reconocimiento. Compartir con el modelo una imagen en la que aparezca la vista previa de cámara también compartiría esos píxeles.
 6. **Cancelación**. Se rechazan solicitudes duplicadas con el mismo identificador y se acepta una operación prolongada por vez. Detener descarta respuestas posteriores y cierra sensores. Una operación externa ya aceptada puede terminar. No existe reversión automática de clics.
+
+## Capas persistentes de Windows
+
+El proceso de AirPilot inicia un auxiliar de anotación solo tras aprobar la acción y confirmar con F8. Se comunica mediante JSON por canales privados. Si se pierde la conexión con el proceso principal, la capa se cierra. No hay servidor de anotaciones en otro puerto.
+
+- Cada monitor elegido mantiene una superficie transparente para las últimas 96 marcas. Se aplica la combinación de estilos de Windows para capa, transparencia de clics y ausencia de activación. Si la aplicación no puede verificar esos estilos, descarta la ventana.
+- Una segunda superficie temporal recibe un único trazo. Se retira al soltar, cancelar o vencer el tiempo. Solo la barra permanece interactiva.
+- El marcador de un modelo requiere confirmación adicional. En un monitor completo se validan las coordenadas y la proporción de imagen. En una ventana se elige el punto con el ratón. Dos monitores de la misma proporción no se distinguen automáticamente.
+- Las pruebas de la capa usan funciones simuladas de Windows y un escritorio ficticio en el navegador. Faltan pruebas de activación de F8, orden de ventanas, paso de clics y composición con DPI mixtos sobre aplicaciones reales.
 
 ## REA y método de comparación
 
-REA analizó cinco módulos JavaScript propios, con cero errores de análisis sintáctico. La cobertura semántica fue parcial. Este análisis no certifica seguridad, equivalencia ni comportamiento del programa de Mac.
+REA analizó siete módulos JavaScript propios, con cero errores de análisis sintáctico. La cobertura semántica fue parcial. Este análisis no certifica seguridad, equivalencia ni comportamiento del programa de Mac.
 
-- Huella del directorio UI obtenida por REA — `c7858b0952194a7169ba1902272ee77905a348f5b2a8093df259f86ff723e5e7`.
-- Evidencia local del análisis — `ev_d705e32c8603199eb79e6ddcfe46e1dcf1caea0ff34cc8d1efcdc507f6be75bc`.
+- Huella del directorio UI obtenida por REA — `5c80d2a6985b8f202b334831417826f40fd5993ca4c9a64f2c751b3da4d182da`.
+- Evidencia local del análisis — `ev_a994650ae12ac1bc041e9fb44f0cf4602c255fbc5db0cc57ff96bace42aa503e`.
 - Pregunta pendiente — `unk_8fab5bc1acecc8e612ab3ee96a12b9636ce43845b7df50c1c4cb04a073e5bc58`. Falta observar si Skydive ofrece un tablero espacial manejable con ambas manos.
 
 ## Próxima validación con autorización

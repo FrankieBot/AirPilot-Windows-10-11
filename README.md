@@ -1,23 +1,38 @@
 # AirPilot para Windows
 
-Asistente experimental de escritorio y tablero de gestos. Versión 0.1 · 16 de diciembre de 2026.
+**Versión 0.2 · 16 de diciembre de 2026**
 
-AirPilot es una implementación independiente. El tablero es propio, el control de Windows acepta un conjunto pequeño de órdenes y la guía visual opcional funciona con un modelo local. No incluye el motor de Skydive, una cuenta de ChatGPT ni código de Friday.
+AirPilot es un asistente independiente de escritorio. Tiene una capa para escribir y dibujar sobre aplicaciones, tareas por pasos, guía visual opcional y un tablero con gestos. No incluye el motor de Skydive, una cuenta de ChatGPT ni código de Friday.
 
-## Empieza por la simulación
+## Prueba la capa en un minuto
 
-1. Descarga el [ZIP de la rama principal](https://github.com/FrankieBot/AirPilot-Windows/archive/refs/heads/main.zip) con tu sesión de GitHub abierta. Extrae la carpeta completa en una ubicación con permiso de escritura.
-2. Haz doble clic en **Probar.cmd**. Necesitas Windows, Python 3.10 o superior con Tk y un navegador reciente. En el equipo de desarrollo se detectó Python 3.14. La consola ejecuta el servicio local mientras el tablero está abierto.
-3. Pulsa **Simular gestos**. El nudo se desplaza, gira y cambia de tamaño con coordenadas generadas para la prueba. Pulsa **Reunir tarjetas** en la barra izquierda para restaurar la vista.
-4. Pulsa **Pantalla de ejemplo → Enviar → Consultar en local**. Un marcador identifica la transcripción en un editor ficticio. La respuesta está predefinida.
-5. Pulsa **Dictar por voz → Enviar** para crear una nota de ejemplo. En **Control** escribe «abre calculadora» y elige **Simular**. Verás una confirmación de ensayo.
-6. Usa el botón de salida para cerrar. Las notas están en memoria. Guarda las que quieras conservar con la flecha de descarga.
+Descarga [AirPilot-Demo.html](./AirPilot-Demo.html) con el botón de descarga de GitHub o extrae el [ZIP completo](https://github.com/FrankieBot/AirPilot-Windows/archive/refs/heads/main.zip). Abre el archivo HTML en Chrome o Edge. También puedes usar **Probar.cmd** en la carpeta extraída.
 
-**Probar.cmd** bloquea la cámara, el micrófono y la captura de pantalla mediante permisos del navegador. El servidor rechaza acciones de escritorio, instalaciones y peticiones al modelo. Puedes abrir archivos por tu cuenta y descargar tus notas.
+1. Pulsa **Anotar pantalla**. Aparece un editor ficticio con una marca sobre la transcripción.
+2. Escribe «Revisar el corte», pulsa **Texto** y haz clic en la línea de tiempo. Usa **Flecha**, **Marco** o **Lápiz** y arrastra para dibujar.
+3. Cambia a **Notas** en la barra. Pulsa **Insertar ejemplo** o escribe. Puedes seguir trabajando debajo de las marcas. Arrastra la barra desde la palabra Capa para moverla.
+4. Prueba **Deshacer**, **Limpiar** y **Usar apps**. La X de la barra quita la capa. **Detener** también cancela las tareas.
+5. Pulsa **Tareas → Girar modelo → Revisar pasos → Iniciar**. Pausa, edita los pasos pendientes y continúa. También puedes ensayar «abre el Bloc de notas y escribe Revisar el viernes» en **Control**.
+6. Para ensayar una indicación visual, usa **Pantalla de ejemplo → Enviar → Consultar en local → Mostrar en la capa**. Revisa y edita el texto antes de confirmar.
 
-## Uso con dispositivos reales
+La demo funciona dentro de la página, sin instalar Python ni conectarse a internet. Los ejemplos de dictado y respuestas se generan a partir de plantillas. El archivo HTML excluye los adaptadores de dispositivos y red. El tablero admite archivos que selecciones manualmente. Guarda las notas que quieras conservar antes de salir.
 
-**Iniciar.cmd** habilita la versión experimental. La cámara, la voz y el acceso a la pantalla empiezan apagados. Este modo aún requiere validación con dispositivos y aplicaciones reales.
+## Capa nativa de Windows
+
+**Iniciar.cmd** abre el modo experimental de Windows con Python 3.10 o superior, Tk y un navegador reciente. La cámara, la voz y la captura de pantalla empiezan apagadas. Este modo sigue pendiente de validación sobre aplicaciones reales.
+
+- Pulsa **Anotar pantalla**, revisa el aviso, apunta al monitor elegido y presiona **F8**. La capa transparente se sitúa sobre las aplicaciones del escritorio normal. No requiere grabar la pantalla.
+- Desde Control puedes usar «escribe en pantalla Revisar la fecha», «dibuja una flecha» o «dibuja un marco». Confirma con F8 antes de 16 segundos. El límite desde Control es de 90 caracteres por etiqueta y desde la barra es de 160.
+- Cada gesto usa una superficie temporal de entrada. Al soltar el ratón vuelve a poder usarse la aplicación inferior. **Esc**, clic derecho, **Usar apps** o 25 segundos sin terminar cancelan el trazo. La barra ocupa el área donde está situada. Arrástrala desde AirPilot si tapa un control.
+- Las marcas permanecen al cambiar de aplicación. Están ancladas al monitor y no siguen automáticamente al contenido al mover o desplazar una ventana. Repite la activación en otro monitor para cambiar el destino. Se guardan hasta 96 marcas por monitor. **Limpiar** afecta el monitor activo y **Cerrar** retira todas las capas.
+- En **Guía IA** puedes consultar un fotograma aprobado y llevar una sugerencia a la pantalla. Si compartiste todo el monitor se calcula la posición proporcionalmente. Comprueba que sea el mismo monitor y que el contenido no haya cambiado. En una ventana o pestaña indica manualmente el punto. Un cambio de proporción superior al 2 % bloquea la proyección automática.
+- La capa podría no verse en escritorios seguros, ventanas privilegiadas, pantalla completa exclusiva u otras ventanas que se fuercen al frente. El paso de clics, el orden de las ventanas y el uso de monitores con escalas DPI distintas aún deben comprobarse en condiciones reales.
+
+## Tareas y guía
+
+**Tareas** acepta de 1 a 8 órdenes. Usa una por línea, un punto y coma o «y luego». El plan se revisa antes de empezar. Cada acción sobre Windows conserva su propia confirmación. Los clics, las consultas a la IA y la activación de sensores están fuera de las secuencias. Puedes pausar, cambiar lo pendiente u omitir un paso. Una acción ya enviada puede terminar aunque pauses. Cerrar el panel pausa la tarea.
+
+En **Ajustes**, elige el servicio, pulsa **Detectar modelos**, selecciona uno y guarda. Si lo autorizas, la guía reutiliza los últimos tres turnos de texto, con un máximo de 1,200 caracteres por intervención y sin imágenes anteriores. Al cambiar de modelo, desactivar el contexto, pulsar **Olvidar conversación** o **Detener** se elimina este historial. Las tarjetas creadas siguen disponibles hasta retirarlas o cerrar la sesión.
 
 | Función | Cómo usarla | Límite actual |
 | --- | --- | --- |
@@ -26,10 +41,10 @@ AirPilot es una implementación independiente. El tablero es propio, el control 
 | Control | Prueba «abre calculadora», «abre Paint» o «abre el Bloc de notas». | Se pide confirmación. El servicio no admite comandos de consola ni rutas arbitrarias. |
 | Escribir | Escribe «escribe Buenos días». Confirma, activa el Bloc de notas, coloca el cursor en el editor y pulsa F8. | Una línea de hasta 500 caracteres. Se rechaza una selección activa. Prueba primero con un documento vacío. |
 | Clic y desplazamiento | En Control usa «clic», «sube» o «baja». Activa el destino, apunta con el ratón y pulsa F8. | Clic en Bloc de notas, Paint o Calculadora. Desplazamiento también en Word, Excel, Chrome, Edge, Firefox, Acrobat Reader y LibreOffice. Algunas apps pueden ignorar el mensaje. |
-| Anotación | Escribe «señala Revisar aquí» o «dibuja». Confirma, elige el monitor con el puntero y pulsa F8. | La etiqueta dura 5 segundos. En dibujo, arrastra, usa clic derecho para limpiar y Esc para salir. El dibujo se cierra a los 90 segundos. |
+| Anotación | Escribe «señala Revisar aquí» o «dibuja». Confirma, elige el monitor con el puntero y pulsa F8. | Las marcas persisten hasta retirarlas o cerrar la capa. |
 | Voz | Activa el micrófono tras leer el aviso o dicta en el cuadro con Windows + H. El idioma inicial es español de Puerto Rico. | Una frase por turno. El reconocimiento del navegador puede procesar el audio en línea. Las preguntas se revisan antes de enviar. |
-| Guía IA | Abre Ollama en Windows. En Ajustes selecciona un modelo instalado. Escribe una pregunta. | El modelo aconseja. Su respuesta no activa órdenes. Cada consulta es independiente. No se inicia Ollama ni se descargan modelos de lenguaje automáticamente. |
-| Visión | Elige **Compartir pantalla** y selecciona una ventana de prueba. Prueba Señalar, Traducir, Revisar o CapCut. Revisa la imagen antes de enviarla a un modelo con visión. | Solo un fotograma por consulta. El punto aparece sobre una copia de la imagen. El programa no escucha el audio del sistema ni edita videos. |
+| Guía IA | Elige Ollama en 11434 o un servidor local compatible con Chat Completions en 1234 o 8080. | El modelo aconseja. Su respuesta no activa órdenes. El historial es opcional. No se inicia Ollama ni se descargan modelos de lenguaje automáticamente. |
+| Visión | Elige **Compartir pantalla** y selecciona una ventana de prueba. Prueba Señalar, Traducir, Revisar o CapCut. Revisa la imagen antes de enviarla a un modelo con visión. | Solo un fotograma por consulta. El punto aparece en la copia y puede trasladarse a la capa bajo confirmación. El programa no escucha el audio del sistema ni edita videos. |
 | Manos | Usa **Activar gestos**. La primera vez, autoriza la descarga del motor y permite la cámara. La tecla C fuera de un campo de texto cambia de cámara. | El seguimiento opera dentro del tablero. Hace falta calibrar los umbrales con cámara real. El ratón funciona sin descargas ni cámara. |
 
 ## Gestos y ratón
@@ -43,10 +58,10 @@ AirPilot es una implementación independiente. El tablero es propio, el control 
 
 ## Privacidad y parada
 
-El servidor solo escucha en 127.0.0.1, en un puerto aleatorio. No compartas la dirección de inicio. El tablero conserva las tarjetas en memoria hasta cerrar o recargar. No hay sincronización con una nube ni guardado automático de notas, capturas o grabaciones. Los programas externos y el navegador tienen sus propias políticas.
+Solo el modo con Python necesita un servidor. Este escucha en 127.0.0.1, en un puerto aleatorio. No compartas la dirección de inicio. El tablero conserva las tarjetas en memoria hasta cerrar o recargar. No hay sincronización con una nube ni guardado automático de notas, capturas o grabaciones. Los programas externos y el navegador tienen sus propias políticas.
 
 - **Detener** o dos pulsaciones de Esc en un segundo, con el tablero activo, apagan los sensores y cancelan órdenes pendientes. Mientras el control de Windows espera F8, un Esc o 16 segundos sin confirmar cancelan la acción.
-- Detener descarta la respuesta pendiente. Ollama puede terminar una inferencia ya iniciada. Deshacer una edición realizada corresponde a la aplicación de destino. Nunca pruebes un clic sobre una operación sensible.
+- Detener cierra las capas y descarta la respuesta pendiente. El servicio de IA puede terminar una inferencia ya iniciada. Deshacer una edición realizada corresponde a la aplicación de destino. Nunca pruebes un clic sobre una operación sensible.
 - Para salir usa el botón de encendido. Si cierras la ventana sin salir, el servidor se apaga tras unos tres minutos sin actividad. También puedes cerrar la consola con Ctrl+C. No se crea un servicio de inicio automático.
 - Los componentes de gestos se guardan localmente en `vendor/hands-0.10.14` y quedan excluidos de Git. Para retirarlos, cierra AirPilot y quita esa carpeta. Haz una copia de tus notas antes de actualizar o sustituir la carpeta del proyecto.
 

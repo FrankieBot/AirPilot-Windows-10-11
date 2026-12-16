@@ -95,6 +95,58 @@ dialog img{max-width:100%;max-height:32vh;display:block;margin:auto}
 
 .quick{display:flex;flex-wrap:wrap;justify-content:center;padding:5px}
 .quick button{padding:7px;color:#acfee3;font-size:13px}
+#stop,#inkToggle{position:relative;z-index:115}
+#inkToggle{background:#153636;border:1px solid #307765;color:#94ffe2;padding-inline:14px}
+#inkToggle.live{background:var(--aqua);color:#102f31}
+#inkCanvas{position:fixed;inset:0;width:100vw;height:100vh;z-index:110;pointer-events:none;touch-action:none}
+#inkCanvas.editing{cursor:crosshair;pointer-events:auto}
+#inkPanel{position:fixed;z-index:112;top:76px;left:max(10px,calc(50vw - 360px));width:min(720px,98vw);padding:8px 12px;background:#101c2efc;border:1px solid #638da7;border-radius:16px;box-shadow:0 18px 50px #01061288}
+.inkRow{gap:4px;flex-wrap:wrap}
+.inkRow+.inkRow{margin-top:5px}
+.inkRow button,#fakeApp button{font-size:13px;padding:7px 9px;border:1px solid #ffffff15;border-radius:9px}
+#inkGrip{font-weight:650;cursor:move;color:#90fada;font-size:15px;padding:5px 10px 5px 0;user-select:none;touch-action:none}
+#inkPanel [aria-pressed=true],#fakeApp [aria-pressed=true],#releaseInk{background:#1a453f;color:var(--aqua);border-color:#5bc8af60}
+#inkPanel input{background:#0b1524;border:1px solid #374b67;border-radius:8px;padding:7px 9px;font-size:14px;min-width:125px;flex:1}
+#inkStatus,#inkCount{font-size:12px;color:#b4c5dc}
+#inkColor{font-size:18px;line-height:.9;color:var(--aqua)}
+#fakeApp{position:fixed;z-index:100;inset:68px 0 0;display:grid;place-items:center;padding-top:138px;background:radial-gradient(ellipse at 50% 80%,#152844,#0a1221 75%);overflow:auto}
+#fakeApp>div{width:min(850px,94vw);min-height:300px;border-radius:18px;border:1px solid #839abe50;background:#141f32;box-shadow:0 16px 70px #0005;overflow:hidden}
+.fakeTop{padding:17px 24px;background:#202f46}
+.fakeTop span:last-child{font:11px Consolas,monospace;letter-spacing:1.6px;color:#aec5dd}
+.movie{display:grid;grid-template-columns:172px 1fr;gap:16px;padding:18px}
+.movie>div:first-child{display:flex;flex-direction:column;align-items:stretch;gap:12px;justify-content:center}
+.movie b{font-size:13px;color:#b5c7df;padding-left:9px}
+.film{position:relative;isolation:isolate;min-height:158px;height:clamp(160px,29vh,290px);background:radial-gradient(circle at 71% 33%,#ffedbb 0 7%,transparent 7.5%),linear-gradient(#48449f 0%,#ea8f99 42%,#f6b078 58%,#318593 58%,#214265);border-radius:12px;display:grid;place-items:center;overflow:hidden}
+.skyline{position:absolute;inset:0;z-index:-1;background:linear-gradient(125deg,#302952 25%,#864768 95%);clip-path:polygon(0 42%,4% 42%,4% 34%,10% 34%,10% 41%,15% 41%,15% 27%,17% 27%,18% 19%,19% 27%,21% 27%,21% 47%,27% 47%,27% 40%,32% 40%,32% 44%,37% 44%,37% 50%,43% 50%,43% 55%,50% 55%,50% 59%,62% 64%,0 85%)}
+.film strong{font:italic 600 clamp(32px,5vw,76px) Georgia,serif;letter-spacing:-3px;color:white;text-shadow:0 4px 18px #0a152a70}
+#fakeWords{position:absolute;bottom:9%;background:#000b;padding:5px 12px;border-radius:4px}
+.timeline{display:flex;gap:5px;padding:0 18px}
+.timeline span{flex:1;font-size:13px;padding:13px;border-radius:6px;background:#3c5285}
+.timeline span+span{background:#57478b}.timeline span:last-child{background:#255964}
+#fakePlayhead{width:calc(100% - 36px);height:7px;margin:10px 18px 20px;accent-color:var(--aqua)}
+.memo{padding:14px 18px}
+.memo textarea{background:#0a1221;display:block;width:100%;height:clamp(200px,36vh,320px);margin-top:12px;padding:20px;border:1px solid #37475e;border-radius:11px;font:18px/1.55 'Segoe UI',sans-serif;resize:none}
+@media(max-width:780px){.inkRow button{padding:5px 7px}#inkStatus{max-width:70%}.movie{grid-template-columns:120px 1fr;gap:6px;padding:10px}#fakeApp{padding-top:166px}#inkToggle svg,#settings svg{width:16px}.build{display:none}#inkToggle{padding:7px}}
+@media(max-width:560px){#fakeApp{padding-top:204px}#inkToggle svg,#exit,#stop svg{display:none}.brand img{display:none}.brand{font-size:17px}#inkToggle,#stop{font-size:12px}#inkGrip{font-size:12px}#inkCount{display:none}.tabs button{padding:7px 9px}.tabs svg{display:none}.heading{gap:4px}.heading h1{font-size:16px}.pill{font-size:12px;padding:7px}#space{top:105px}.film strong{font-size:26px}.timeline span{font-size:11px;padding:6px}}
+#taskPanel{position:fixed;top:78px;right:14px;bottom:16px;width:min(342px,95vw);padding:18px 17px;z-index:14;background:#101b2bfa;border:1px solid #475d77;border-radius:18px;overflow:auto;box-shadow:0 14px 52px #0007}
+#taskPanel h2{font-size:19px}#taskPanel p,#taskPanel small{color:#a9bad3;font-size:13px;line-height:1.45}
+#taskPanel button:not(.primary){border:1px solid #43546d;font-size:13px}
+#taskPanel .presets{flex-wrap:wrap;gap:5px}
+#taskPanel .presets button{font-size:12px;padding:7px;color:var(--aqua)}
+#taskPanel textarea{width:100%;resize:vertical;background:#0a1422;border:1px solid #3f536d;border-radius:12px;font-size:14px;line-height:1.55;min-height:160px;margin:14px 0 4px;padding:11px}
+#reviewSteps{display:block;margin:16px 0 8px;width:100%}#runTasks .row{margin:10px 0;flex-wrap:wrap}
+#runList{padding-inline-start:26px;color:#b4c0d3;font-size:14px;line-height:1.4}
+#runList li{padding:8px 10px;margin-bottom:5px;overflow-wrap:anywhere}
+#runList li.current{background:#263750;border-radius:10px;color:white}#runList small{display:block;color:#93a5bc;font-size:12px;margin-top:4px}
+#runList .played small,#tasksToggle.working{color:var(--aqua)}
+#taskPanel #taskError{color:#ffb6a6}
+#taskPanel:not(.editingSteps) #abandonEdit{display:none}
+@media(min-width:1030px){.showTasks #space,.showTasks .heading{right:375px}.showTasks #dock{width:min(695px,calc(100% - 410px));left:calc(50% - 178px)}.showTasks #notice{left:32%;max-width:22%}}
+@media(max-width:1029px){#taskPanel{top:72px;bottom:10px;max-height:80vh}}
+@media(max-width:600px){#inkPanel{top:70px}.heading{justify-content:center}.heading .spacer{display:none}}
+#modeInfo{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0;max-width:290px}
+.tabs{flex-shrink:0}
+.inkRow button:disabled{cursor:default}
 .bye{margin:22vh auto;text-align:center;color:var(--aqua);font-size:20px}
 article.note{padding:0;min-height:0;max-height:none;overflow:hidden;white-space:normal;line-height:normal}
 article.note .note{user-select:text;cursor:auto}

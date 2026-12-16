@@ -6,12 +6,16 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from .layer import TOOLS, point_spec
+from .layer_host import LayerHost
+
+layer_host = LayerHost()
 
 APPS = {"notepad": "notepad.exe", "calculator": "calc.exe", "paint": "mspaint.exe"}
 CLICK_TARGETS = {"notepad.exe", "calculatorapp.exe", "calculator.exe", "calc.exe", "mspaint.exe"}
 SCROLL_TARGETS = CLICK_TARGETS | {"winword.exe", "excel.exe", "chrome.exe", "msedge.exe",
                                   "firefox.exe", "acrord32.exe", "soffice.bin"}
-ACTIONS = set(APPS) | {"mark", "draw", "write", "click", "up", "down"}
+ACTIONS = set(APPS) | set(TOOLS) | {"layer", "write", "click", "up", "down"}
 
 
 def validate(kind, value):
@@ -160,8 +164,12 @@ def await_target(stop):
         u.UnregisterHotKey(None, 71)
 
 
-def perform(kind, value, stop):
+def perform(kind, value, stop, point=None):
     validate(kind, value)
+    if point is not None:
+        if kind != "mark":
+            raise ValueError("Se requiere una etiqueta para esta ubicación.")
+        point_spec(point)
     if sys.platform != "win32":
         raise ValueError("Esta orden requiere Windows.")
     if stop.is_set():
@@ -172,20 +180,7 @@ def perform(kind, value, stop):
         return "Apertura solicitada a Windows."
     if not await_target(stop) or stop.is_set():
         return "Cancelado o sin confirmación en 16 segundos."
-    if kind in ("draw", "mark"):
+    if kind in (*TOOLS, "layer"):
         p = cursor()
-        # Tk owns a separate process and UI thread. No note is passed on the command line.
-        proc = subprocess.Popen([sys.executable, "-B", str(Path(__file__).with_name("overlay.py")),
-                                 kind, str(p.x), str(p.y)], stdin=subprocess.PIPE,
-                                creationflags=subprocess.CREATE_NO_WINDOW)
-        proc.stdin.write(value.encode("utf-8"))
-        proc.stdin.close()
-        while proc.poll() is None:
-            if stop.wait(0.08):
-                proc.terminate()
-                proc.wait(timeout=2)
-                return "Anotación cancelada."
-        if proc.returncode:
-            raise ValueError("No se pudo abrir la capa de dibujo.")
-        return "Capa cerrada."
+        return layer_host.send(kind, value, p.x, p.y, stop, point)
     return deliver(kind, value, stop)

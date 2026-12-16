@@ -7,6 +7,10 @@ const commands = {
   'desplaza hacia arriba':'up','organiza':'reset','ordena':'reset','reune':'reset',
   'detente':'stop','para':'stop','detener':'stop','cancela':'stop','stop':'stop',
   'nueva nota':'note','abre camara':'camera','comparte pantalla':'screen','ayuda':'help',
+  'escribe en pantalla':'layer','texto en pantalla':'layer','anotar pantalla':'layer','abre la capa':'layer','anota en pantalla':'layer','abrir capa':'layer',
+  'flecha':'arrow','dibuja una flecha':'arrow','marco':'box','dibuja un marco':'box',
+  'gira el modelo':'spin','gira a la derecha':'spin','gira a la izquierda':'left',
+  'amplia el modelo':'zoom','reduce el modelo':'shrink','tareas':'tasks','pausa':'pause','continua':'resume',
   'open calculator':'calculator','open notepad':'notepad','draw':'draw','reset':'reset',
   'scroll up':'up','scroll down':'down','click':'click','help':'help'
 };
@@ -15,8 +19,8 @@ export function parse(text) {
   let key = text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
     .replace(/[.!?]+$/, '').replace(/\s+/g,' ');
   if (Object.hasOwn(commands,key)) return {kind:commands[key],value:''};
-  const pair = text.match(/^(escribe|señala|senala|marca|nota|anota|note|type|mark|pregunta|ask)(?:\s*:\s*|\s+)(.+)$/iu);
-  if (pair) return {kind:({escribe:'write',type:'write','señala':'mark',senala:'mark',
+  const pair = text.match(/^(escribe en pantalla|texto en pantalla|escribe|señala|senala|marca|nota|anota|note|type|mark|pregunta|ask)(?:\s*:\s*|\s+)(.+)$/iu);
+  if (pair) return {kind:({'escribe en pantalla':'mark','texto en pantalla':'mark',escribe:'write',type:'write','señala':'mark',senala:'mark',
     marca:'mark',mark:'mark',nota:'note',note:'note',anota:'note',pregunta:'ask',ask:'ask'})[pair[1].toLowerCase()], value:pair[2]};
   return {kind:'ask', value:text};
 }
@@ -24,8 +28,11 @@ export const actions = {
   notepad:['Abrir Bloc de notas','Se abrirá el editor de Windows.'],
   paint:['Abrir Paint','Se abrirá Paint.'], calculator:['Abrir Calculadora','Se abrirá la Calculadora de Windows.'],
   write:['Insertar en Bloc de notas','Activa el editor y coloca el cursor sin seleccionar texto. Pulsa F8 allí para insertar la línea.'],
-  mark:['Señalar en pantalla','Mueve el puntero al lugar que quieres marcar. Pulsa F8 para mostrar la etiqueta durante 5 segundos.'],
-  draw:['Dibujar en pantalla','Apunta al monitor y pulsa F8. Arrastra para dibujar. Clic derecho limpia y Esc cierra.'],
+  layer:['Anotar pantalla','Apunta al monitor donde quieres escribir y pulsa F8. Aparecerá la barra de anotaciones de AirPilot.'],
+  mark:['Señalar en pantalla','Apunta al lugar y pulsa F8. La etiqueta sigue visible hasta que la quites o cierres la capa.'],
+  arrow:['Dibujar una flecha','Elige el monitor con el puntero y pulsa F8. Arrastra hasta el punto que deseas señalar.'],
+  box:['Dibujar un marco','Elige el monitor y pulsa F8. Arrastra para enmarcar un área.'],
+  draw:['Dibujar en pantalla','Apunta al monitor y pulsa F8. Arrastra para dibujar. Esc cancela el trazo. Luego puedes usar la aplicación de abajo.'],
   click:['Un clic en Windows','Activa Bloc de notas, Calculadora o Paint. Apunta al control y pulsa F8. Evita acciones irreversibles.'],
   up:['Desplazar hacia arriba','Activa el documento o navegador, apunta a su contenido y pulsa F8.'],
   down:['Desplazar hacia abajo','Activa el documento o navegador, apunta a su contenido y pulsa F8.']

@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from desktop import brain, hands, native
 
 UI = Path(__file__).resolve().parent / "ui"
-ROUTES = {"/" + name: UI / name for name in ("board.mjs", "app.mjs", "desk.css", "gesture.mjs", "mesh.mjs", "logic.mjs", "icon.svg")}
+ROUTES = {"/" + name: UI / name for name in ("board.mjs", "layer.mjs", "tasks.mjs", "app.mjs", "desk.css", "gesture.mjs", "mesh.mjs", "logic.mjs", "icon.svg")}
 ROUTES["/"] = UI / "index.html"
 ROUTES["/demo"] = UI / "index.html"
 ROUTES.update({"/hands/" + key: hands.ROOT / key for key in hands.FILES})
@@ -47,6 +47,8 @@ class Pilot(ThreadingHTTPServer):
         with self.lock:
             if self.pending:
                 self.pending.set()
+        if not self.demo:
+            native.layer_host.close()
 
     def dispatch(self, path, data):
         self.last = time.monotonic()
@@ -62,7 +64,7 @@ class Pilot(ThreadingHTTPServer):
         if self.demo:
             raise ValueError("La simulación no tiene acceso a Windows, sensores ni modelos.")
         if path == "/models":
-            return {"models": brain.models()}
+            return {"models": brain.models(data.get("provider", "ollama"))}
         if path == "/ready":
             return {"hands": hands.ready(), "windows": sys.platform == "win32"}
         if path not in {"/action", "/ask", "/setup-hands"}:
@@ -85,7 +87,9 @@ class Pilot(ThreadingHTTPServer):
             if path == "/setup-hands":
                 hands.install(signal)
                 return {"hands": hands.ready()}
-            return {"message": native.perform(data.get("kind"), data.get("value", ""), signal)}
+            args = (data.get("kind"), data.get("value", ""), signal)
+            message = native.perform(*args, point=data["point"]) if "point" in data else native.perform(*args)
+            return {"message":message, "cancelled":signal.is_set() or message.startswith(("Cancelado", "Anotación cancelada"))}
         finally:
             with self.lock:
                 self.pending = None

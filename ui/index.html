@@ -10,8 +10,9 @@
 <body>
 <header class="row">
   <div class="brand row"><img src="/icon.svg" alt="" width="34">AirPilot</div>
-  <span class="build">WINDOWS <b>0.1</b></span>
+  <span class="build">WINDOWS <b>0.2</b></span>
   <div class="spacer"></div>
+  <button id="inkToggle" data-icon="pen">Anotar pantalla</button>
   <button id="help" data-icon="help" title="Aprender a usar AirPilot">Guía</button>
   <button id="settings" data-icon="settings" aria-label="Ajustes" title="Ajustes"></button>
   <button id="stop" data-icon="stop" title="Cerrar cámara, voz, pantalla y órdenes pendientes">Detener</button>
@@ -40,9 +41,9 @@
   <div id="notice" role="status" aria-live="polite" hidden></div>
   <div id="dock">
     <div class="row nav">
-      <div class="tabs row"><button id="control" class="on" data-icon="arrow">Control</button><button id="advise" data-icon="spark">Guía IA</button></div>
+      <div class="tabs row"><button id="control" class="on" data-icon="arrow">Control</button><button id="tasksToggle" data-icon="layout" type="button">Tareas</button><button id="advise" data-icon="spark">Guía IA</button></div>
       <div class="spacer"></div>
-      <span id="modeInfo">Órdenes directas</span><button id="configModel" hidden data-icon="settings" title="Conectar Ollama" aria-label="Conectar Ollama"></button>
+      <span id="modeInfo">Órdenes directas</span><button id="configModel" hidden data-icon="settings" title="Configurar modelo" aria-label="Configurar modelo"></button>
     </div>
     <form class="row" id="form">
       <button type="button" id="mic" data-icon="mic" aria-label="Dictar por voz" title="Dictar una orden"></button>
@@ -53,6 +54,54 @@
   </div>
   <input id="files" type="file" hidden multiple accept=".md,.txt,.png,.jpeg,.jpg,.webp,.obj,.glb">
 </main>
+<aside id="taskPanel" hidden aria-label="Tareas por pasos">
+  <div class="row"><h2>Tareas por pasos</h2><div class="spacer"></div><button id="closeTasks" data-icon="x" aria-label="Ocultar tareas"></button></div>
+  <section id="draftTasks">
+    <p>Elige una plantilla o escribe una orden por línea.</p>
+    <div class="row presets"><button data-preset="orbit">Girar modelo</button><button data-preset="agency">Seguimiento</button><button data-preset="pad">Bloc de notas</button></div>
+    <textarea id="steps" maxlength="3200" rows="6" aria-label="Pasos de la tarea"></textarea>
+    <small>Hasta 8 pasos. Revisa el plan antes de empezar.</small>
+    <button class="primary" id="reviewSteps">Revisar pasos</button><button id="abandonEdit">Volver al plan</button>
+  </section>
+  <section id="runTasks" hidden>
+    <p id="runStatus" role="status"></p>
+    <ol id="runList"></ol>
+    <div class="row"><button class="primary" id="goSteps">Iniciar</button><button id="editSteps">Editar pendientes</button></div>
+    <div class="row"><button id="skipStep">Omitir paso</button><button id="cancelSteps">Cancelar tarea</button></div>
+  </section>
+  <p role="alert" id="taskError"></p>
+</aside>
+<section id="fakeApp" hidden aria-label="Aplicaciones ficticias">
+  <div id="fakeEdit">
+    <div class="row fakeTop"><b>Editor de video</b><span class="spacer"></span><span>SIMULACIÓN</span></div>
+    <div class="movie">
+      <div><b>Proyecto 01</b><button id="fakeTranscript" aria-pressed="false">Transcripción</button><button id="fakePreview">Avanzar</button></div>
+      <div class="film"><div class="skyline"></div><strong>San Juan</strong><span id="fakeWords" hidden>Un paseo por el Viejo San Juan.</span></div>
+    </div>
+    <div class="timeline"><span>01 &nbsp; Introducción</span><span>02 &nbsp; Recorrido</span><span>03 &nbsp; Cierre</span></div>
+    <progress id="fakePlayhead" value="16" max="100"></progress>
+  </div>
+  <div id="fakeNotes" hidden>
+    <div class="row fakeTop"><b>Bloc de notas</b><span class="spacer"></span><span>SIMULACIÓN</span></div>
+    <div class="memo"><button id="fakeMemo">Insertar ejemplo</button>
+    <textarea aria-label="Texto de prueba" id="fakeMemoText" placeholder="Puedes escribir aquí incluso con las marcas visibles."></textarea></div>
+  </div>
+</section>
+<canvas id="inkCanvas" hidden aria-label="Capa de anotaciones"></canvas>
+<aside id="inkPanel" hidden aria-label="Herramientas de anotación">
+  <div class="row inkRow">
+    <span id="inkGrip" title="Arrastrar barra">⠿ &nbsp; Capa</span>
+    <button data-app="edit">Editor</button><button data-app="notes">Notas</button><button data-app="board">Tablero</button>
+    <span class="spacer"></span><span id="inkCount"></span><button id="closeInk" aria-label="Cerrar capa" data-icon="x"></button>
+  </div>
+  <div class="row inkRow">
+    <input type="text" id="inkText" placeholder="Escribe una etiqueta" maxlength="160" aria-label="Texto de la etiqueta">
+    <button data-tool="mark">Texto</button><button data-tool="arrow">Flecha</button><button data-tool="box">Marco</button><button data-tool="draw">Lápiz</button>
+    <button id="inkColor" aria-label="Cambiar color" title="Cambiar color">●</button>
+    <button id="undoInk" title="Deshacer la última marca">Deshacer</button><button id="wipeInk">Limpiar</button>
+  </div>
+  <div class="row inkRow"><span id="inkStatus" aria-live="polite"></span><div class="spacer"></div><button id="releaseInk">Usar apps</button></div>
+</aside>
 <dialog id="modal">
   <div class="row"><h2 id="title"></h2><div class="spacer"></div><button id="close" data-icon="x" aria-label="Cerrar"></button></div>
   <section id="body"></section>
