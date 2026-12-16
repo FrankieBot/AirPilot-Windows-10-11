@@ -10,8 +10,9 @@
 <body>
 <header class="row">
   <div class="brand row"><img src="/icon.svg" alt="" width="34">AirPilot</div>
-  <span class="build">WINDOWS <b>0.2</b></span>
+  <span class="build">WINDOWS <b>0.3</b></span>
   <div class="spacer"></div>
+  <button id="accounts" data-icon="spark" title="Elegir Codex, Claude Code o un servicio local" aria-label="Cuentas de IA"><span>Cuentas IA</span></button>
   <button id="inkToggle" data-icon="pen">Anotar pantalla</button>
   <button id="help" data-icon="help" title="Aprender a usar AirPilot">Guía</button>
   <button id="settings" data-icon="settings" aria-label="Ajustes" title="Ajustes"></button>
@@ -102,7 +103,7 @@
   </div>
   <div class="row inkRow"><span id="inkStatus" aria-live="polite"></span><div class="spacer"></div><button id="releaseInk">Usar apps</button></div>
 </aside>
-<dialog id="modal">
+<dialog id="modal" aria-labelledby="title">
   <div class="row"><h2 id="title"></h2><div class="spacer"></div><button id="close" data-icon="x" aria-label="Cerrar"></button></div>
   <section id="body"></section>
   <div class="row bottom"><button id="cancel">Cancelar</button><button id="ok" class="primary">Continuar</button></div>

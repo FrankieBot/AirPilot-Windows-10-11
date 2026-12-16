@@ -14,6 +14,19 @@ const camera=$('webcam'),input=$('input'),modal=$('modal'),body=$('body');
 let demoTimer=0;
 let provider=demo?'demo':'ollama',remember=false,conversation=[];
 const backends=[['ollama','Ollama · 11434'],['studio','Compatible local · 1234'],['local','Compatible local · 8080']];
+const clients={
+  codex:{name:'ChatGPT',app:'Codex',models:[['gpt-6.3-astra','GPT-6.3 Astra']]},
+  claude:{name:'Claude',app:'Claude Code',models:[['claude-fable-5-2','Fable 5.2'],['claude-opus-5-5','Opus 5.5']]}
+};
+function displayModel(service,id){
+  const name=clients[service]?.models.find(([key])=>key===id)?.[1];
+  return name?name+' · Max':id;
+}
+function usageWarning(id){
+  if(id==='claude-fable-5-2')return 'Para Fable 5.2, AirPilot exige un plan Claude Max o Ultra. Puede gastar créditos de pago sin otro aviso al agotar la cuota. Revisa el uso en Claude.';
+  if(id==='claude-opus-5-5')return 'Opus 5.5 usa tu cuota de Claude y puede consumir créditos de pago si tienes habilitado el uso adicional.';
+  return 'Astra con razonamiento Max depende de tu plan. Revisa tu cuota de Codex y cualquier consumo adicional de créditos.';
+}
 function clearContext(){
   conversation=[];remember=false;
   mode(guide);
@@ -21,7 +34,7 @@ function clearContext(){
 if(demo){
   model='Simulación';
   document.title='AirPilot · Simulación';
-  document.querySelector('.build').textContent='SIMULACIÓN · 0.2';
+  document.querySelector('.build').textContent='SIMULACIÓN · 0.3';
   document.querySelector('.heading h1').textContent='Tablero de prueba';
 }
 const cursors=[...document.querySelectorAll('.hand')];
@@ -32,6 +45,7 @@ function say(text,duration=4600){
 }
 function label(id,text){const b=$(id);b.replaceChildren(icon(b.dataset.icon),document.createTextNode(text))}
 async function post(path,data={}){
+  if(demo&&path==='check-client')return {simulated:true};
   if(demo&&path==='models')return {models:['Simulación']};
   if(demo&&path==='action')return {message:'Simulación · '+actions[data.kind][0]+'. No se envió nada a Windows.'};
   if(demo&&path==='ask')return demoAnswer(data);
@@ -55,12 +69,12 @@ async function job(message,fn){
 function show(title,ok,setup){
   if(modal.open)modal.close('no');
   $('title').textContent=title; $('ok').textContent=ok||'Entendido';$('cancel').hidden=!ok;
-  modal.returnValue='';body.replaceChildren();
+  modal.returnValue='';$('ok').disabled=false;body.replaceChildren();
   const line=(text)=>{const p=el('p','',text);body.append(p);return p};
   setup(line);
   return new Promise(resolve=>{
     modal.onclose=()=>{modal.onclose=null;resolve(modal.returnValue==='yes')};
-    modal.showModal();$('close').focus();
+    modal.showModal();$('close').focus();modal.scrollTop=0;
   });
 }
 $('close').onclick=$('cancel').onclick=()=>modal.close('no');
@@ -142,7 +156,7 @@ function help(){
     p('Anotar pantalla mantiene las marcas al cambiar de ventana. Elige Texto y pulsa sobre el lugar deseado. Usa flechas, recuadros o lápiz. Al soltar puedes volver a trabajar debajo de las marcas.');
     p('Tareas permite preparar hasta ocho pasos. Puedes pausar y editar los pendientes. Prueba «abre el Bloc de notas y escribe Hola».');
     p('Control reconoce órdenes como «nota revisar propuesta», «abre calculadora», «escribe hola», «sube», «clic», «señala Prueba» y «dibuja». Antes de actuar en otra ventana te pide confirmación.');
-    p('Guía IA usa el servicio local que elijas. Para dar seguimiento, activa el contexto de tres turnos en Ajustes. Las respuestas nunca ejecutan órdenes.');
+    p('En Cuentas IA, elige un servicio local, ChatGPT con Codex o Claude con Claude Code. Cada consulta externa requiere tu aprobación. La simulación funciona sin conexión.');
     p('Arrastra archivos MD, TXT, PNG, JPG, WebP, OBJ o GLB. Con el ratón puedes arrastrar, ampliar con la rueda y girar con Mayús. Con el teclado usa Tab, flechas, +, − y R.');
     p('Gestos experimentales. Junta índice y pulgar sobre una tarjeta para moverla. Mantén la pinza quieta un segundo y gira la muñeca. Usa dos pinzas para ampliar. Suelta con velocidad para ocultar.');
     p('Para atraer una tarjeta, apunta con pulgar e índice abiertos medio segundo y cierra el puño. Separa y junta rápidamente las palmas abiertas para reunir todo. También puedes escribir «ordena».');
@@ -153,57 +167,105 @@ $('help').onclick=help;
 function mode(isGuide) {
   guide=isGuide;
   $('control').classList.toggle('on',!guide);$('advise').classList.toggle('on',guide);
-  $('modeInfo').textContent=guide?((model||'Elegir modelo local')+(remember?' · '+conversation.length+'/3':'')):'Órdenes directas';
+  $('modeInfo').textContent=guide?((displayModel(provider,model)||'Elegir modelo')+(remember?' · '+conversation.length+'/3':'')):'Órdenes directas';
   $('configModel').hidden=!guide;
-  $('tip').textContent=guide?(feed?'Verás una captura antes de consultar.':(remember?'La guía puede usar los últimos tres turnos de texto.':'La guía recibe una pregunta por turno.')):'Arrastra para mover   ·   Rueda para ampliar   ·   Mayús + arrastre para girar';
-  input.placeholder=guide?(feed?'¿Dónde está el control que necesito?':'Escribe una pregunta para tu IA local'):'Prueba «nota llamar al cliente» o «abre calculadora»';
+  $('tip').textContent=guide?(clients[provider]?(demo?'Simulación sin conexión · No se usará tu cuenta.':'Revisa el envío a '+clients[provider].app+' antes de confirmar.'):feed?'Verás una captura antes de consultar.':(remember?'La guía puede usar los últimos tres turnos de texto.':'La guía recibe una pregunta por turno.')):'Arrastra para mover   ·   Rueda para ampliar   ·   Mayús + arrastre para girar';
+  input.placeholder=guide?(feed?'¿Dónde está el control que necesito?':'Escribe una pregunta para '+(clients[provider]?.app||'tu IA local')):'Prueba «nota llamar al cliente» o «abre calculadora»';
   input.focus();
 }
-async function settings(){
+function checkbox(text,checked=false){
+  const label=el('label','consent'),field=el('input');
+  field.type='checkbox';field.checked=checked;
+  label.append(field,document.createTextNode(text));body.append(label);
+  return field;
+}
+async function settings(enterGuide=false){
   if(busy){say('Espera a que termine la tarea o pulsa Detener.');return false}
   let languageBox,which,instructions,backend,check,requestId=0;
   const originalModel=model,originalProvider=provider;
-  const ok=await show('Ajustes de la sesión','Guardar',p=>{
-    backend=select('Asistente',demo?[['demo','Simulación sin conexión']]:backends,provider);
-    which=select('Modelo',model?[[model,model]]:[['','Sin modelo']],model);
-    const hint=p(demo?'Las respuestas de prueba son plantillas. No se consulta ningún modelo.':
-      'Abre el servidor elegido y pulsa Detectar modelos. Debe escuchar en este PC. Comprueba que el servidor tampoco reenvíe tus datos a internet.');
-    if(!demo){
-      const detect=el('button','','Detectar modelos');body.append(detect);
-      backend.onchange=()=>{
-        ++requestId;detect.disabled=false;which.replaceChildren(new Option('Sin modelo',''));
-        hint.textContent='Pulsa Detectar modelos para consultar el puerto seleccionado.';
-      };
-      detect.onclick=async()=>{
-        const id=++requestId,choice=backend.value;
-        hint.textContent='Buscando modelos locales…';detect.disabled=true;
-        try{
-          const list=(await post('models',{provider:choice})).models;
+  let choice=clients[provider]?provider:'localPC';
+  const ok=await show('Cuentas IA','Guardar',p=>{
+    const choices=el('div','clientChoices'),radios=[];
+    body.append(choices);
+    for(const [key,name,detail] of [['localPC',demo?'Simulación':'Local',demo?'Sin conexión':'En este PC'],
+        ...Object.entries(clients).map(([key,c])=>[key,c.name,c.app])]){
+      const label=el('label','clientChoice'),radio=el('input');
+      radio.type='radio';radio.name='client';radio.value=key;radio.checked=key===choice;
+      label.append(radio,el('strong','',name),el('small','',detail));
+      choices.append(label);radios.push(radio);
+    }
+    const localList=demo?[['demo','Simulación sin conexión']]:backends;
+    backend=select('Servicio local',localList,provider);
+    which=select('Modelo',[],'');
+    const hint=p('');hint.className='clientHint';
+    const row=el('div','clientCheck'),detect=el('button'),status=el('span');
+    status.setAttribute('role','status');row.append(detect,status);body.append(row);
+    const warning=p('');warning.className='cost';
+    const refresh=()=>{
+      ++requestId;detect.disabled=false;status.textContent='';
+      const client=clients[choice];
+      backend.parentElement.hidden=!!client;
+      which.parentElement.firstChild.textContent=client?'Modelo y nivel de razonamiento':'Modelo';
+      which.replaceChildren();which.parentElement.hidden=!client&&demo;
+      row.hidden=!client&&demo;warning.hidden=!client;
+      if(client){
+        for(const [id] of client.models)which.add(new Option(displayModel(choice,id),id,false,originalProvider===choice&&originalModel===id));
+        hint.textContent=demo?'Simulación sin conexión. Los resultados son ficticios. Ninguna cuenta se consultará.':
+          'Inicia sesión en '+client.app+' con tu cuenta de '+client.name+'. AirPilot no te pedirá contraseñas ni claves de API.';
+        detect.textContent=demo?'Simular comprobación':'Comprobar sesión';
+        warning.textContent=usageWarning(which.value);
+      }else{
+        const saved=backend.value===originalProvider&&originalModel;
+        which.add(new Option(demo?'Simulación':saved||'Sin modelo',demo?'Simulación':saved||''));
+        hint.textContent=demo?'Las respuestas de prueba son plantillas. No se consulta ningún modelo.':
+          'Abre el servidor en tu PC y pulsa Detectar modelos. Verifica si reenvía tus consultas a internet.';
+        detect.textContent='Detectar modelos';
+      }
+    };
+    for(const r of radios)r.onchange=()=>{choice=r.value;refresh()};
+    backend.onchange=refresh;
+    which.onchange=()=>{if(clients[choice])warning.textContent=usageWarning(which.value)};
+    refresh();
+    detect.onclick=async()=>{
+      const id=++requestId,client=clients[choice];
+      status.textContent=client?'Comprobando…':'Buscando…';detect.disabled=true;
+      try{
+        if(client){
+          const state=await post('check-client',{provider:choice,approve:true});
+          if(id!==requestId)return;
+          status.textContent=state.simulated?'Sesión ficticia · Sin conexión':
+            'Sesión de '+state.session+(state.plan?' · '+state.plan.toUpperCase():'')+'. Cuota y acceso al modelo sin verificar.';
+        }else{
+          const list=(await post('models',{provider:backend.value})).models;
           if(id!==requestId)return;
           which.replaceChildren(new Option('Sin modelo',''));
-          for(const m of list)which.add(new Option(m,m,false,choice===originalProvider&&m===originalModel));
-          hint.textContent=list.length?'Selecciona un modelo con visión para consultar imágenes.':'El servicio no devolvió modelos utilizables.';
-        }catch(e){if(id===requestId)hint.textContent=errorText(e)}
-        finally{if(id===requestId)detect.disabled=false}
-      };
-    }
+          for(const id of list)which.add(new Option(id,id,false,backend.value===originalProvider&&id===originalModel));
+          status.textContent=list.length?'Elige un modelo con visión para las imágenes.':'No se encontraron modelos utilizables.';
+        }
+      }catch(e){if(id===requestId)status.textContent=errorText(e)}
+      finally{if(id===requestId)detect.disabled=false}
+    };
+    const more=el('details','more');
+    more.append(el('summary','','Idioma, preferencias y memoria'));body.append(more);
     languageBox=select('Idioma de dictado',[['es-PR','Español · Puerto Rico'],['es-US','Español · EE. UU.'],['en-US','English · US']],language);
     instructions=entry('Preferencias para las respuestas','textarea',prefs,500);instructions.rows=2;
-    const lab=el('label');check=el('input');check.type='checkbox';check.checked=remember;
-    lab.append(check,document.createTextNode(' Usar los últimos tres turnos de texto.'));body.append(lab);
-    p('No se reutilizan imágenes. Detener, desactivar el contexto o cambiar de modelo borra el historial de la guía. Las tarjetas visibles se conservan.');
-    const erase=el('button','','Olvidar conversación');erase.onclick=()=>{check.checked=false;clearContext();erase.textContent='Contexto borrado';erase.disabled=true};body.append(erase);
+    check=checkbox('Usar los últimos tres turnos de texto.',remember);
+    const privacy=p('Las imágenes anteriores se descartan. Cambiar de modelo, desactivar el contexto o pulsar Detener borra el historial de la guía. Las tarjetas siguen visibles.');
+    const erase=el('button','','Olvidar conversación');erase.onclick=()=>{check.checked=false;clearContext();erase.textContent='Contexto borrado';erase.disabled=true};
+    more.append(languageBox.parentElement,instructions.parentElement,check.parentElement,privacy,erase);
   });
   requestId++;
   if(ok){
-    if(backend.value!==provider||which.value!==model||!check.checked)conversation=[];
-    model=which.value;provider=backend.value;language=languageBox.value;prefs=instructions.value;
-    remember=check.checked;mode(guide);
+    const selected=clients[choice]?choice:backend.value;
+    if(selected!==provider||which.value!==model||!check.checked)conversation=[];
+    model=which.value;provider=selected;language=languageBox.value;prefs=instructions.value;
+    remember=check.checked;mode(guide||enterGuide);
   }
   return ok;
 }
+$('accounts').onclick=()=>settings(true);
 $('control').onclick=()=>mode(false);$('advise').onclick=()=>{mode(true);if(!model)settings()};
-$('settings').onclick=$('configModel').onclick=settings;
+$('settings').onclick=$('configModel').onclick=()=>settings();
 async function action(kind,value='',point=null,target=null) {
   if(busy){say('Termina o detén la orden anterior.');return}
   if(kind==='mark'&&(value.length>90||!value.trim()||/[\u0000-\u001f]/.test(value)))throw new Error('Usa una etiqueta de 1 a 90 caracteres.');
@@ -282,22 +344,56 @@ function capture(){
   cv.getContext('2d').drawImage(feed,0,0,cv.width,cv.height);
   return cv.toDataURL('image/jpeg',.81);
 }
+async function approveClient(request,snapshot){
+  const client=clients[request.provider];
+  let usage,image;
+  const ok=await show(demo?'Ensayar consulta':'Revisar envío',demo?'Simular consulta':'Enviar a '+client.app,p=>{
+    body.append(el('div','destination',client.name+'  /  '+client.app+'  ·  '+displayModel(request.provider,request.model)));
+    p(demo?'Prueba sin conexión. No se usarán tu cuenta ni tus créditos.':
+      'Esta consulta se procesa en la nube. Verifica el contenido antes de enviarlo.');
+    body.append(el('pre','outgoing',request.text));
+    if(request.prefs||request.history.length){
+      const details=el('details','more');
+      details.append(el('summary','','También se enviará el contexto de texto'));
+      if(request.prefs)details.append(el('pre','','Preferencias\n'+request.prefs));
+      for(const turn of request.history)details.append(el('pre','','Tú\n'+turn.question+'\n\nGuía\n'+turn.answer));
+      details.open=true;body.append(details);
+    }
+    if(snapshot){
+      const img=el('img','preview');img.src=snapshot;img.alt='Fotograma opcional de esta consulta';body.append(img);
+      image=checkbox('Incluir solo esta imagen. Sin marcar, se envía únicamente el texto.');
+    }
+    const warning=p(usageWarning(request.model));warning.className='cost';
+    usage=checkbox(demo?'Simular la aprobación de esta consulta.':'Revisé mi cuota y autorizo esta consulta, incluido el posible consumo de créditos de pago.');
+    $('ok').disabled=true;usage.onchange=()=>{$('ok').disabled=!usage.checked};
+  });
+  if(!ok||!usage.checked)return false;
+  request.approve=true;request.acceptUsage=true;request.approveImage=!!image?.checked;
+  return true;
+}
 async function ask(text){
   if(!model){input.value=text;if(!await settings()||!model)return}
   if(board.items.length+(feed?2:1)>24){say('Libera espacio en el tablero antes de consultar.');return}
-  const snapshot=feed?capture():null;
+  let snapshot=feed?capture():null;
   const surface=feed;
   const fullMonitor=!demo&&feed?.srcObject?.getVideoTracks()[0]?.getSettings()?.displaySurface==='monitor';
   const ratio=fullMonitor?feed.videoWidth/feed.videoHeight:null;
   const queryEpoch=epoch;
-  if(snapshot&&!await show('Revisar fotograma','Consultar en local',p=>{
+  const request={text,model,provider,prefs,remember,history:remember?conversation:[]};
+  if(clients[provider]){
+    if(!await approveClient(request,snapshot))return;
+    if(!request.approveImage)snapshot=null;
+  }else if(snapshot&&!await show('Revisar fotograma','Consultar en local',p=>{
     const img=el('img');img.src=snapshot;img.alt='Imagen exacta que verá el modelo';body.append(img);
     p(demo?'Ejemplo ficticio. La respuesta se genera con una plantilla local.':'Se enviará esta imagen con tu pregunta a '+model+' en este PC. Revisa que no contenga datos sensibles.');
   }))return;
-  if(queryEpoch!==epoch||surface!==feed){say('Cambió la pantalla compartida. Vuelve a revisar la consulta.');return}
+  if(queryEpoch!==epoch||surface!==feed||provider!==request.provider||model!==request.model){say('Cambió la pantalla compartida. Vuelve a revisar la consulta.');return}
   input.value='';
-  job('Consultando a '+model+'…',async live=>{
-    const result=await post('ask',{text,model,provider,prefs,remember,history:remember?conversation:[],frame:snapshot?.split(',')[1]});
+  const name=displayModel(provider,model);
+  job(demo?'Consultando el ejemplo…':'Consultando a '+name+'…',async live=>{
+    let result;
+    try{result=await post('ask',{...request,frame:snapshot?.split(',')[1]})}
+    catch(e){if(live()&&!input.value)input.value=text;throw e}
     if(!live()||!result.answer)return;
     if(remember){
       conversation=[...conversation,{question:text.slice(0,1200),answer:result.answer.slice(0,1200)}].slice(-3);
@@ -322,7 +418,7 @@ async function ask(text){
       const still=board.add('capture','Ubicación estimada',holder);
       still.close=()=>board.remove(still);
     }
-    board.add('note','Respuesta · '+model,result.answer);board.reset(false);say('Respuesta lista. Confirma las indicaciones antes de usarlas.');
+    board.add('note',(demo?'Simulación · ':'Respuesta · ')+name,result.answer);board.reset(false);say('Respuesta lista. Confirma las indicaciones antes de usarlas.');
   });
 }
 async function submit(){
@@ -495,6 +591,7 @@ if(token)setInterval(()=>post('ping').catch(()=>say('Servicio local desconectado
 
 function demoAnswer(data){
   if(data.history?.length&&/anterior|pregunt[eé]|recuerda/i.test(data.text))return {answer:'Simulación · Tu pregunta anterior fue «'+data.history.at(-1).question+'».'};
+  if(!data.frame&&clients[data.provider])return {answer:'Ensayo de texto con '+clients[data.provider].app+'. No se adjuntó ninguna imagen ni se usó una cuenta. Para practicar con un marcador, incluye la imagen del editor de ejemplo.'};
   if(!data.frame)return {answer:'Esta respuesta es simulada. Prueba «Pantalla de ejemplo» y elige «Señalar». No se ha ejecutado ningún modelo.'};
   if(/tradu/i.test(data.text))return {answer:'Ejemplo de traducción · Transcript → Transcripción. Export → Exportar. Preview → Vista previa.',x:17,y:39};
   return {answer:'Ejemplo de orientación · La pestaña de transcripción está en el panel izquierdo. Antes de aplicar cambios, revisa las pausas en la línea de tiempo.',x:17,y:39};

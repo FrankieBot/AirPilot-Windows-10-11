@@ -1,8 +1,8 @@
-# Verificación técnica · AirPilot 0.2
+# Verificación técnica · AirPilot 0.3
 
 ## Estado al 16 de diciembre de 2026
 
-Se ejecutaron **75 pruebas automatizadas en modo aislado**, 47 con Python y 28 con Node. Pasaron las 75. Se revisó también la interfaz en un navegador con datos ficticios. Ningún resultado constituye una prueba con cámara física, micrófono, captura de escritorio, una instancia real de Ollama o una ventana de producción.
+Se ejecutaron **100 pruebas automatizadas en modo aislado**, 72 con Python y 28 con Node. Pasaron las 100. Se revisó también la interfaz en un navegador con datos ficticios. Ningún resultado constituye una prueba con cámara física, micrófono, captura de escritorio, una instancia real de Ollama, una cuenta conectada a un modelo o una ventana de producción.
 
 ### Cómo repetir la comprobación sin dispositivos
 
@@ -25,18 +25,20 @@ Si editas la interfaz, vuelve a generar el archivo portátil con `python -B offl
 | Tablero | 14 casos | Intenciones, límites, OBJ y GLB, malla de muestra y gestos con coordenadas sintéticas. |
 | Capa nativa simulada | 16 casos | Proyección, límites, coordenadas negativas, cancelación, historial, estilos de paso de clics y ciclo de vida del proceso. Se sustituyeron las funciones Win32 de la capa por dobles de prueba. |
 | Adaptadores de IA | 5 casos | Proveedores locales simulados, imágenes, historial de texto y bloqueo de destinos no admitidos. |
+| Cuentas personales | 25 casos | Procesos ficticios para Codex y Claude Code. Estado sin datos personales, permisos, elección de modelo y plan, aislamiento de claves, consentimiento por imagen, datos no válidos, bloqueo de reenvío, salida parcial, cuota, tiempo, cancelación y eliminación del JPEG de ensayo. |
 | HTML portátil | 2 casos | Integridad del HTML, huella del script incorporado y exclusión de adaptadores de red y dispositivos. |
 | Tareas y capa de navegador | 14 casos | Edición y pausa, acciones no permitidas, cancelación tardía, formas, deshacer, zoom, giro y liberación del ratón. |
-| Revisión manual | Adicional | Se comprobó en navegador el tablero, la nota por texto, ocultar y reunir, el rechazo de una orden no admitida, la confirmación previa, la parada, el giro 3D, la entrada de voz ficticia y el marcador de la pantalla de ejemplo. En la versión 0.2 se mantuvieron tres marcas al cambiar del editor ficticio al bloc y se comprobó que el campo de abajo seguía aceptando texto. Se probó una pausa tras el primer paso de cuatro, se sustituyeron los tres restantes por una nota y se creó una sola vez. |
+| Revisión manual | Adicional | Se comprobó en navegador el tablero, la nota por texto, ocultar y reunir, el rechazo de una orden no admitida, la confirmación previa, la parada, el giro 3D, la entrada de voz ficticia y el marcador de la pantalla de ejemplo. En la versión 0.2 se mantuvieron tres marcas al cambiar del editor ficticio al bloc y se comprobó que el campo de abajo seguía aceptando texto. Se probó una pausa tras el primer paso de cuatro, se sustituyeron los tres restantes por una nota y se creó una sola vez. En 0.3 se ensayó Codex con imagen ficticia y marcador, Claude sin imagen y el cambio Fable/Opus. Se canceló y reabrió el formulario, se confirmó que ambas casillas empezaban vacías y se verificó que el contexto de Codex no aparecía al cambiar a Claude. |
 
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
 2. **Control**. `ui/logic.mjs` reconoce una gramática corta. `desktop/native.py` valida otra vez la acción, los argumentos y el tipo de destino. F8 se registra temporalmente cuando se prepara una acción sobre otra ventana. El sistema puede ignorar mensajes Win32 y algunas aplicaciones elevadas pueden impedirlos. Solicitar una acción no comprueba su efecto.
-3. **Guía**. `desktop/brain.py` admite Ollama en 11434 y dos opciones locales en 1234 y 8080. Estas últimas requieren GET `/v1/models` y POST `/v1/chat/completions` sin claves, imágenes en URL de datos para visión y JSON con el campo `answer`. Las conexiones se restringen a 127.0.0.1 y no cambian de destino automáticamente. El operador debe verificar si el servicio elegido reenvía las peticiones a terceros. Solo se aceptan identificadores devueltos por ese servicio que pasen el filtro. La respuesta se reduce a texto y, si hay imagen, dos coordenadas opcionales en porcentaje. Nunca se interpreta como código, HTML ni una orden del sistema. La precisión del punto depende del modelo. El primer uso real requiere verificar la configuración y privacidad del servicio local seleccionado.
+3. **Guía local**. `desktop/brain.py` admite Ollama en 11434 y dos opciones locales en 1234 y 8080. Estas últimas requieren GET `/v1/models` y POST `/v1/chat/completions` sin claves, imágenes en URL de datos para visión y JSON con el campo `answer`. Las conexiones se restringen a 127.0.0.1 y no cambian de destino automáticamente. El operador debe verificar si el servicio elegido reenvía las peticiones a terceros. Solo se aceptan identificadores devueltos por ese servicio que pasen el filtro. La respuesta se reduce a texto y, si hay imagen, dos coordenadas opcionales en porcentaje. Nunca se interpreta como código, HTML ni una orden del sistema. La precisión del punto depende del modelo. El primer uso real requiere verificar la configuración y privacidad del servicio local seleccionado.
 4. **Cámara**. `desktop/hands.py` admite una descarga opcional del paquete @mediapipe/tasks-vision 0.10.14 de npm y el modelo Hand Landmarker float16 v1 de Google. Verifica la integridad SHA-512 contra los metadatos de npm y crea un inventario SHA-256 de la caché. La primera descarga del modelo confía en HTTPS y su ubicación versionada. La caché queda en el equipo. `ui/gesture.mjs` transforma los puntos en acciones de tablero, sin salida de ratón de Windows.
-5. **Datos**. No hay telemetría de la aplicación, registro de contenido ni reintento automático de operaciones. Los nombres de archivos, notas y fotogramas se mantienen en la sesión. La voz del navegador es opcional y puede transmitirse al proveedor de reconocimiento. Compartir con el modelo una imagen en la que aparezca la vista previa de cámara también compartiría esos píxeles.
+5. **Datos**. No hay telemetría de la aplicación, registro de contenido ni reintento automático de operaciones. Los datos del tablero se mantienen en la sesión. Para adjuntar un JPEG a Codex se usa un archivo temporal. La voz del navegador es opcional y puede transmitirse al proveedor de reconocimiento. Compartir con el modelo una imagen en la que aparezca la vista previa de cámara también compartiría esos píxeles.
 6. **Cancelación**. Se rechazan solicitudes duplicadas con el mismo identificador y se acepta una operación prolongada por vez. Detener descarta respuestas posteriores y cierra sensores. Una operación externa ya aceptada puede terminar. No existe reversión automática de clics.
+7. **Guía con cuenta personal**. [Suscripciones.md](Suscripciones.md) detalla la separación entre el servicio de la aplicación en 127.0.0.1 y los dos programas externos que pueden comunicarse con sus proveedores. Solo se emplearon dobles de prueba en la integración. No se comprobó la sesión real ni se ejecutó una inferencia. El comportamiento de los programas externos y la cuota requieren validación por cuenta.
 
 ## Capas persistentes de Windows
 
@@ -51,10 +53,12 @@ El proceso de AirPilot inicia un auxiliar de anotación solo tras aprobar la acc
 
 REA analizó siete módulos JavaScript propios, con cero errores de análisis sintáctico. La cobertura semántica fue parcial. Este análisis no certifica seguridad, equivalencia ni comportamiento del programa de Mac.
 
-- Huella del directorio UI obtenida por REA — `5c80d2a6985b8f202b334831417826f40fd5993ca4c9a64f2c751b3da4d182da`.
-- Evidencia local del análisis — `ev_a994650ae12ac1bc041e9fb44f0cf4602c255fbc5db0cc57ff96bace42aa503e`.
+- Huella del directorio UI obtenida por REA — `4c161613bcef1ea73d27e55f3dc8fab8de445b23af17a3b57f622530cdf8d96c`.
+- Evidencia local del análisis — `ev_b8304a9bd428963022b576de1a2f4d2ea110f0b00a15141a305efcff4ae5abf8`.
 - Pregunta pendiente — `unk_8fab5bc1acecc8e612ab3ee96a12b9636ce43845b7df50c1c4cb04a073e5bc58`. Falta observar si Skydive ofrece un tablero espacial manejable con ambas manos.
 
 ## Próxima validación con autorización
 
-El siguiente ensayo tendría que hacerse con una cámara elegida expresamente, reconocimiento de voz en español, un proyecto ficticio, un modelo multimodal local y documentos desechables. Habría que medir la proporción de gestos correctos, la latencia, la precisión de los marcadores y el comportamiento al perder foco, cancelar, cambiar de cámara o usar monitores con distintas escalas. Hasta entonces conviene usar **Probar.cmd**.
+Para validar las cuentas, comenzar por comprobar la sesión del cliente elegido. Una vez autorizado el consumo, probar una sola pregunta de texto ficticia, comprobar la cuota y después evaluar una imagen de ensayo. Registrar el modelo solicitado y el confirmado cuando esté disponible, el tiempo hasta obtener la respuesta, la precisión del marcador y el cambio de uso en el proveedor. Si la autorización o el saldo no están claros, detener la prueba. Para volver al estado inicial, cerrar la sesión de AirPilot y abrir **Probar.cmd**.
+
+La validación de dispositivos tendría que hacerse con una cámara elegida expresamente, reconocimiento de voz en español, un proyecto ficticio, un modelo multimodal local y documentos desechables. Habría que medir la proporción de gestos correctos, la latencia, la precisión de los marcadores y el comportamiento al perder foco, cancelar, cambiar de cámara o usar monitores con distintas escalas. Hasta entonces conviene usar **Probar.cmd**.

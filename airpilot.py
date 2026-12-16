@@ -12,7 +12,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from desktop import brain, hands, native
+from desktop import brain, hands, native, subscriptions
 
 UI = Path(__file__).resolve().parent / "ui"
 ROUTES = {"/" + name: UI / name for name in ("board.mjs", "layer.mjs", "tasks.mjs", "app.mjs", "desk.css", "gesture.mjs", "mesh.mjs", "logic.mjs", "icon.svg")}
@@ -67,7 +67,7 @@ class Pilot(ThreadingHTTPServer):
             return {"models": brain.models(data.get("provider", "ollama"))}
         if path == "/ready":
             return {"hands": hands.ready(), "windows": sys.platform == "win32"}
-        if path not in {"/action", "/ask", "/setup-hands"}:
+        if path not in {"/action", "/ask", "/setup-hands", "/check-client"}:
             raise ValueError("Ruta desconocida.")
         rid = data.get("id")
         if not isinstance(rid, str) or not 8 <= len(rid) <= 80:
@@ -84,6 +84,8 @@ class Pilot(ThreadingHTTPServer):
                 return brain.answer(data, signal)
             if data.get("approve") is not True:
                 raise ValueError("Confirma antes de continuar.")
+            if path == "/check-client":
+                return subscriptions.check(data.get("provider"), signal)
             if path == "/setup-hands":
                 hands.install(signal)
                 return {"hands": hands.ready()}

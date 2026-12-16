@@ -1,8 +1,16 @@
 # AirPilot para Windows
 
-**Versión 0.2 · 16 de diciembre de 2026**
+**Versión 0.3 · 16 de diciembre de 2026**
 
 AirPilot es un asistente independiente de escritorio. Tiene una capa para escribir y dibujar sobre aplicaciones, tareas por pasos, guía visual opcional y un tablero con gestos. No incluye el motor de Skydive, una cuenta de ChatGPT ni código de Friday.
+
+## Cuentas IA
+
+En **Cuentas IA** puedes elegir ChatGPT con Codex o Claude con Claude Code. Los modelos solicitados son GPT-6.3 Astra y Fable 5.2 con razonamiento Max. También puedes elegir Opus 5.5. La simulación permite ensayar ambas opciones sin consultar ninguna cuenta.
+
+- Para probarlo abre **Probar.cmd → Cuentas IA**, elige ChatGPT o Claude y pulsa **Guardar → Pantalla de ejemplo → Enviar**. Marca la imagen y la aprobación ficticia antes de simular la consulta.
+- En el modo experimental de Windows, cada programa gestiona su propia sesión. Una consulta real puede consumir cuota o créditos de pago. AirPilot pide autorización para cada consulta externa y deja la imagen desmarcada. El acceso real y la facturación de tus cuentas están pendientes de validación.
+- Consulta [Suscripciones.md](docs/Suscripciones.md) para conocer los pasos, el límite de Fable, los controles de privacidad y las fuentes oficiales.
 
 ## Prueba la capa en un minuto
 
@@ -32,7 +40,7 @@ La demo funciona dentro de la página, sin instalar Python ni conectarse a inter
 
 **Tareas** acepta de 1 a 8 órdenes. Usa una por línea, un punto y coma o «y luego». El plan se revisa antes de empezar. Cada acción sobre Windows conserva su propia confirmación. Los clics, las consultas a la IA y la activación de sensores están fuera de las secuencias. Puedes pausar, cambiar lo pendiente u omitir un paso. Una acción ya enviada puede terminar aunque pauses. Cerrar el panel pausa la tarea.
 
-En **Ajustes**, elige el servicio, pulsa **Detectar modelos**, selecciona uno y guarda. Si lo autorizas, la guía reutiliza los últimos tres turnos de texto, con un máximo de 1,200 caracteres por intervención y sin imágenes anteriores. Al cambiar de modelo, desactivar el contexto, pulsar **Olvidar conversación** o **Detener** se elimina este historial. Las tarjetas creadas siguen disponibles hasta retirarlas o cerrar la sesión.
+Para usar un modelo local con el modo de Windows, abre **Cuentas IA → Local**, elige el servicio, pulsa **Detectar modelos**, selecciona uno y guarda. Si lo autorizas, la guía reutiliza los últimos tres turnos de texto, con un máximo de 1,200 caracteres por intervención y sin imágenes anteriores. Al cambiar de modelo, desactivar el contexto, pulsar **Olvidar conversación** o **Detener** se elimina este historial. Las tarjetas creadas siguen disponibles hasta retirarlas o cerrar la sesión.
 
 | Función | Cómo usarla | Límite actual |
 | --- | --- | --- |
@@ -43,7 +51,8 @@ En **Ajustes**, elige el servicio, pulsa **Detectar modelos**, selecciona uno y 
 | Clic y desplazamiento | En Control usa «clic», «sube» o «baja». Activa el destino, apunta con el ratón y pulsa F8. | Clic en Bloc de notas, Paint o Calculadora. Desplazamiento también en Word, Excel, Chrome, Edge, Firefox, Acrobat Reader y LibreOffice. Algunas apps pueden ignorar el mensaje. |
 | Anotación | Escribe «señala Revisar aquí» o «dibuja». Confirma, elige el monitor con el puntero y pulsa F8. | Las marcas persisten hasta retirarlas o cerrar la capa. |
 | Voz | Activa el micrófono tras leer el aviso o dicta en el cuadro con Windows + H. El idioma inicial es español de Puerto Rico. | Una frase por turno. El reconocimiento del navegador puede procesar el audio en línea. Las preguntas se revisan antes de enviar. |
-| Guía IA | Elige Ollama en 11434 o un servidor local compatible con Chat Completions en 1234 o 8080. | El modelo aconseja. Su respuesta no activa órdenes. El historial es opcional. No se inicia Ollama ni se descargan modelos de lenguaje automáticamente. |
+| Guía IA con suscripción | Elige Codex o Claude Code en **Cuentas IA**. Revisa la sesión en el cliente oficial y el contenido de cada envío. | Uso personal experimental. Puede consumir créditos. Ningún cliente se activa en la demo. |
+| Guía IA local | Elige Ollama en 11434 o un servidor local compatible con Chat Completions en 1234 o 8080. | El modelo aconseja. Su respuesta no activa órdenes. El historial es opcional. No se inicia Ollama ni se descargan modelos de lenguaje automáticamente. |
 | Visión | Elige **Compartir pantalla** y selecciona una ventana de prueba. Prueba Señalar, Traducir, Revisar o CapCut. Revisa la imagen antes de enviarla a un modelo con visión. | Solo un fotograma por consulta. El punto aparece en la copia y puede trasladarse a la capa bajo confirmación. El programa no escucha el audio del sistema ni edita videos. |
 | Manos | Usa **Activar gestos**. La primera vez, autoriza la descarga del motor y permite la cámara. La tecla C fuera de un campo de texto cambia de cámara. | El seguimiento opera dentro del tablero. Hace falta calibrar los umbrales con cámara real. El ratón funciona sin descargas ni cámara. |
 
@@ -58,7 +67,7 @@ En **Ajustes**, elige el servicio, pulsa **Detectar modelos**, selecciona uno y 
 
 ## Privacidad y parada
 
-Solo el modo con Python necesita un servidor. Este escucha en 127.0.0.1, en un puerto aleatorio. No compartas la dirección de inicio. El tablero conserva las tarjetas en memoria hasta cerrar o recargar. No hay sincronización con una nube ni guardado automático de notas, capturas o grabaciones. Los programas externos y el navegador tienen sus propias políticas.
+Solo el modo con Python necesita un servidor. Este escucha en 127.0.0.1, en un puerto aleatorio. No compartas la dirección de inicio. El tablero conserva las tarjetas en memoria hasta cerrar o recargar. AirPilot no sincroniza el tablero. Las consultas a Codex y Claude Code que apruebes se procesan en la nube. Para enviar una imagen a Codex se crea un JPEG temporal. Los programas externos y el navegador tienen sus propias políticas.
 
 - **Detener** o dos pulsaciones de Esc en un segundo, con el tablero activo, apagan los sensores y cancelan órdenes pendientes. Mientras el control de Windows espera F8, un Esc o 16 segundos sin confirmar cancelan la acción.
 - Detener cierra las capas y descarta la respuesta pendiente. El servicio de IA puede terminar una inferencia ya iniciada. Deshacer una edición realizada corresponde a la aplicación de destino. Nunca pruebes un clic sobre una operación sensible.

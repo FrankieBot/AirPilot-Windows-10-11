@@ -1,9 +1,11 @@
-"""Explicit loopback providers. Only advice and optional coordinates leave this module."""
+"""Local servers and explicitly approved personal clients. Only advice and optional coordinates leave this module."""
 import base64
 import http.client
 import json
 import re
 import threading
+
+from . import subscriptions
 
 MODEL = re.compile(r"[a-zA-Z0-9_./-]{1,96}:[a-zA-Z0-9_.-]{1,64}")
 LOCAL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,149}")
@@ -80,13 +82,17 @@ def history(data):
 
 def answer(data, stop):
     provider = data.get("provider","ollama")
-    port(provider)
+    personal = subscriptions.supported(provider)
+    if personal:
+        subscriptions.validate(data)
+    else:
+        port(provider)
     previous = history(data)
     model, question = data.get("model"), data.get("text")
     frame = data.get("frame")
-    if not isinstance(question, str) or not (1 <= len(question.strip()) <= 2400):
+    if not isinstance(question, str) or not (1 <= len(question) <= 2400 and question.strip()):
         raise ValueError("Escribe una pregunta de hasta 2400 caracteres.")
-    if not isinstance(model, str) or not LOCAL_ID.fullmatch(model) or model not in models(provider):
+    if not personal and (not isinstance(model, str) or not LOCAL_ID.fullmatch(model) or model not in models(provider)):
         raise ValueError("Elige un modelo disponible en el servicio local seleccionado.")
     turn = {"role": "user", "content": question}
     if frame is not None:
@@ -100,20 +106,22 @@ def answer(data, stop):
             raise ValueError("Se esperaba un fotograma JPEG.")
         if provider == "ollama":
             turn["images"] = [frame]
-        else:
+        elif not personal:
             turn["content"] = [{"type":"text","text":question},
                                {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+frame}}]
     prefs = data.get("prefs", "")
     if not isinstance(prefs, str) or len(prefs) > 500:
         raise ValueError("Preferencias demasiado largas.")
     if not _lock.acquire(False):
-        raise ValueError("Hay una consulta en curso en el modelo local.")
+        raise ValueError("Hay una consulta en curso.")
     try:
         if stop.is_set():
             return {}
         messages = [{"role":"system","content":SYSTEM+"\nPreferencias de estilo: "+prefs},*previous,turn]
         payload = {"model":model, "messages":messages, "stream":False}
-        if provider == "ollama":
+        if personal:
+            content = subscriptions.answer(data, messages, stop)
+        elif provider == "ollama":
             payload.update({"format":"json", "options":{"num_predict":900,"temperature":0.1}, "keep_alive":"2m"})
             result = request("/api/chat", payload, timeout=100)
         else:
@@ -124,11 +132,13 @@ def answer(data, stop):
     if stop.is_set():
         return {}
     try:
-        msg = result["message"] if provider=="ollama" else result["choices"][0]["message"]
-        obj = json.loads(msg["content"])
+        if not personal:
+            msg = result["message"] if provider=="ollama" else result["choices"][0]["message"]
+            content = msg["content"]
+        obj = json.loads(content)
         if not isinstance(obj["answer"], str) or not obj["answer"].strip():
             raise ValueError()
-    except (ValueError, TypeError, KeyError, IndexError):
+    except (ValueError, TypeError, KeyError, IndexError, RecursionError):
         raise ValueError("El modelo no devolvió una respuesta válida. Prueba otra pregunta.") from None
     output = {"answer": obj["answer"].strip()[:4000]}
     if frame and all(type(obj.get(key)) in (int, float) and 0 <= obj[key] <= 100 for key in ("x", "y")):
