@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>AirPilot · Mi tablero</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/desk.css">
+<script type="module" src="/app.mjs"></script>
+</head>
+<body>
+<header class="row">
+  <div class="brand row"><img src="/icon.svg" alt="" width="34">AirPilot</div>
+  <span class="build">WINDOWS <b>0.1</b></span>
+  <div class="spacer"></div>
+  <button id="help" data-icon="help" title="Aprender a usar AirPilot">Guía</button>
+  <button id="settings" data-icon="settings" aria-label="Ajustes" title="Ajustes"></button>
+  <button id="stop" data-icon="stop" title="Cerrar cámara, voz, pantalla y órdenes pendientes">Detener</button>
+  <button id="exit" data-icon="power" aria-label="Salir de AirPilot" title="Salir de AirPilot"></button>
+</header>
+<main>
+  <div class="heading row">
+    <div><h1>Mi tablero</h1><span id="counter"></span></div>
+    <div class="spacer"></div>
+    <button id="screen" class="pill" data-icon="screen">Compartir pantalla</button>
+    <button id="camera" class="pill" data-icon="hand">Activar gestos</button>
+  </div>
+  <div id="space" aria-label="Tablero de tarjetas" role="region">
+    <div id="cards"></div><div class="hand" hidden></div><div class="hand" hidden></div>
+  </div>
+  <div id="rail">
+    <button data-icon="new" id="new" title="Crear una nota" aria-label="Crear una nota"></button>
+    <button data-icon="upload" id="upload" title="Importar notas, imágenes o modelos 3D" aria-label="Importar archivos"></button>
+    <button data-icon="layout" id="reset" title="Reunir y ordenar todas las tarjetas" aria-label="Reunir tarjetas"></button>
+    <hr>
+    <button data-icon="pen" id="draw" title="Dibujar en Windows" aria-label="Dibujar en Windows"></button>
+    <button data-icon="point" id="mark" title="Señalar en pantalla" aria-label="Señalar en pantalla"></button>
+    <button data-icon="apps" id="actions" title="Control de Windows" aria-label="Control de Windows"></button>
+  </div>
+  <div id="sensor" hidden><video id="webcam" muted playsinline></video><span id="gesture"></span></div>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <div id="dock">
+    <div class="row nav">
+      <div class="tabs row"><button id="control" class="on" data-icon="arrow">Control</button><button id="advise" data-icon="spark">Guía IA</button></div>
+      <div class="spacer"></div>
+      <span id="modeInfo">Órdenes directas</span><button id="configModel" hidden data-icon="settings" title="Conectar Ollama" aria-label="Conectar Ollama"></button>
+    </div>
+    <form class="row" id="form">
+      <button type="button" id="mic" data-icon="mic" aria-label="Dictar por voz" title="Dictar una orden"></button>
+      <input id="input" maxlength="2400" autocomplete="off" aria-label="Orden o pregunta" placeholder="Prueba «nota llamar al cliente» o «abre calculadora»">
+      <button type="submit" id="send" data-icon="send" aria-label="Enviar" title="Enviar"></button>
+    </form>
+    <div class="row tips"><span id="tip">Arrastra para mover <i>·</i> Rueda para ampliar <i>·</i> Mayús + arrastre para girar</span></div>
+  </div>
+  <input id="files" type="file" hidden multiple accept=".md,.txt,.png,.jpeg,.jpg,.webp,.obj,.glb">
+</main>
+<dialog id="modal">
+  <div class="row"><h2 id="title"></h2><div class="spacer"></div><button id="close" data-icon="x" aria-label="Cerrar"></button></div>
+  <section id="body"></section>
+  <div class="row bottom"><button id="cancel">Cancelar</button><button id="ok" class="primary">Continuar</button></div>
+</dialog>
+</body>
+</html>
