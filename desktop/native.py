@@ -6,8 +6,9 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from .layer import TOOLS, point_spec
+from .layer import TOOLS, point_spec, unique
 from .layer_host import LayerHost
+from .screens import monitors
 
 layer_host = LayerHost()
 
@@ -164,6 +165,21 @@ def await_target(stop):
         u.UnregisterHotKey(None, 71)
 
 
+def annotate(kind, value, stop, point=None, clock=time.monotonic):
+    """Layer actions. A model point is refused before F8 when its monitor is in doubt.
+    The overlay worker decides once more just before drawing. Manual marks never read the layout."""
+    armed = None
+    if point is not None:
+        armed, began = monitors(), clock()
+        unique(armed, point)
+    if not await_target(stop) or stop.is_set():
+        return "Cancelado o sin confirmación en 16 segundos."
+    p = cursor()
+    if point is not None:
+        point = {**point, "age": point["age"] + int((clock() - began) * 1000)}
+    return layer_host.send(kind, value, p.x, p.y, stop, point, armed)
+
+
 def perform(kind, value, stop, point=None):
     validate(kind, value)
     if point is not None:
@@ -178,9 +194,8 @@ def perform(kind, value, stop, point=None):
         binary = Path(os.environ["SystemRoot"]) / "System32" / APPS[kind]
         subprocess.Popen([str(binary)], cwd=str(binary.parent))
         return "Apertura solicitada a Windows."
+    if kind in (*TOOLS, "layer"):
+        return annotate(kind, value, stop, point)
     if not await_target(stop) or stop.is_set():
         return "Cancelado o sin confirmación en 16 segundos."
-    if kind in (*TOOLS, "layer"):
-        p = cursor()
-        return layer_host.send(kind, value, p.x, p.y, stop, point)
     return deliver(kind, value, stop)

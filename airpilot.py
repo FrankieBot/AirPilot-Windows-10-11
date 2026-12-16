@@ -13,9 +13,10 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from desktop import brain, hands, native, subscriptions
+from desktop.layer import Uncertain
 
 UI = Path(__file__).resolve().parent / "ui"
-ROUTES = {"/" + name: UI / name for name in ("board.mjs", "layer.mjs", "tasks.mjs", "app.mjs", "desk.css", "gesture.mjs", "mesh.mjs", "logic.mjs", "icon.svg")}
+ROUTES = {"/" + name: UI / name for name in ("board.mjs", "layer.mjs", "tasks.mjs", "app.mjs", "desk.css", "gesture.mjs", "mesh.mjs", "logic.mjs", "target.mjs", "icon.svg")}
 ROUTES["/"] = UI / "index.html"
 ROUTES["/demo"] = UI / "index.html"
 ROUTES.update({"/hands/" + key: hands.ROOT / key for key in hands.FILES})
@@ -153,7 +154,8 @@ class Handler(BaseHTTPRequestHandler):
         except (UnicodeError, json.JSONDecodeError, RecursionError):
             return self.reply(400, {"error":"Formato no válido."})
         except ValueError as exc:
-            return self.reply(400, {"error":str(exc)[:220]})
+            # "manual" tells the page that nothing was drawn and manual placement is still available.
+            return self.reply(400, {"error":str(exc)[:220], **({"manual":True} if isinstance(exc, Uncertain) else {})})
         except Exception:
             return self.reply(500, {"error":"No se pudo completar la operación. Comprueba Windows y vuelve a intentar."})
         self.reply(200, result)

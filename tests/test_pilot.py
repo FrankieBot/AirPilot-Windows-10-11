@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import airpilot
-from desktop import brain, hands, native
+from desktop import brain, hands, layer, native
 
 
 class ApiTest(unittest.TestCase):
@@ -52,6 +52,10 @@ class ApiTest(unittest.TestCase):
                 self.assertNotIn(self.s.token.encode(), body)
         for path in ["/../airpilot.py","/.git/config","/hands/../../desktop/native.py","/anything","/action"]:
             self.assertEqual(self.call(path,method="GET")[0],404)
+
+    def test_every_interface_module_is_served(self):
+        for file in sorted(airpilot.UI.glob("*.mjs")):
+            self.assertEqual(airpilot.ROUTES.get("/" + file.name), file, file.name)
 
     def test_reject_cross_origin(self):
         self.assertEqual(self.call("/ping",headers={"Origin":"https://example.com"})[0],403)
@@ -97,6 +101,18 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(self.call("/stop")[0],200)
             t.join(4)
             self.assertIn(b"cancel",results[0][1])
+
+    def test_uncertain_target_is_flagged_for_manual_placement(self):
+        spec={"x":25,"y":50,"width":1920,"height":1080,"age":0}
+        with patch.object(native,"perform",side_effect=layer.Uncertain("twins")) as act:
+            status,body=self.call("/action",{"id":"twins-1234","kind":"mark","value":"X","approve":True,"point":spec})
+            self.assertEqual(status,400)
+            self.assertEqual(json.loads(body),{"error":layer.REASONS["twins"],"manual":True})
+            self.assertEqual(act.call_args.kwargs,{"point":spec})
+        with patch.object(native,"perform",side_effect=ValueError("F8 está ocupado. Libera ese atajo e intenta de nuevo.")):
+            status,body=self.call("/action",{"id":"busy-12345","kind":"mark","value":"X","approve":True,"point":spec})
+            self.assertEqual(status,400)
+            self.assertNotIn("manual",json.loads(body))
 
     def test_no_shell_commands(self):
         for kind,value in [("cmd",""),("paint","/etc"),("write","\r"),("write","test\n"),("mark","a"*92),([],None)]:

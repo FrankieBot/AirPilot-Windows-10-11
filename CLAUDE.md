@@ -31,10 +31,12 @@ git log -1 --oneline
 python --version
 node --version
 python -B -m unittest discover -v -s tests
-node --test --test-reporter=spec tests/board.test.mjs tests/tasks.test.mjs
+node --test --test-reporter=spec tests/board.test.mjs tests/tasks.test.mjs tests/target.test.mjs
 ```
 
 En Windows, con Python 3.14.0 y Node 24.12.0, se repitieron **72 pruebas Python y 28 JavaScript**, todas satisfactorias. Los 25 casos de suscripciones están incluidos en las 72. El control EDIT de prueba pertenece al propio proceso, está oculto y usa identidad y foco simulados. En otros sistemas ese caso puede omitirse. Si agregas más archivos de pruebas de Node, incorpóralos al comando.
+
+**Después del cambio del apartado 5** hay 97 pruebas Python y 40 JavaScript. Se ejecutaron en un contenedor Linux con Python 3.13.18 y Node 22.23.5. Pasaron 96 de Python y se omitió el caso EDIT. Pasaron las 40 de JavaScript. Ese contenedor no tiene Tk. Para importar `desktop/overlay.py` se usó un sustituto de importación fuera del repositorio, sin instalar nada. **Estas cifras no prueban el comportamiento en Windows.** Falta repetir ambas suites en el equipo de Frankie.
 
 | Entrada | Qué hace | Cuándo usarla |
 | --- | --- | --- |
@@ -56,14 +58,14 @@ En Windows, con Python 3.14.0 y Node 24.12.0, se repitieron **72 pruebas Python 
 | Componente | Archivos y contrato actual |
 | --- | --- |
 | Sesión | `airpilot.py` abre `127.0.0.1` en un puerto aleatorio. Valida Host, Origin y X-AirPilot al recibir POST. Un trabajo prolongado a la vez, ID de petición no reutilizable y señal de cancelación. `/stop` y `/exit` deben seguir disponibles. No expongas el servidor en la red. |
-| Interfaz | `ui/index.html`, `ui/desk.css` y `ui/app.mjs`. Control, Tareas y Guía IA están separados. `settings` elige cliente. `approveClient` revisa el envío. `ask` toma un fotograma y crea la tarjeta de respuesta. `action` solicita la confirmación. `stop` invalida respuestas tardías. |
+| Interfaz | `ui/index.html`, `ui/desk.css` y `ui/app.mjs`. Control, Tareas y Guía IA están separados. `settings` elige cliente. `approveClient` revisa el envío. `ask` toma un fotograma y crea la tarjeta de respuesta. `action` solicita la confirmación. `stop` invalida respuestas tardías. `ui/target.mjs` decide en la página si un punto de una captura todavía se puede colocar y contiene los escritorios ficticios del ensayo. |
 | Órdenes y tareas | `ui/logic.mjs` interpreta una gramática acotada. `ui/tasks.mjs` prepara 1 a 8 pasos, pausa, edición de pendientes, omisión y cancelación. No admite automatizar clics, consultas de IA ni activación de sensores en una secuencia. |
 | Ejecución Win32 | `desktop/native.py` valida de nuevo tipo, valor, aplicación y foco. Abre Bloc de notas, Calculadora o Paint. Escribe una línea de hasta 500 caracteres en controles admitidos del Bloc de notas, sin reemplazar una selección. El clic y el desplazamiento tienen listas distintas de destinos autorizados. |
-| Capa nativa | `desktop/layer.py` contiene geometría e historial. `desktop/layer_host.py` administra un auxiliar por sesión mediante canales privados JSON. `desktop/overlay.py` crea las superficies Tk/Win32 y la barra. `ui/layer.mjs` representa la experiencia dentro de la demo. |
+| Capa nativa | `desktop/layer.py` contiene geometría e historial. `desktop/layer_host.py` administra un auxiliar por sesión mediante canales privados JSON. `desktop/overlay.py` crea las superficies Tk/Win32 y la barra. `ui/layer.mjs` representa la experiencia dentro de la demo. `desktop/screens.py` lee límites y DPI de los monitores, sin capturar píxeles. `aim` y `unique` en `layer.py` deciden el destino de un punto sin tocar Win32. |
 | Guía | `desktop/brain.py` valida texto, preferencias, historial y JPEG. Acepta Ollama en 11434 y servidores locales compatibles en 1234 u 8080. `desktop/subscriptions.py` implementa los dos clientes personales. La salida admitida es texto y, si hay imagen, coordenadas opcionales. |
 | Tablero | `ui/board.mjs` y `ui/mesh.mjs` manejan 24 tarjetas por sesión, notas, imágenes y mallas OBJ/GLB. Límite de 8 MB por archivo, 150 kB por nota. GLB admite la primera geometría triangular sin compresión, sin texturas ni animación. Las notas se pueden exportar a Markdown. |
 | Gestos | `ui/gesture.mjs` interpreta pinza, giro, zoom con dos manos, lanzar, atraer y reunir. Se limita al tablero. `desktop/hands.py` prepara opcionalmente MediaPipe Tasks Vision 0.10.14 y Hand Landmarker float16 v1 en `vendor/hands-0.10.14`. El ensayo usa posiciones sintéticas. |
-| Pruebas | `tests/test_pilot.py` cubre servidor, guía y acciones. `tests/test_layers.py` cubre geometría, auxiliar, proveedores locales y HTML. `tests/test_subscriptions.py` sustituye los procesos. `tests/board.test.mjs` y `tests/tasks.test.mjs` cubren tablero, órdenes, mallas, gestos, secuencias y capa web. |
+| Pruebas | `tests/test_pilot.py` cubre servidor, guía y acciones. `tests/test_layers.py` cubre geometría, auxiliar, proveedores locales y HTML. `tests/test_subscriptions.py` sustituye los procesos. `tests/board.test.mjs` y `tests/tasks.test.mjs` cubren tablero, órdenes, mallas, gestos, secuencias y capa web. `tests/targets.json` reúne los escritorios ficticios que Python y JavaScript deben decidir igual. `tests/target.test.mjs` cubre la decisión de la página y el ensayo. |
 
 ### Invariantes que debes preservar
 
@@ -91,17 +93,37 @@ Frankie quiere elegir el modelo de mayor capacidad disponible en cada suscripci�
 
 ## 5. Primera tarea propuesta para 0.4 · Colocar la marca en el monitor correcto
 
-**Problema reproducible.** En `ui/app.mjs`, `ask` obtiene un fotograma, determina si se comparte un monitor completo y guarda su proporción. Una respuesta válida puede crear la tarjeta «Ubicación estimada». Al pulsar «Mostrar en la capa», el usuario edita la etiqueta y confirma. `desktop/layer.py` proyecta el punto sobre el monitor que contiene el cursor al pulsar F8. Una diferencia de proporción superior al 2 % bloquea la proyección. Dos monitores de 1920 × 1080 son indistinguibles con ese criterio. También puede haber cambiado la interfaz desde la captura.
+**Estado del 16 de diciembre de 2026.** La corrección está implementada en la rama `claude/project-thread-m0qwwu` con pruebas simuladas. Falta la revisión de Frankie y la validación en Windows. Los pasos 1 a 5 se conservan abajo como registro del encargo. El resumen de lo construido y de lo pendiente está al final de este apartado.
+
+**Problema reproducible en 0.3.** En `ui/app.mjs`, `ask` obtiene un fotograma, determina si se comparte un monitor completo y guarda su proporción. Una respuesta válida puede crear la tarjeta «Ubicación estimada». Al pulsar «Mostrar en la capa», el usuario edita la etiqueta y confirma. `desktop/layer.py` proyecta el punto sobre el monitor que contiene el cursor al pulsar F8. Una diferencia de proporción superior al 2 % bloquea la proyección. Dos monitores de 1920 × 1080 son indistinguibles con ese criterio. También puede haber cambiado la interfaz desde la captura.
 
 **Resultado esperado.** Si el origen, el destino o la vigencia son inciertos, ofrecer colocar la etiqueta manualmente o repetir la consulta. No adivinar dónde debería aparecer. Conservar la posibilidad de dibujar y escribir manualmente sin capturar la pantalla.
 
 1. Escribe primero un caso que reproduzca el problema con dos monitores ficticios de igual tamaño, uno a la izquierda del principal. Cubre un cambio de monitor entre la revisión y F8. Conserva los casos existentes de proporción distinta y coordenadas negativas.
 2. Separa la decisión de proyectar de la operación Win32. Diseña el estado mínimo por captura para invalidar un punto al finalizar o sustituir la fuente, cambiar la geometría o perder la correspondencia con el destino. Una etiqueta del navegador, la resolución o una proporción por sí solas no demuestran identidad. No guardes identificadores persistentes sin necesidad.
-3. Valida la decisión también en Python justo antes de colocar la marca. El contrato actual de `point_spec` acepta exactamente `x`, `y` y `ratio`. Si cambia, actualiza ambos extremos y las pruebas. Mantén la ruta manual cuando no exista un identificador fiable. No añadas capturas ocultas ni cambies los permisos.
+3. Valida la decisión también en Python justo antes de colocar la marca. El contrato de 0.3 para `point_spec` aceptaba exactamente `x`, `y` y `ratio`. Si cambia, actualiza ambos extremos y las pruebas. Mantén la ruta manual cuando no exista un identificador fiable. No añadas capturas ocultas ni cambies los permisos.
 4. En la demo, deja ensayar «Monitor A», «Monitor B» y una ventana movida con el mismo fotograma sintético. Comprueba al menos posiciones 0 %, 50 % y 100 %, escalas de 100 %, 125 % y 150 %, F8 ocupado, cancelación, fuente terminada y respuesta tardía.
 5. Cierra la tarea cuando las pruebas demuestren que un destino ambiguo no recibe una marca automática, la colocación manual sigue disponible y Detener no deja una superficie que intercepte el ratón. Regenera el HTML y documenta qué queda por medir con equipos físicos.
 
 **Ejemplo para una prueba unitaria.** Para un monitor con límites `(-1920, 0, 0, 1080)` y un punto al 25 % horizontal y 50 % vertical, la función de geometría actual devuelve coordenadas locales `(480, 540)`. Su posición física sería `(-1440, 540)`. No sumes el origen dos veces. Una conversión correcta no prueba que sea el monitor elegido.
+
+### Qué quedó construido
+
+- **Regla.** Un punto sugerido por un modelo se coloca solo si se cumplen todas estas condiciones. La captura es de un monitor completo. La misma fuente sigue activa con el mismo tamaño. La captura tiene como máximo 120 segundos, contando la espera de F8. Entre los monitores conectados hay **exactamente uno** cuyo tamaño coincide con el fotograma, en píxeles físicos o en píxeles escalados por su DPI, con 2 píxeles de tolerancia. El cursor está en ese monitor al pulsar F8. La disposición de los monitores no cambió entre la revisión y F8. Si algo falla no se dibuja nada y la página ofrece **Marcar a mano** o **Repetir la consulta**. Dos monitores iguales siempre terminan en colocación manual.
+- **Contrato.** `point_spec` acepta exactamente `x`, `y`, `width`, `height` y `age`. `x` e `y` son porcentajes. `width` y `height` son el tamaño del fotograma en píxeles. `age` son los milisegundos desde la captura. Una disposición de monitores es una lista de `(left, top, right, bottom, dpi)` en píxeles físicos.
+- **Dos fronteras.** `native.annotate` lee los monitores y rechaza antes de pedir F8. El auxiliar vuelve a leerlos y decide con `aim` justo antes de dibujar. La página decide con `pointFor` al pulsar el botón y otra vez al cerrar la confirmación. Una marca manual no lee la disposición ni usa el punto.
+- **Estado por captura.** La página guarda el número de la sesión de compartir, el tipo de superficie, el tamaño del fotograma y la hora. No guarda identificadores del navegador ni nada entre sesiones.
+- **Rechazos.** `Uncertain` lleva un código. Los códigos nativos son `twins`, `shape`, `aim`, `layout`, `stale` y `screens`. La página añade `source`, `window` y `geometry`. El servidor responde 400 con `manual: true`. Los textos viven en `desktop/layer.py` y `ui/target.mjs`, y `tests/targets.json` comprueba que coinciden.
+- **Demo.** En «Texto sobre la pantalla» hay un selector **Destino de ensayo** con un monitor a 100, 125 y 150 %, Monitor A, Monitor B, ventana movida y F8 ocupado. Todos usan el mismo fotograma sintético.
+
+### Qué falta medir con equipos físicos
+
+- `screens.monitors()` llama a `EnumDisplayMonitors`, `GetMonitorInfoW` y `GetDpiForMonitor`. Se escribió sin ejecutarlo en Windows. Solo se probó con funciones sustituidas. Si falla, responde `screens` y queda la colocación manual. Comprobarlo requiere leer límites y DPI en el equipo, sin capturar la pantalla.
+- No está medido qué tamaño informa Chrome o Edge para un monitor completo con escala de 125 o 150 %. Por eso se aceptan píxeles físicos y escalados. Si el navegador reduce el fotograma, la respuesta será `shape` y habrá que ajustar la regla con datos reales.
+- El límite de 120 segundos es una propuesta. Con modelos lentos puede dejar muchas respuestas en colocación manual. Revisarlo con latencias reales.
+- Una ventana que se mueve dentro de un monitor compartido completo no se detecta. La marca sigue anclada al monitor. Detectarlo exigiría una captura nueva, que no se añadió.
+- Siguen sin validar el paso de clics, el foco, F8 real, la reconexión de pantallas y el DPI mixto sobre aplicaciones reales.
+- El ensayo de navegador se hizo con Chromium sin interfaz en Linux. Los guiones usan Playwright y no están en el repositorio porque Playwright no es una dependencia aprobada.
 
 ## 6. Plan de trabajo hasta una versión validada
 

@@ -5,7 +5,7 @@ import queue
 import subprocess
 import sys
 import threading
-from .layer import TOOLS, label_text, point_spec
+from .layer import REASONS, TOOLS, Uncertain, label_text, layout, point_spec
 
 
 def _receive(proc, inbox):
@@ -32,15 +32,19 @@ class LayerHost:
         self.inbox = queue.Queue()
         threading.Thread(target=_receive, args=(proc, self.inbox), daemon=True).start()
 
-    def send(self, kind, text, x, y, stop, point=None):
+    def send(self, kind, text, x, y, stop, point=None, armed=None):
         if kind not in (*TOOLS, "layer"):
             raise ValueError("Herramienta desconocida.")
         if kind == "mark":
             label_text(text)
             point_spec(point)
-        elif text or point is not None:
+            if (point is None) != (armed is None):
+                raise ValueError("Una ubicación estimada requiere la disposición de los monitores.")
+            if armed is not None:
+                armed = [list(m) for m in layout(armed)]
+        elif text or point is not None or armed is not None:
             raise ValueError("Solo las etiquetas aceptan texto y posición.")
-        packet = {"kind":kind, "text":text, "x":int(x), "y":int(y), "point":point}
+        packet = {"kind":kind, "text":text, "x":int(x), "y":int(y), "point":point, "armed":armed}
         with self.lock:
             if stop.is_set():
                 return "Anotación cancelada."
@@ -57,7 +61,8 @@ class LayerHost:
                 self.close()
                 return "Anotación cancelada."
             if "error" in reply:
-                raise ValueError(reply["error"])
+                code = reply.get("code")
+                raise Uncertain(code) if isinstance(code, str) and code in REASONS else ValueError(reply["error"])
             return reply["message"]
 
     def close(self):
