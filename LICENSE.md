@@ -1,6 +1,6 @@
 # AirPilot license
 
-Copyright 2026 FrankieBot (<https://github.com/FrankieBot>)
+Copyright 2026 3AiS Co. (<https://github.com/FrankieBot/AirPilot-Windows-10-11>)
 
 AirPilot is source-available software. You may use it under either of the two
 licenses below, whichever fits you. Both are the official, unmodified texts

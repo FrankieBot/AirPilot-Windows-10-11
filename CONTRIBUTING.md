@@ -16,7 +16,7 @@ los nombres y los mensajes de commit van en inglés.*
   can be agreed before you spend time on it.
 - **Read the license terms.** AirPilot is source-available: free for
   individuals and small businesses, with a commercial license for larger
-  companies. Contributions carry an extra grant to the maintainer. See
+  companies. Contributions carry an extra grant to the copyright holder. See
   [Licensing of contributions](#licensing-of-contributions).
 - Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 - Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
@@ -122,9 +122,10 @@ By opening a pull request you confirm that:
 1. You wrote the contribution, or you have the right to submit it, and it does
    not include material whose license conflicts with the project licenses.
 2. You license your contribution to everyone under the project licenses.
-3. You also grant the maintainer (FrankieBot) a perpetual, worldwide,
-   non-exclusive, royalty-free, irrevocable license to use, change, sublicense
-   and relicense your contribution under any terms, including commercial ones.
+3. You also grant the copyright holder named in [NOTICE](NOTICE), 3AiS Co., a
+   perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to
+   use, change, sublicense and relicense your contribution under any terms,
+   including commercial ones.
 
 You keep the copyright to your work. The third point is what lets the project
 offer commercial licenses and change its license later without asking every

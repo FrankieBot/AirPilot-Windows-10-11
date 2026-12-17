@@ -2,7 +2,7 @@
 
 AirPilot is free for individuals and small businesses under the public
 licenses in [LICENSE.md](LICENSE.md). Larger companies need a commercial
-license agreed in writing with the copyright holder.
+license agreed in writing with the copyright holder, 3AiS Co.
 
 ## Who can use AirPilot for free
 
@@ -25,12 +25,10 @@ apply.
 
 ## How to ask
 
-Start a thread in the repository's
-[Discussions](https://github.com/FrankieBot/AirPilot-Windows-10-11/discussions).
-Say only that you want to talk about a commercial license. Do not post
-confidential details in public; the maintainer will arrange a private channel.
-Terms are agreed case by case and apply only once both parties have signed
-them.
+Write to <sales@3aisco.com>. Say which company the license is for, roughly how
+many people work for it, its yearly revenue range and how it plans to use
+AirPilot. Terms are agreed case by case and apply only once both parties have
+signed them.
 
 ## Good to know
 
