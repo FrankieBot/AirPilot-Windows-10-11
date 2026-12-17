@@ -38,6 +38,8 @@ En Windows, con Python 3.14.0 y Node 24.12.0, se repitieron **72 pruebas Python 
 
 **Después del cambio del apartado 5** hay 97 pruebas Python y 40 JavaScript. Se ejecutaron en un contenedor Linux con Python 3.13.18 y Node 22.23.5. Pasaron 96 de Python y se omitió el caso EDIT. Pasaron las 40 de JavaScript. Ese contenedor no tiene Tk. Para importar `desktop/overlay.py` se usó un sustituto de importación fuera del repositorio, sin instalar nada. **Estas cifras no prueban el comportamiento en Windows.** Falta repetir ambas suites en el equipo de Frankie.
 
+**Pruebas automáticas.** Desde el 17 de diciembre de 2026, `.github/workflows/tests.yml` repite las dos suites en cada pull request y en `main`. Usa `windows-latest` y `ubuntu-latest`, con Python 3.10 y 3.14 y Node 20 y 24. No necesita secretos ni cuentas. En Windows añade un paso que lee los monitores del propio runner con `desktop/screens.py`, solo límites y DPI. El resultado de cada commit está en la pestaña Actions del repositorio. El runner es Windows Server con una pantalla virtual. No sustituye la validación en Windows 10 u 11 con monitores reales. Si agregas archivos de pruebas, incorpóralos también al workflow.
+
 | Entrada | Qué hace | Cuándo usarla |
 | --- | --- | --- |
 | `.\Probar.cmd` o `AirPilot-Demo.html` | Abre la demo con plantillas y aplicaciones ficticias. El HTML excluye los adaptadores de red y sensores. | Ahora. Confirma que la cabecera dice SIMULACIÓN. |
@@ -118,7 +120,7 @@ Frankie quiere elegir el modelo de mayor capacidad disponible en cada suscripci�
 
 ### Qué falta medir con equipos físicos
 
-- `screens.monitors()` llama a `EnumDisplayMonitors`, `GetMonitorInfoW` y `GetDpiForMonitor`. Se escribió sin ejecutarlo en Windows. Solo se probó con funciones sustituidas. Si falla, responde `screens` y queda la colocación manual. Comprobarlo requiere leer límites y DPI en el equipo, sin capturar la pantalla.
+- `screens.monitors()` llama a `EnumDisplayMonitors`, `GetMonitorInfoW` y `GetDpiForMonitor`. Las suites sustituyen esas funciones. La única ejecución real es el paso de monitores del workflow de pruebas, en un runner de Windows Server con una pantalla virtual. Falta ejecutarlo en Windows 10 u 11 y con varios monitores. Si falla, responde `screens` y queda la colocación manual. Comprobarlo en el equipo de Frankie requiere leer límites y DPI, sin capturar la pantalla.
 - No está medido qué tamaño informa Chrome o Edge para un monitor completo con escala de 125 o 150 %. Por eso se aceptan píxeles físicos y escalados. Si el navegador reduce el fotograma, la respuesta será `shape` y habrá que ajustar la regla con datos reales.
 - El límite de 120 segundos es una propuesta. Con modelos lentos puede dejar muchas respuestas en colocación manual. Revisarlo con latencias reales.
 - Una ventana que se mueve dentro de un monitor compartido completo no se detecta. La marca sigue anclada al monitor. Detectarlo exigiría una captura nueva, que no se añadió.

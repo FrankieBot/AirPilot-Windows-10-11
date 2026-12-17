@@ -6,6 +6,8 @@ Se ejecutaron **100 pruebas automatizadas en modo aislado**, 72 con Python y 28 
 
 **Cambio hacia 0.4 · destino de la marca.** Las suites tienen ahora 97 pruebas de Python y 40 de Node. Se ejecutaron el 16 de diciembre de 2026 en un contenedor Linux con Python 3.13.18 y Node 22.23.5. Pasaron 96 de Python y se omitió el caso de edición Win32. Pasaron las 40 de Node. El contenedor no tiene Tk y se usó un sustituto de importación fuera del repositorio, sin instalar paquetes. Estos resultados cubren lógica independiente de la plataforma y dobles de prueba. **No demuestran compatibilidad con Windows** y falta repetirlos en el equipo de destino.
 
+**Pruebas automáticas.** Desde el 17 de diciembre de 2026 el workflow `.github/workflows/tests.yml` repite ambas suites en cada pull request y en `main`, en `windows-latest` y `ubuntu-latest`, con Python 3.10 y 3.14 y Node 20 y 24. No usa secretos ni cuentas. El resultado vigente es el de la última ejecución en la pestaña Actions. Un runner de Windows Server con una pantalla virtual no equivale al equipo de destino.
+
 ### Cómo repetir la comprobación sin dispositivos
 
 Desde una terminal en la carpeta del proyecto, con Python 3.10 o superior y Node 20 o superior para las pruebas de JavaScript, ejecuta los comandos siguientes.
@@ -58,7 +60,7 @@ El proceso de AirPilot inicia un auxiliar de anotación solo tras aprobar la acc
 - **Reproducción.** Antes del cambio, la prueba de dos monitores de 1920 × 1080 falló contra el código de 0.3. El auxiliar dibujó la marca en `(480, 540)` del monitor donde estaba el cursor sin poder saber cuál se había compartido.
 - **Errores sembrados.** Se alteraron 16 líneas de producción, una por vez, y en cada caso falló la prueba esperada. Entre ellas están la decisión antes de F8, la segunda decisión del auxiliar, el aviso `manual` del servidor, la liberación del ratón, el cierre al detener y la respuesta tardía.
 - **Ensayo en navegador.** Con Chromium sin interfaz en Linux se recorrieron 13 escenarios de `AirPilot-Demo.html` y 9 de la página conectada al servidor real con un modelo y una capa de Windows sustituidos. La pantalla compartida fue un lienzo sintético. Se comprobó que con un destino dudoso no se envía ninguna orden a Windows, que una respuesta tardía después de Detener no abre avisos y que Detener no deja una superficie que intercepte el ratón. Los guiones dependen de Playwright y no forman parte del repositorio.
-- **Sin ejecutar en Windows.** `desktop/screens.py` usa `EnumDisplayMonitors`, `GetMonitorInfoW` y `GetDpiForMonitor`. Solo se probó con funciones sustituidas. Si falla en un equipo real responde con colocación manual.
+- **Sin ejecutar en un equipo real.** `desktop/screens.py` usa `EnumDisplayMonitors`, `GetMonitorInfoW` y `GetDpiForMonitor`. Las suites sustituyen esas funciones. El workflow de pruebas las ejecuta de verdad en un runner de Windows Server con una pantalla virtual, donde solo lee límites y DPI. Falta Windows 10 u 11 con varios monitores. Si falla en un equipo real responde con colocación manual.
 - **Sin medir.** El tamaño de fotograma que entrega el navegador con escala de 125 o 150 %, el efecto del límite de 120 segundos con modelos lentos, la reconexión de pantallas y el DPI mixto sobre aplicaciones reales.
 - **Límite conocido.** Si una ventana se mueve dentro de un monitor compartido completo, la marca queda anclada al monitor. Detectarlo requeriría otra captura y no se añadió ninguna.
 
