@@ -14,7 +14,7 @@ En **Cuentas IA** puedes elegir ChatGPT con Codex o Claude con Claude Code. Los 
 
 ## Prueba la capa en un minuto
 
-Descarga [AirPilot-Demo.html](./AirPilot-Demo.html) con el botón de descarga de GitHub o extrae el [ZIP completo](https://github.com/FrankieBot/AirPilot-Windows/archive/refs/heads/main.zip). Abre el archivo HTML en Chrome o Edge. También puedes usar **Probar.cmd** en la carpeta extraída.
+Descarga [AirPilot-Demo.html](./AirPilot-Demo.html) con el botón de descarga de GitHub o extrae el [ZIP completo](https://github.com/FrankieBot/AirPilot-Windows-10-11/archive/refs/heads/main.zip). Abre el archivo HTML en Chrome o Edge. También puedes usar **Probar.cmd** en la carpeta extraída.
 
 1. Pulsa **Anotar pantalla**. Aparece un editor ficticio con una marca sobre la transcripción.
 2. Escribe «Revisar el corte», pulsa **Texto** y haz clic en la línea de tiempo. Usa **Flecha**, **Marco** o **Lápiz** y arrastra para dibujar.

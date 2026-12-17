@@ -2,7 +2,7 @@
 
 **Frankie (FrankieBot)** · Español de Puerto Rico · 16 de diciembre de 2026
 
-**Repositorio privado** [FrankieBot/AirPilot-Windows](https://github.com/FrankieBot/AirPilot-Windows) · **Rama base** `main` · **Versión revisada** [0.3 · ce493d9](https://github.com/FrankieBot/AirPilot-Windows/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d)
+**Repositorio público** [FrankieBot/AirPilot-Windows-10-11](https://github.com/FrankieBot/AirPilot-Windows-10-11) · **Rama base** `main` · **Versión revisada** [0.3 · ce493d9](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d)
 
 ## 1. Empieza aquí
 
@@ -18,7 +18,7 @@ Frankie quiere un asistente personal para Windows que le permita pedir ayuda en 
 
 1. Identifica la raíz, la rama, el último commit y cambios locales. Si la versión es posterior a la indicada aquí, contrasta las diferencias y conserva el trabajo existente. Nunca restaures la rama a este commit solo para coincidir con la guía.
 2. Lee [README.md](README.md) para los flujos, [Verificacion.md](docs/Verificacion.md) para los límites comprobados, [Suscripciones.md](docs/Suscripciones.md) para las cuentas y [Referencias.md](docs/Referencias.md) para la investigación. Si una explicación y el código difieren, reproduce la diferencia y corrige la documentación.
-3. Ejecuta la línea base antes de cambiar código. Aísla el trabajo en una rama pequeña, por ejemplo `feat/overlay-target-validation`, si no existe una rama de trabajo acordada. Respeta los cambios ajenos, revisa el diff y conserva el repositorio privado.
+3. Ejecuta la línea base antes de cambiar código. Aísla el trabajo en una rama pequeña, por ejemplo `feat/overlay-target-validation`, si no existe una rama de trabajo acordada. Respeta los cambios ajenos y revisa el diff. El repositorio es público: no subas datos personales, credenciales, capturas reales ni registros privados.
 4. Sigue las instrucciones de Frankie sobre investigación. Primero revisa los documentos y la base interna disponible. Los enlaces de este archivo son referencias y pistas de investigación. Para investigación externa nueva, espera una solicitud explícita. No envíes código privado ni capturas a buscadores.
 
 ## 2. Arranque y pruebas reproducibles
@@ -53,9 +53,9 @@ En Windows, con Python 3.14.0 y Node 24.12.0, se repitieron **72 pruebas Python 
 
 | Versión | Entrega acumulada |
 | --- | --- |
-| [0.1 · d91d45f](https://github.com/FrankieBot/AirPilot-Windows/commit/d91d45f3909c5a0b7c226202485275eb1b13bd8e) | Tablero, importación de archivos, gestos, órdenes, guía local, simulación y primeras pruebas. |
-| [0.2 · 759b7f9](https://github.com/FrankieBot/AirPilot-Windows/commit/759b7f9850b244df4f1deba68b75dcd5c9d5b8af) | Capa persistente para Windows, tareas editables, contexto de texto opcional y demo HTML independiente. |
-| [0.3 · ce493d9](https://github.com/FrankieBot/AirPilot-Windows/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d) | Cuentas IA, clientes locales oficiales, revisión del envío, consentimiento por imagen y casos de error simulados. |
+| [0.1 · d91d45f](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/d91d45f3909c5a0b7c226202485275eb1b13bd8e) | Tablero, importación de archivos, gestos, órdenes, guía local, simulación y primeras pruebas. |
+| [0.2 · 759b7f9](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/759b7f9850b244df4f1deba68b75dcd5c9d5b8af) | Capa persistente para Windows, tareas editables, contexto de texto opcional y demo HTML independiente. |
+| [0.3 · ce493d9](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d) | Cuentas IA, clientes locales oficiales, revisión del envío, consentimiento por imagen y casos de error simulados. |
 
 | Componente | Archivos y contrato actual |
 | --- | --- |
