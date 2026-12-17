@@ -22,6 +22,20 @@
 </p>
 
 <p align="center">
+  <sub><strong>Español</strong> ·
+  <a href="docs/readme/README_en.md">English</a> ·
+  <a href="docs/readme/README_zh.md">简体中文</a> ·
+  <a href="docs/readme/README_hi.md">हिन्दी</a> ·
+  <a href="docs/readme/README_pt-BR.md">Português (Brasil)</a> ·
+  <a href="docs/readme/README_ru.md">Русский</a> ·
+  <a href="docs/readme/README_ja.md">日本語</a> ·
+  <a href="docs/readme/README_de.md">Deutsch</a> ·
+  <a href="docs/readme/README_fr.md">Français</a> ·
+  <a href="docs/readme/README_ko.md">한국어</a> ·
+  <a href="docs/readme/README_ar.md">العربية</a></sub>
+</p>
+
+<p align="center">
   <a href="#prueba-la-capa-en-un-minuto">Probar la demo</a> ·
   <a href="#toda-ayuda-es-bienvenida">Colaborar</a> ·
   <a href="ROADMAP.md">Plan</a> ·
@@ -30,12 +44,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/demo-tablero.webp" width="880" alt="Tablero de la demo de AirPilot en modo simulación, con una nota y un modelo 3D">
-</p>
-
-<p align="center">
-  <sub>La demo portátil en modo simulación, con plantillas y aplicaciones ficticias.</sub><br>
-  <sub><em>Documentation is in Spanish. Issues and pull requests are welcome in Spanish or English.</em></sub>
+  <sub><em>This Spanish README is the reference. The translations are machine-made and may contain errors. Issues and pull requests are welcome in Spanish or English.</em></sub>
 </p>
 
 **Versión 0.3 · 16 de diciembre de 2026**
@@ -127,6 +136,7 @@ AirPilot se construye a la vista de todos y cualquier aporte cuenta, grande o pe
 | Reportar un fallo o proponer una idea | [Abre un issue](https://github.com/FrankieBot/AirPilot-Windows-10-11/issues/new/choose), en español o en inglés. |
 | Enviar un cambio | Haz un fork, trabaja en una rama y abre un pull request. Los pasos están en [CONTRIBUTING.md](CONTRIBUTING.md). |
 | Empezar por algo pequeño | Las tareas pensadas para empezar llevan la etiqueta [good first issue](https://github.com/FrankieBot/AirPilot-Windows-10-11/labels/good%20first%20issue). |
+| Mejorar una traducción | Los README traducidos están en [docs/readme](docs/readme). Son traducciones automáticas: corrige lo que veas y abre un pull request. |
 | Avisar de un problema de seguridad | Hazlo en privado, como explica [SECURITY.md](SECURITY.md). |
 
 **Convenio de colaboración.** En cada pull request, un bot te pide aceptar el [convenio de colaboración](CLA.md) con un comentario de una sola frase, en la que confirmas que leíste la licencia y el convenio y que aceptas sus términos. El bot deja constancia y marca el pull request como aceptado.

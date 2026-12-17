@@ -83,6 +83,23 @@ To try the app without any device or account, open `AirPilot-Demo.html` or run
    which tests you ran, on which system, and what you could not verify. A
    result on Linux or in the demo is not proof of behaviour on Windows.
 
+## Translations
+
+`README.md` is written in Spanish and is the reference. The files in
+[docs/readme](docs/readme) are machine translations: English is complete and
+the other languages are summaries. Corrections from people who speak the
+language are very welcome and do not need an issue first.
+
+- Keep button names and sample commands in Spanish, as they appear on screen,
+  with a gloss in your language.
+- Leave the links, the `<a id>` anchors and the row of languages as they are.
+- To add a language, copy the closest summary to `README_<code>.md`, add its
+  link to the row of languages in `README.md` and in every file in
+  `docs/readme`, and say in the notice at the top which commit you translated
+  from.
+- A translation may lag behind the Spanish README. The notice at the top of
+  each file says which commit it follows.
+
 ## Review and merging
 
 - Nobody pushes to `main` directly. Every change arrives as a pull request and
