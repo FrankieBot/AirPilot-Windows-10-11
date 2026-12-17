@@ -50,6 +50,8 @@ secrets.toml
 *.mov
 *.mp3
 *.m4a
+# The README's own concept video is the one exception to the recording rules.
+!assets/readme/*.mp4
 
 # Scanner output
 *.sarif
