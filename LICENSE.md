@@ -21,4 +21,7 @@ Small Business limit. See [COMMERCIAL.md](COMMERCIAL.md).
 These licenses make AirPilot source-available. It is not open source as the
 Open Source Initiative defines the term.
 
+The AirPilot name and icon are not licensed with the software.
+[assets/brand/README.md](assets/brand/README.md) says how they may be used.
+
 SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 OR PolyForm-Small-Business-1.0.0

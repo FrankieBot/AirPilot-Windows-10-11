@@ -17,6 +17,12 @@ published as a release.
 - A license: free for individuals and small businesses under PolyForm
   Noncommercial 1.0.0 or PolyForm Small Business 1.0.0, with a commercial
   license for larger companies and the terms contributions are accepted under.
+- A contributor license agreement, and a bot that asks each outside
+  contributor to accept it with one comment and shows the result as the `CLA`
+  status on the pull request.
+- The AirPilot icon and a picture of the simulated demo, and a README header
+  with the project's status, links and an invitation to contribute, plus
+  sections on how to help and on the license.
 
 ## 0.3 · 2026-12-16 · [ce493d9](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d)
 

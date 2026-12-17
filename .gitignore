@@ -20,6 +20,8 @@ vendor/
 *.webm
 *.png
 *.jpg
+# The project's own brand images are the one exception to the image rules.
+!assets/brand/*.png
 
 # Credentials, keys and local settings. Never commit these.
 *.pfx

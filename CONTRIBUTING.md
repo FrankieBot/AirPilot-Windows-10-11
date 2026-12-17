@@ -16,7 +16,8 @@ los nombres y los mensajes de commit van en inglés.*
   can be agreed before you spend time on it.
 - **Read the license terms.** AirPilot is source-available: free for
   individuals and small businesses, with a commercial license for larger
-  companies. Contributions carry an extra grant to the copyright holder. See
+  companies. Before a pull request is merged, its author accepts the
+  [Contributor License Agreement](CLA.md) with one comment. See
   [Licensing of contributions](#licensing-of-contributions).
 - Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 - Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
@@ -73,7 +74,8 @@ To try the app without any device or account, open `AirPilot-Demo.html` or run
 ## Making a change
 
 1. Fork the repository and create a branch from an up-to-date `main`, for
-   example `fix/overlay-focus` or `feat/task-pause`.
+   example `fix/overlay-focus` or `feat/task-pause`. You do not need to ask
+   for access: a fork and a pull request are enough.
 2. For a bug, write a test that reproduces it first, then fix it.
 3. Keep the change small and focused. No unrelated refactoring or reformatting.
 4. Update the documentation your change affects.
@@ -88,6 +90,9 @@ To try the app without any device or account, open `AirPilot-Demo.html` or run
   commit message: plain English, present tense, what changed.
 - Automated checks run on every pull request. Workflows from outside
   contributors may wait for the maintainer's approval before they run.
+- A bot asks each outside contributor to accept the
+  [Contributor License Agreement](CLA.md) in a comment, and shows the result
+  as the `CLA` status on the pull request.
 - All review conversations must be resolved before merging.
 - The maintainer decides what is merged and when. A pull request may be
   declined if it does not fit the roadmap, even when the code is good.
@@ -117,17 +122,33 @@ separate written license from the copyright holder named in [NOTICE](NOTICE);
 see [COMMERCIAL.md](COMMERCIAL.md). This makes AirPilot source-available; it is
 not open source as the Open Source Initiative defines the term.
 
-By opening a pull request you confirm that:
+Contributions are accepted under the
+[AirPilot Contributor License Agreement](CLA.md). In short:
 
-1. You wrote the contribution, or you have the right to submit it, and it does
-   not include material whose license conflicts with the project licenses.
+1. You confirm that you wrote the contribution, or have the right to submit
+   it.
 2. You license your contribution to everyone under the project licenses.
-3. You also grant the copyright holder named in [NOTICE](NOTICE), 3AiS Co., a
-   perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to
-   use, change, sublicense and relicense your contribution under any terms,
-   including commercial ones.
+3. You also allow the copyright holder named in [NOTICE](NOTICE), 3AiS Co., to
+   use your contribution and to license it under any terms, including
+   commercial ones.
 
-You keep the copyright to your work. The third point is what lets the project
-offer commercial licenses and change its license later without asking every
-past contributor again. If you cannot agree to these terms, open an issue or a
-discussion instead of a pull request.
+You keep the copyright and the credit for your work. The third point is what
+lets the project offer commercial licenses and change its license later
+without asking every past contributor again. The agreement itself is the full
+text in [CLA.md](CLA.md); this list is only a summary.
+
+**How to accept it.** When you open your pull request, a bot posts a comment
+with the sentence to use. Reply on the pull request with that sentence and
+nothing else:
+
+```
+I have read the AirPilot Contributor License Agreement and I agree to it.
+```
+
+The bot records your acceptance and the `CLA` status turns green. Everyone
+with commits in the pull request accepts it the same way. The maintainer,
+bots and AI coding agents are not asked: the person who opens the pull request
+answers for what an agent wrote. Accepting the agreement does not give anyone
+write access to the repository, and none is needed.
+
+If you cannot agree to these terms, open an issue instead of a pull request.
