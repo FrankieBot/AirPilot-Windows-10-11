@@ -25,8 +25,15 @@ import urllib.parse
 from dataclasses import dataclass, field
 
 # The sentence a contributor posts, alone, as a comment on the pull request.
-PHRASE = "I have read the AirPilot Contributor License Agreement and I agree to it."
+# It names both documents: the project license and the contributor agreement.
+# The workflow only starts for comments that contain "Contributor License
+# Agreement", so keep those words in it (a test checks this).
+PHRASE = (
+    "I have read the AirPilot license and the Contributor License Agreement "
+    "and I agree to their terms."
+)
 AGREEMENT_FILE = "CLA.md"
+LICENSE_FILE = "LICENSE.md"
 STATUS_CONTEXT = "CLA"
 
 # The account that posts this workflow's comments.
@@ -168,15 +175,25 @@ def decide(pull: dict, commits: list, comments: list, owner: str) -> Decision:
     )
 
 
-def agreement_url(repo: str, pull: dict) -> str:
-    """Link to the agreement exactly as it was on the base branch."""
+def _base_file_url(repo: str, pull: dict, name: str) -> str:
     base = pull.get("base") if isinstance(pull.get("base"), dict) else {}
     ref = base.get("sha") or base.get("ref") or "main"
-    return f"https://github.com/{repo}/blob/{ref}/{AGREEMENT_FILE}"
+    return f"https://github.com/{repo}/blob/{ref}/{name}"
+
+
+def agreement_url(repo: str, pull: dict) -> str:
+    """Link to the agreement exactly as it was on the base branch."""
+    return _base_file_url(repo, pull, AGREEMENT_FILE)
+
+
+def license_url(repo: str, pull: dict) -> str:
+    """Link to the license exactly as it was on the base branch."""
+    return _base_file_url(repo, pull, LICENSE_FILE)
 
 
 def ask_body(repo: str, pull: dict, decision: Decision) -> str:
     link = agreement_url(repo, pull)
+    terms = license_url(repo, pull)
     waiting = ", ".join(f"@{name}" for name in decision.missing)
     return "\n".join(
         [
@@ -184,10 +201,11 @@ def ask_body(repo: str, pull: dict, decision: Decision) -> str:
             "Thank you for the pull request, and welcome.",
             "",
             "Before it can be merged, AirPilot asks each contributor to accept the "
+            f"terms of the [license]({terms}) and the "
             f"[Contributor License Agreement]({link}). In short: you keep the "
             "copyright and the credit for your work, and you allow 3AiS Co. to use it "
             "and to license it to others, including under commercial terms. Please read "
-            "the full text. The summary is not the agreement.",
+            "both texts. The summary is not the agreement.",
             "",
             "To accept, post a comment on this pull request with this sentence and "
             "nothing else:",
@@ -199,9 +217,10 @@ def ask_body(repo: str, pull: dict, decision: Decision) -> str:
             f"Waiting for: {waiting}",
             "",
             "*Español: gracias por tu aporte. Antes de fusionarlo, cada colaborador "
-            "acepta el convenio de colaboración enlazado arriba. Conservas la autoría y "
-            "el crédito de tu trabajo. Para aceptarlo, publica un comentario que "
-            "contenga solo la oración en inglés de arriba.*",
+            "acepta los términos de la licencia y del convenio de colaboración "
+            "enlazados arriba. Conservas la autoría y el crédito de tu trabajo. Para "
+            "aceptarlos, publica un comentario que contenga solo la oración en inglés "
+            "de arriba.*",
         ]
     )
 
@@ -213,15 +232,16 @@ def record_body(repo: str, pull: dict, login: str, proof: dict) -> str:
     return "\n".join(
         [
             MARK_SIGNED.format(login=login),
-            f"Thank you, @{login}. Your acceptance of the "
+            f"Thank you, @{login}. Your acceptance of the license terms and of the "
             f"[Contributor License Agreement]({link}) is recorded for this pull request.",
             "",
             f"- Accepted in: {where}",
             f"- When: {when}",
             f"- Agreement text accepted: {link}",
+            f"- License text accepted: {license_url(repo, pull)}",
             "",
-            "*Español: gracias. Tu aceptación del convenio de colaboración quedó "
-            "registrada para este pull request.*",
+            "*Español: gracias. Tu aceptación de los términos de la licencia y del "
+            "convenio de colaboración quedó registrada para este pull request.*",
         ]
     )
 

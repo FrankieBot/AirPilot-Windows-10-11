@@ -125,8 +125,8 @@ not open source as the Open Source Initiative defines the term.
 Contributions are accepted under the
 [AirPilot Contributor License Agreement](CLA.md). In short:
 
-1. You confirm that you wrote the contribution, or have the right to submit
-   it.
+1. You confirm that you read the [license](LICENSE.md) and agree to its terms,
+   and that you wrote the contribution, or have the right to submit it.
 2. You license your contribution to everyone under the project licenses.
 3. You also allow the copyright holder named in [NOTICE](NOTICE), 3AiS Co., to
    use your contribution and to license it under any terms, including
@@ -142,7 +142,7 @@ with the sentence to use. Reply on the pull request with that sentence and
 nothing else:
 
 ```
-I have read the AirPilot Contributor License Agreement and I agree to it.
+I have read the AirPilot license and the Contributor License Agreement and I agree to their terms.
 ```
 
 The bot records your acceptance and the `CLA` status turns green. Everyone

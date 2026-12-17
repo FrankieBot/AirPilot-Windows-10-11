@@ -6,13 +6,15 @@ Thank you for contributing to AirPilot. This agreement is between you and
 3AiS Co., the copyright holder named in [NOTICE](NOTICE). It says what
 3AiS Co. may do with what you contribute and what stays yours.
 
-*Español: este convenio se acepta en inglés. En resumen, conservas la autoría
-y el copyright de lo que aportas, y le das permiso a 3AiS Co. para usarlo y
+*Español: este convenio se acepta en inglés. En resumen, confirmas que leíste
+la licencia del proyecto y aceptas sus términos, conservas la autoría y el
+copyright de lo que aportas, y le das permiso a 3AiS Co. para usarlo y
 licenciarlo, también bajo condiciones comerciales. El resumen no sustituye el
 texto.*
 
 ## In short
 
+- You confirm that you read the project's license and agree to its terms.
 - You keep the copyright to your work and may use it anywhere else.
 - You keep the credit for your work.
 - You allow 3AiS Co. to use your contribution and to license it to others,
@@ -50,6 +52,8 @@ This summary is for convenience. The terms below are the agreement.
    your contribution and AirPilot with it.
 
 6. **What you confirm.** You confirm that:
+   - you have read the licenses described in [LICENSE.md](LICENSE.md) and you
+     agree to their terms for your own use of AirPilot;
    - you wrote the contribution, or you have the right to submit it under these
      terms;
    - if your employer or anyone else has rights in what you create, you have
@@ -74,7 +78,7 @@ This summary is for convenience. The terms below are the agreement.
 Post a comment on your pull request with this sentence and nothing else:
 
 ```
-I have read the AirPilot Contributor License Agreement and I agree to it.
+I have read the AirPilot license and the Contributor License Agreement and I agree to their terms.
 ```
 
 A bot records your acceptance in a comment and marks the pull request. Your

@@ -108,8 +108,29 @@ class AcceptanceSentence(unittest.TestCase):
         self.assertTrue(cla.is_acceptance(cla.PHRASE))
 
     def test_case_spacing_and_final_period_do_not_matter(self):
-        loose = "  i have read the airpilot   contributor license agreement\nand I agree to it  "
+        loose = (
+            "  i have read the airpilot   license and the contributor license agreement\n"
+            "and I agree to their terms  "
+        )
         self.assertTrue(cla.is_acceptance(loose))
+
+    def test_the_sentence_names_the_license_and_the_agreement(self):
+        self.assertIn("license and the Contributor License Agreement", cla.PHRASE)
+        self.assertIn("agree to their terms", cla.PHRASE)
+
+    def test_the_earlier_sentence_without_the_license_is_not_enough(self):
+        earlier = "I have read the AirPilot Contributor License Agreement and I agree to it."
+        self.assertFalse(cla.is_acceptance(earlier))
+
+    def test_the_workflow_filter_words_are_in_the_sentence(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "workflows", "cla.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        needle = "contains(github.event.comment.body, '"
+        self.assertEqual(workflow.count(needle), 1)
+        words = workflow.split(needle, 1)[1].split("'", 1)[0]
+        self.assertTrue(words)
+        self.assertIn(words.casefold(), cla.PHRASE.casefold())
 
     def test_a_pasted_code_span_is_accepted(self):
         self.assertTrue(cla.is_acceptance(f"`{cla.PHRASE}`"))
@@ -208,6 +229,7 @@ class WhatTheBotPosts(unittest.TestCase):
         self.assertIn(cla.PHRASE, ask)
         self.assertIn("@ana", ask)
         self.assertIn(f"/blob/{BASE}/CLA.md", ask)
+        self.assertIn(f"/blob/{BASE}/LICENSE.md", ask)
         self.assertEqual(fake.statuses()[0]["state"], "pending")
         self.assertEqual(fake.statuses()[0]["context"], "CLA")
 

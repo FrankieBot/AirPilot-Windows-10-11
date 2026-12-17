@@ -129,7 +129,7 @@ AirPilot se construye a la vista de todos y cualquier aporte cuenta, grande o pe
 | Empezar por algo pequeño | Las tareas pensadas para empezar llevan la etiqueta [good first issue](https://github.com/FrankieBot/AirPilot-Windows-10-11/labels/good%20first%20issue). |
 | Avisar de un problema de seguridad | Hazlo en privado, como explica [SECURITY.md](SECURITY.md). |
 
-**Convenio de colaboración.** En cada pull request, un bot te pide aceptar el [convenio de colaboración](CLA.md) con un comentario de una sola frase y marca el pull request como aceptado.
+**Convenio de colaboración.** En cada pull request, un bot te pide aceptar el [convenio de colaboración](CLA.md) con un comentario de una sola frase, en la que confirmas que leíste la licencia y el convenio y que aceptas sus términos. El bot deja constancia y marca el pull request como aceptado.
 
 - Conservas la autoría y los derechos de tu aporte. Cada pull request queda en GitHub con tu usuario como constancia pública.
 - Le das permiso a 3AiS Co. para publicar tu aporte con el proyecto y licenciarlo, también en licencias comerciales.
