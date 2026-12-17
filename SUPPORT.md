@@ -12,6 +12,7 @@ best-effort basis and there is no private or paid support.
 | Propose a feature | [New issue](https://github.com/FrankieBot/AirPilot-Windows-10-11/issues/new/choose), using the feature request form |
 | Report a security problem | [SECURITY.md](SECURITY.md). Never a public issue |
 | Contribute code or documentation | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Ask about a commercial license | [COMMERCIAL.md](COMMERCIAL.md) |
 
 Before you ask, check [README.md](README.md) for how to run the demo and
 [docs/Verificacion.md](docs/Verificacion.md) for what has and has not been

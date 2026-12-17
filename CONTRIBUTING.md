@@ -14,9 +14,10 @@ los nombres y los mensajes de commit van en inglés.*
   verified, and [ROADMAP.md](ROADMAP.md) lists what comes next.
 - **Open an issue first** for anything larger than a small fix, so the approach
   can be agreed before you spend time on it.
-- **Read the license terms.** AirPilot is source-available under a
-  noncommercial license, and contributions carry an extra grant to the
-  maintainer. See [Licensing of contributions](#licensing-of-contributions).
+- **Read the license terms.** AirPilot is source-available: free for
+  individuals and small businesses, with a commercial license for larger
+  companies. Contributions carry an extra grant to the maintainer. See
+  [Licensing of contributions](#licensing-of-contributions).
 - Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 - Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
 
@@ -106,18 +107,21 @@ use one:
 
 ## Licensing of contributions
 
-AirPilot is licensed under the
-[PolyForm Noncommercial License 1.0.0](LICENSE). You may use, change and share
-it for noncommercial purposes. Any commercial use needs a separate written
-license from the copyright holder named in [NOTICE](NOTICE). This makes AirPilot
-source-available; it is not open source as the Open Source Initiative defines
-the term.
+AirPilot is licensed under your choice of the
+[PolyForm Noncommercial License 1.0.0](LICENSES/PolyForm-Noncommercial-1.0.0.md)
+or the
+[PolyForm Small Business License 1.0.0](LICENSES/PolyForm-Small-Business-1.0.0.md).
+[LICENSE.md](LICENSE.md) explains which one applies. Individuals and small
+businesses may use, change and share AirPilot for free. Larger companies need a
+separate written license from the copyright holder named in [NOTICE](NOTICE);
+see [COMMERCIAL.md](COMMERCIAL.md). This makes AirPilot source-available; it is
+not open source as the Open Source Initiative defines the term.
 
 By opening a pull request you confirm that:
 
 1. You wrote the contribution, or you have the right to submit it, and it does
-   not include material whose license conflicts with the project license.
-2. You license your contribution to everyone under the project license.
+   not include material whose license conflicts with the project licenses.
+2. You license your contribution to everyone under the project licenses.
 3. You also grant the maintainer (FrankieBot) a perpetual, worldwide,
    non-exclusive, royalty-free, irrevocable license to use, change, sublicense
    and relicense your contribution under any terms, including commercial ones.
