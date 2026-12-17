@@ -43,6 +43,15 @@
   <a href="#license">License</a>
 </p>
 
+<p align="center">
+  <a href="../../assets/readme/airpilot-comercial-en.mp4"><img src="../../assets/readme/airpilot-comercial.webp" width="880" alt="AirPilot concept animation, first in English and then in Spanish. A person asks out loud where the automatic captions are and AirPilot points to them on top of a made-up video editor. It then translates a meeting, corrects a command halfway through a task and moves a board by hand."></a>
+</p>
+
+<p align="center">
+  <sub><strong>Project vision.</strong> A concept animation with made-up apps: it shows where AirPilot is heading, not what it does today. What is already checked is explained in the project status, below.<br>
+  Full video: <a href="../../assets/readme/airpilot-comercial-en.mp4">English</a> · <a href="../../assets/readme/airpilot-comercial-es.mp4">Español</a></sub>
+</p>
+
 > **About this translation.** This page is a machine translation of the [Spanish README](../../README.md), made on 17 December 2026 from commit `39f4712`. It may contain mistakes. The Spanish README is the reference, and the [license](../../LICENSE.md) and the [contributor agreement](../../CLA.md) apply as written in English. Corrections are welcome by pull request.
 
 **Version 0.3 · 16 December 2026**
@@ -51,7 +60,7 @@ AirPilot is an independent desktop assistant. It has a layer for writing and dra
 
 > **Project status.** AirPilot is a prototype in development. What is checked today is the demo and the simulated tests. The layer over real applications, the connected accounts, the sensors and the accuracy of the guidance have not yet been validated end to end. The verified limits are in [docs/Verificacion.md](../Verificacion.md) (in Spanish).
 
-> **Language.** The app's interface is in Spanish. Button names and sample commands are kept in Spanish on this page, as they appear on screen, with an English gloss the first time.
+> **Language.** The app's interface is in Spanish today. An English interface is planned and is not available yet. Button names and sample commands are kept in Spanish on this page, as they appear on screen, with an English gloss the first time.
 
 > **All help is welcome.** Reporting a bug, proposing an idea, fixing a sentence or sending a change all help equally, and you do not need to ask for access. [See how to contribute](#contribute).
 

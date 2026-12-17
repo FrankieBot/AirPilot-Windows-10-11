@@ -43,13 +43,22 @@
   <a href="#license">Lizenz</a>
 </p>
 
+<p align="center">
+  <a href="../../assets/readme/airpilot-comercial-en.mp4"><img src="../../assets/readme/airpilot-comercial.webp" width="880" alt="Konzeptanimation von AirPilot, zuerst auf Englisch, dann auf Spanisch. Eine Person fragt laut, wo die automatischen Untertitel sind, und AirPilot zeigt die Stelle über einem erfundenen Videoeditor. Danach übersetzt es eine Besprechung, korrigiert einen Befehl mitten in der Aufgabe und bewegt ein Board mit den Händen."></a>
+</p>
+
+<p align="center">
+  <sub><strong>Projektvision.</strong> Konzeptanimation mit erfundenen Anwendungen: Sie zeigt, wohin sich AirPilot entwickelt, nicht was es heute kann. Der Text im Bild erscheint zuerst auf Englisch, dann auf Spanisch.<br>
+  Ganzes Video: <a href="../../assets/readme/airpilot-comercial-en.mp4">English</a> · <a href="../../assets/readme/airpilot-comercial-es.mp4">Español</a></sub>
+</p>
+
 > **Über diese Übersetzung.** Diese Seite ist eine maschinell übersetzte Zusammenfassung des [spanischen README](../../README.md), erstellt am 17. Dezember 2026 auf Grundlage des Commits `39f4712`. Sie kann Fehler enthalten. Maßgeblich ist das spanische README, und die [Lizenz](../../LICENSE.md) sowie die [Beitragsvereinbarung](../../CLA.md) gelten im englischen Original. Korrekturen sind per Pull Request willkommen.
 
 AirPilot ist ein unabhängiger Desktop-Assistent. Er bietet eine Ebene zum Schreiben und Zeichnen über Anwendungen, Aufgaben in Schritten, eine optionale visuelle Anleitung und ein Board mit Gestensteuerung. Die Skydive-Engine, ein ChatGPT-Konto oder Code von Friday sind nicht enthalten.
 
 > **Projektstand.** AirPilot ist ein Prototyp in Entwicklung. Geprüft sind bisher die Demo und die simulierten Tests. Die Ebene über echten Anwendungen, die verbundenen Konten, die Sensoren und die Genauigkeit der Anleitung wurden noch nicht durchgängig validiert.
 
-> **Sprache.** Die Anwendung und die vollständige Dokumentation sind auf Spanisch. Die Namen der Schaltflächen bleiben auf dieser Seite spanisch, so wie sie auf dem Bildschirm stehen. Die vollständige Anleitung gibt es auf [Spanisch](../../README.md) und [Englisch](README_en.md).
+> **Sprache.** Die Anwendung und die vollständige Dokumentation sind auf Spanisch. Die Namen der Schaltflächen bleiben auf dieser Seite spanisch, so wie sie auf dem Bildschirm stehen. Die vollständige Anleitung gibt es auf [Spanisch](../../README.md) und [Englisch](README_en.md). Eine englische Oberfläche ist geplant und noch nicht verfügbar.
 
 <a id="demo"></a>
 

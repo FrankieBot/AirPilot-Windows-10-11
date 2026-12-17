@@ -27,6 +27,10 @@ Work is taken in this order:
 7. **Release.** Decide the supported Windows versions, then packaging, update,
    uninstall, accessibility and recovery on a clean machine.
 
+The interface is in Spanish today. The maintainer wants the app to be usable
+in English as well as Spanish; that work is planned and its place in the order
+above is not decided yet.
+
 All testing is simulated until the maintainer authorizes real-world validation
 of a specific capability. See [CONTRIBUTING.md](CONTRIBUTING.md) for what that
 means for contributions.

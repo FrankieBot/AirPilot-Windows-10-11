@@ -43,13 +43,22 @@
   <a href="#license">Licença</a>
 </p>
 
+<p align="center">
+  <a href="../../assets/readme/airpilot-comercial-en.mp4"><img src="../../assets/readme/airpilot-comercial.webp" width="880" alt="Animação conceitual do AirPilot, primeiro em inglês e depois em espanhol. Uma pessoa pergunta em voz alta onde ficam as legendas automáticas e o AirPilot aponta o lugar em cima de um editor de vídeo fictício. Depois ele traduz uma reunião, corrige um comando no meio da tarefa e move um quadro com as mãos."></a>
+</p>
+
+<p align="center">
+  <sub><strong>Visão do projeto.</strong> Animação conceitual com aplicativos fictícios: mostra para onde o AirPilot está indo, não o que ele faz hoje. O texto na tela aparece primeiro em inglês e depois em espanhol.<br>
+  Vídeo completo: <a href="../../assets/readme/airpilot-comercial-en.mp4">English</a> · <a href="../../assets/readme/airpilot-comercial-es.mp4">Español</a></sub>
+</p>
+
 > **Sobre esta tradução.** Esta página é um resumo traduzido por máquina do [README em espanhol](../../README.md), feito em 17 de dezembro de 2026 a partir do commit `39f4712`. Pode conter erros. O README em espanhol é a referência, e a [licença](../../LICENSE.md) e o [acordo de contribuição](../../CLA.md) valem no original em inglês. Correções são bem-vindas por pull request.
 
 O AirPilot é um assistente de desktop independente. Tem uma camada para escrever e desenhar sobre aplicativos, tarefas por etapas, orientação visual opcional e um quadro com gestos. Não inclui o motor do Skydive, uma conta do ChatGPT nem código do Friday.
 
 > **Estado do projeto.** O AirPilot é um protótipo em desenvolvimento. Hoje estão verificados a demo e os testes simulados. A camada sobre aplicativos reais, as contas conectadas, os sensores e a precisão da orientação ainda não foram validados de ponta a ponta.
 
-> **Idioma.** O aplicativo e a documentação completa estão em espanhol. Os nomes dos botões nesta página ficam em espanhol, como aparecem na tela. O guia completo está em [espanhol](../../README.md) e em [inglês](README_en.md).
+> **Idioma.** O aplicativo e a documentação completa estão em espanhol. Os nomes dos botões nesta página ficam em espanhol, como aparecem na tela. O guia completo está em [espanhol](../../README.md) e em [inglês](README_en.md). Uma interface em inglês está planejada e ainda não está disponível.
 
 <a id="demo"></a>
 

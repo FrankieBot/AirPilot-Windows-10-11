@@ -28,8 +28,9 @@ published as a release.
   Hindi, Brazilian Portuguese, Russian, Japanese, German, French, Korean and
   Arabic. They are machine translations and the Spanish README stays the
   reference.
-- A concept animation at the top of the README, looping and silent: 28 seconds
-  in English, then the same 28 seconds in Spanish. It links to the full video
+- A concept animation at the top of the README and of each translation,
+  looping and silent: 28 seconds in English, then the same 28 seconds in
+  Spanish. It links to the full video
   in each language in `assets/readme`. It shows the project's goal with made-up
   applications and says on screen that it is not an available feature yet.
 

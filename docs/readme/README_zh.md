@@ -43,13 +43,22 @@
   <a href="#license">许可</a>
 </p>
 
+<p align="center">
+  <a href="../../assets/readme/airpilot-comercial-en.mp4"><img src="../../assets/readme/airpilot-comercial.webp" width="880" alt="AirPilot 概念动画，先英语后西班牙语。一个人开口询问自动字幕在哪里，AirPilot 就在一款虚构的视频编辑器上方把它标出来。随后它翻译一场会议、在任务进行到一半时更正指令，并用手移动白板。"></a>
+</p>
+
+<p align="center">
+  <sub><strong>项目愿景。</strong> 使用虚构应用制作的概念动画：它展示的是 AirPilot 的发展方向，而不是它目前的功能。画面文字先为英语，后为西班牙语。<br>
+  完整视频：<a href="../../assets/readme/airpilot-comercial-en.mp4">English</a> · <a href="../../assets/readme/airpilot-comercial-es.mp4">Español</a></sub>
+</p>
+
 > **关于本译文。** 本页是[西班牙语 README](../../README.md) 的机器翻译摘要，于 2026 年 12 月 17 日根据提交 `39f4712` 制作，可能存在错误。内容以西班牙语 README 为准，[许可证](../../LICENSE.md)和[贡献者协议](../../CLA.md)以英文原文为准。欢迎通过 pull request 提交更正。
 
 AirPilot 是一款独立的桌面助手。它提供一个可在应用程序上方书写和绘图的图层、分步任务、可选的视觉指引，以及支持手势的白板。它不包含 Skydive 的引擎、ChatGPT 账号，也不包含 Friday 的代码。
 
 > **项目状态。** AirPilot 是一个仍在开发中的原型。目前已验证的只有演示和模拟测试。覆盖真实应用程序的图层、已连接的账号、传感器以及指引的准确度，尚未经过端到端验证。
 
-> **语言。** 应用程序及其完整文档均为西班牙语。本页中的按钮名称保留西班牙语原文，与屏幕上显示的一致。完整指南请见[西班牙语版](../../README.md)和[英语版](README_en.md)。
+> **语言。** 应用程序及其完整文档均为西班牙语。本页中的按钮名称保留西班牙语原文，与屏幕上显示的一致。完整指南请见[西班牙语版](../../README.md)和[英语版](README_en.md)。计划推出英语界面，目前尚未提供。
 
 <a id="demo"></a>
 
