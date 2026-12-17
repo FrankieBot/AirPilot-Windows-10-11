@@ -1,4 +1,5 @@
 
+import {tr,phrase,put} from './i18n.mjs';
 /* Simulated desktop. Only user gestures inside this page can be drawn or edited. */
 export const inks=['#70f4d0','#ffd575','#ff91b7'];
 export const layerTools=['mark','arrow','box','draw'];
@@ -8,8 +9,8 @@ export class InkPad {
   cancel(){this.tool=null;this.path=[];this.text=''}
   arm(tool,text=''){
     this.cancel();
-    if(!layerTools.includes(tool))throw new Error('Herramienta desconocida.');
-    if(tool==='mark'&&(!text.trim()||text.length>160||/[\u0000-\u001f]/.test(text)))throw new Error('Escribe una etiqueta de 1 a 160 caracteres.');
+    if(!layerTools.includes(tool))throw new Error(tr('Herramienta desconocida.'));
+    if(tool==='mark'&&(!text.trim()||text.length>160||/[\u0000-\u001f]/.test(text)))throw new Error(tr('Escribe una etiqueta de 1 a 160 caracteres.'));
     this.tool=tool;this.text=text.trim();
   }
   start(x,y){if(this.tool)this.path=[[x,y]]}
@@ -84,20 +85,21 @@ export function makeLayer({$,say}){
     for(const s of ink.history)paint(ctx,s,w,h);
     if(ink.draft())paint(ctx,ink.draft(),w,h);
     $('undoInk').disabled=$('wipeInk').disabled=!ink.history.length;
-    $('inkCount').textContent=ink.history.length+' '+(ink.history.length===1?'marca':'marcas');
+    put($('inkCount'),ink.history.length===1?phrase('{0} marca'):phrase('{0} marcas'),ink.history.length);
   }
   function update(){
     clearTimeout(timer);
     canvas.classList.toggle('editing',!!ink.tool);
     buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tool===ink.tool)));
-    msg.textContent=ink.tool?(ink.tool==='mark'?'Haz clic donde quieras poner el texto.':'Arrastra sobre la pantalla.')+' Esc cancela.':'Puedes usar las ventanas de abajo. Las marcas quedan en su sitio.';
+    put(msg,ink.tool==='mark'?phrase('Haz clic donde quieras poner el texto. Esc cancela.'):ink.tool?phrase('Arrastra sobre la pantalla. Esc cancela.'):
+      phrase('Puedes usar las ventanas de abajo. Las marcas quedan en su sitio.'));
     if(ink.tool)timer=setTimeout(release,25000);
     render();
   }
   function release(){pointer=null;ink.cancel();update()}
   function arm(tool){
     try{ink.arm(tool,$('inkText').value);update()}
-    catch(e){release();msg.textContent=e.message;$('inkText').focus()}
+    catch(e){release();put(msg,e.message);$('inkText').focus()}
   }
   function close(){
     ink.clear();clearTimeout(timer);cancelAnimationFrame(raf);raf=null;pointer=null;offset=null;
@@ -125,7 +127,7 @@ export function makeLayer({$,say}){
     } else if(layerTools.includes(kind))arm(kind);
     else if(fresh&&screen==='edit'&&kind==='layer'){
       const r=$('fakeTranscript').getBoundingClientRect();
-      ink.arm('mark','Transcripción');ink.start(r.right+8,r.top+r.height/2);ink.end(r.right+8,r.top+r.height/2);update();
+      ink.arm('mark',tr('Transcripción'));ink.start(r.right+8,r.top+r.height/2);ink.end(r.right+8,r.top+r.height/2);update();
     }
   }
   for(const b of buttons)b.onclick=()=>arm(b.dataset.tool);
@@ -144,10 +146,10 @@ export function makeLayer({$,say}){
   };
   $('fakePreview').onclick=()=>{
     const el=$('fakePlayhead');el.value=(Number(el.value)+22)%100;
-    $('fakePreview').textContent='Avanzar · '+el.value+' %';
+    put($('fakePreview'),'Avanzar · {0} %',el.value);
   };
   $('fakeMemo').onclick=()=>{
-    $('fakeMemoText').value='Revisar la transcripción antes de exportar.';
+    $('fakeMemoText').value=tr('Revisar la transcripción antes de exportar.');
     $('fakeMemoText').focus();
   };
   canvas.onpointerdown=e=>{

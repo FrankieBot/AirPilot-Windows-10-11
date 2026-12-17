@@ -15,6 +15,20 @@
     "window": "La captura es de una ventana o pestaña. AirPilot no sabe dónde está ahora en el monitor.",
     "geometry": "Cambió el tamaño de la pantalla compartida después de la captura."
   },
+  "native_en": {
+    "twins": "More than one monitor matches the frame. AirPilot cannot tell which one you shared.",
+    "shape": "No monitor matches the frame. The resolution or the scale may have changed.",
+    "aim": "The pointer is not on the monitor that matches the frame.",
+    "layout": "The monitors changed while you were confirming.",
+    "stale": "The capture is more than two minutes old and the screen may have changed.",
+    "screens": "Windows did not report the monitor layout.",
+    "claim": "The screen you named does not match the frame. Name another one or place the mark by hand."
+  },
+  "app_en": {
+    "source": "The shared screen ended or changed after the capture.",
+    "window": "The capture is of a window or a tab. AirPilot does not know where it is on the monitor now.",
+    "geometry": "The size of the shared screen changed after the capture."
+  },
   "cases": [
     {"name": "gemelos, cursor en el izquierdo",
      "monitors": [[-1920,0,0,1080,96],[0,0,1920,1080,96]], "cursor": [-90,130],

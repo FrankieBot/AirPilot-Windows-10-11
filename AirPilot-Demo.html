@@ -2,7 +2,7 @@
 <html lang="es" data-offline>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oxAksCrL0LBFVa9BTgbiqpuK+nv1sxFjrfPWSzTjEOg='; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-a23N4hs0qLwtp/X137COHQq3yjCrm3Lxn8q/yL65FnU='; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>AirPilot · Mi tablero</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgNDAgNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHBhdGggZmlsbD0iIzcwZjlkMiIgZD0iTTMgMzIgMTkgNGEyIDIgMCAwIDEgMyAwbDE1IDI4LTE2LTktNiAzIDYtMTItMTAgMTV6Ii8+PHBhdGggZmlsbD0iIzc4YWNmZiIgZD0iTTE2IDMwIDIxIDI3bDYgMy02IDZ6Ii8+PC9zdmc+Cg=="><style>:root {color-scheme:dark;--ink:#f3f6ff;--sub:#a0aec3;--edge:#ffffff20;--aqua:#70f4d0;--surface:#162133;--soft:#233248;--dock:170px}
@@ -139,7 +139,7 @@ dialog img{max-width:100%;max-height:32vh;display:block;margin:auto}
 .memo{padding:14px 18px}
 .memo textarea{background:#0a1221;display:block;width:100%;height:clamp(200px,36vh,320px);margin-top:12px;padding:20px;border:1px solid #37475e;border-radius:11px;font:18px/1.55 'Segoe UI',sans-serif;resize:none}
 @media(max-width:780px){.inkRow button{padding:5px 7px}#inkStatus{max-width:70%}.movie{grid-template-columns:120px 1fr;gap:6px;padding:10px}#fakeApp{padding-top:166px}#inkToggle svg,#settings svg{width:16px}.build{display:none}#inkToggle{padding:7px}}
-@media(max-width:560px){#fakeApp{padding-top:204px}#inkToggle svg,#exit,#stop svg{display:none}.brand img{display:none}.brand{font-size:17px}#inkToggle,#stop{font-size:12px}#inkGrip{font-size:12px}#inkCount{display:none}.tabs button{padding:7px 9px}.tabs svg{display:none}.heading{gap:4px}.heading h1{font-size:16px}.pill{font-size:12px;padding:7px}#space{top:105px}.film strong{font-size:26px}.timeline span{font-size:11px;padding:6px}}
+@media(max-width:560px){#fakeApp{padding-top:204px}#inkToggle svg,#exit,#stop svg{display:none}.brand img{display:none}.brand{font-size:17px}#inkToggle,#stop,#language{font-size:12px}#inkGrip{font-size:12px}#inkCount{display:none}.tabs button{padding:7px 9px}.tabs svg{display:none}.heading{gap:4px}.heading h1{font-size:16px}.pill{font-size:12px;padding:7px}#space{top:105px}.film strong{font-size:26px}.timeline span{font-size:11px;padding:6px}}
 #taskPanel{position:fixed;top:78px;right:14px;bottom:16px;width:min(342px,95vw);padding:18px 17px;z-index:14;background:#101b2bfa;border:1px solid #475d77;border-radius:18px;overflow:auto;box-shadow:0 14px 52px #0007}
 #taskPanel h2{font-size:19px}#taskPanel p,#taskPanel small{color:#a9bad3;font-size:13px;line-height:1.45}
 #taskPanel button:not(.primary){border:1px solid #43546d;font-size:13px}
@@ -196,7 +196,7 @@ dialog .consent{display:flex;align-items:flex-start;gap:10px;color:#deebfb;line-
 dialog .preview{border:1px solid var(--edge);border-radius:12px;max-height:24vh}
 #ok:disabled{cursor:not-allowed}
 @media(max-width:865px){#accounts span{display:none}}
-@media(max-width:490px){dialog{padding:17px}dialog .clientChoice{padding:14px 6px 10px}.clientChoice strong{margin-top:12px;font-size:13px}.clientChoice small{font-size:11px}header{gap:1px!important}#accounts,#stop,#inkToggle,#settings{padding:6px}.brand{gap:4px;font-size:16px}}
+@media(max-width:490px){dialog{padding:17px}dialog .clientChoice{padding:14px 6px 10px}.clientChoice strong{margin-top:12px;font-size:13px}.clientChoice small{font-size:11px}header{gap:1px!important}#accounts,#stop,#inkToggle,#settings,#language{padding:6px}.brand{gap:4px;font-size:16px}}
 </style>
 
 </head>
@@ -208,6 +208,7 @@ dialog .preview{border:1px solid var(--edge);border-radius:12px;max-height:24vh}
   <button id="accounts" data-icon="spark" title="Elegir Codex, Claude Code o un servicio local" aria-label="Cuentas de IA"><span>Cuentas IA</span></button>
   <button id="inkToggle" data-icon="pen">Anotar pantalla</button>
   <button id="help" data-icon="help" title="Aprender a usar AirPilot">Guía</button>
+  <button id="language" lang="en" title="Change language · Cambiar idioma" aria-label="Change language · Cambiar idioma">English</button>
   <button id="settings" data-icon="settings" aria-label="Ajustes" title="Ajustes"></button>
   <button id="stop" data-icon="stop" title="Cerrar cámara, voz, pantalla y órdenes pendientes">Detener</button>
   <button id="exit" data-icon="power" aria-label="Salir de AirPilot" title="Salir de AirPilot"></button>
@@ -303,7 +304,607 @@ dialog .preview{border:1px solid var(--edge);border-radius:12px;max-height:24vh}
 </dialog>
 <script>'use strict';
 const modules={};
+modules.i18n=(()=>{
+/* Spanish and English. The interface is written in Spanish, and that text is also the key of its English version.
+   tr() gives a text in the chosen language. phrase() only marks a text that is kept in a table and shown later with tr().
+   A text without an English version is a defect: tests/i18n.test.mjs compares this catalog with every module and the page. */
+const languages=[['es','Español'],['en','English']];
+let code='es';
+const language=()=>code;
+const locale=()=>code==='en'?'en-US':'es-PR';
+function setLanguage(value){
+  if(value!=='es'&&value!=='en')throw new Error('Unknown language');
+  code=value;
+}
+/* The first Spanish or English entry of the browser's list decides. Any other language gets English. */
+function detect(list){
+  for(const item of Array.isArray(list)?list:[]){
+    const found=typeof item==='string'&&/^(es|en)(?:-|$)/i.exec(item);
+    if(found)return found[1].toLowerCase();
+  }
+  return 'en';
+}
+/* The language a page opens in: the one asked in its address, else the one this tab kept, else the browser's.
+   One asked in the address is kept for the tab and `held` says so, because the address is cleaned afterwards and
+   the header button changes the kept one. `tab` gives the tab's storage and may throw where the browser forbids it. */
+function opening(asked,tab,list){
+  const one=value=>value==='es'||value==='en';
+  let kept=null,held=false;
+  try{
+    const store=tab();
+    if(one(asked)){store.setItem('lang',asked);held=true}
+    else kept=store.getItem('lang');
+  }catch{}
+  return {code:one(asked)?asked:one(kept)?kept:detect(list),held};
+}
+const phrase=text=>text;
+/* Values fill {0}, {1}… in one pass, so a value that contains braces stays as the person wrote it. */
+function tr(text,...values){
+  const found=code==='en'&&Object.hasOwn(en,text)?en[text]:text;
+  return values.length?String(found).replace(/\{(\d)\}/g,(hole,n)=>n<values.length?values[n]:hole):found;
+}
+
+/* Text that follows the language while the page is open. Only nodes recorded here are ever rewritten:
+   the page as it was served, and labels set with put() or attr(). What the person writes is never translated. */
+const known=new WeakMap(),refs=new Set(),scanned=new WeakSet();
+function record(node){
+  let entry=known.get(node);
+  if(!entry){entry={};known.set(node,entry);refs.add(new WeakRef(node))}
+  return entry;
+}
+function show(node,entry){
+  if(entry.text!==undefined){
+    const text=entry.lead+tr(entry.text,...entry.values)+entry.tail;
+    if(node.nodeType===3)node.nodeValue=text;else node.textContent=text;
+  }
+  for(const name of Object.keys(entry.attrs||{}))node.setAttribute(name,tr(entry.attrs[name][0],...entry.attrs[name][1]));
+}
+function walk(node){
+  if(node.nodeType===3){
+    const [,lead,text,tail]=/^(\s*)([^]*?)(\s*)$/.exec(node.nodeValue);
+    if(Object.hasOwn(en,text))Object.assign(record(node),{text,values:[],lead,tail});
+    return;
+  }
+  if(node.nodeType!==1||node.tagName==='SCRIPT'||node.tagName==='STYLE')return;
+  for(const name of ['title','aria-label','placeholder','alt']){
+    const value=node.getAttribute(name);
+    if(value!==null&&Object.hasOwn(en,value))(record(node).attrs??={})[name]=[value,[]];
+  }
+  for(const child of node.childNodes)walk(child);
+}
+/* The first call for a root records its served text. Every call shows the recorded text in the current language. */
+function localize(root){
+  if(!scanned.has(root)){scanned.add(root);walk(root)}
+  for(const ref of refs){
+    const node=ref.deref();
+    if(node)show(node,known.get(node));else refs.delete(ref);
+  }
+}
+function put(node,text,...values){
+  const entry=Object.assign(record(node),{text,values,lead:'',tail:''});
+  show(node,entry);
+}
+function attr(node,name,text,...values){
+  const entry=record(node);
+  (entry.attrs??={})[name]=[text,values];
+  show(node,entry);
+}
+
+/* The English version of every text, by its Spanish text. Commands quoted in a text are the English commands. */
+const en={
+  // The page
+  'AirPilot · Mi tablero':'AirPilot · My board',
+  'AirPilot · Simulación':'AirPilot · Simulation',
+  'Cuentas IA':'AI accounts',
+  'Cuentas de IA':'AI accounts',
+  'Elegir Codex, Claude Code o un servicio local':'Choose Codex, Claude Code or a local service',
+  'Anotar pantalla':'Annotate screen',
+  'Guía':'Guide',
+  'Aprender a usar AirPilot':'Learn how to use AirPilot',
+  'Ajustes':'Settings',
+  'Detener':'Stop',
+  'Cerrar cámara, voz, pantalla y órdenes pendientes':'Turn off camera, voice, screen and pending commands',
+  'Salir de AirPilot':'Exit AirPilot',
+  'Mi tablero':'My board',
+  'Tablero de prueba':'Test board',
+  'SIMULACIÓN':'SIMULATION',
+  'SIMULACIÓN · 0.3':'SIMULATION · 0.3',
+  'Compartir pantalla':'Share screen',
+  'Activar gestos':'Turn on gestures',
+  'Tablero de tarjetas':'Card board',
+  'Crear una nota':'Create a note',
+  'Importar notas, imágenes o modelos 3D':'Import notes, images or 3D models',
+  'Importar archivos':'Import files',
+  'Reunir y ordenar todas las tarjetas':'Gather and tidy all the cards',
+  'Reunir tarjetas':'Gather cards',
+  'Dibujar en Windows':'Draw on Windows',
+  'Señalar en pantalla':'Point on screen',
+  'Control de Windows':'Windows control',
+  'Tareas':'Tasks',
+  'Guía IA':'AI guide',
+  'Órdenes directas':'Direct commands',
+  'Configurar modelo':'Set up model',
+  'Dictar por voz':'Dictate by voice',
+  'Dictar una orden':'Dictate a command',
+  'Ensayar dictado sin micrófono':'Rehearse dictation without a microphone',
+  'Orden o pregunta':'Command or question',
+  'Prueba «nota llamar al cliente» o «abre calculadora»':'Try “note call the client” or “open calculator”',
+  'Enviar':'Send',
+  'Arrastra para mover':'Drag to move',
+  'Rueda para ampliar':'Wheel to zoom',
+  'Mayús + arrastre para girar':'Shift + drag to rotate',
+  'Arrastra para mover   ·   Rueda para ampliar   ·   Mayús + arrastre para girar':'Drag to move   ·   Wheel to zoom   ·   Shift + drag to rotate',
+  '   ·   Compartes la pantalla {0}':'   ·   You are sharing screen {0}',
+  'Simulación · Prueba Anotar pantalla y cambia del editor a las notas':'Simulation · Try Annotate screen and switch from the editor to the notes',
+  'Cancelar':'Cancel',
+  'Continuar':'Continue',
+  'Cerrar':'Close',
+  'Entendido':'Got it',
+
+  // Tasks
+  'Tareas por pasos':'Step-by-step tasks',
+  'Ocultar tareas':'Hide tasks',
+  'Elige una plantilla o escribe una orden por línea.':'Pick a template or write one command per line.',
+  'Girar modelo':'Rotate model',
+  'Seguimiento':'Follow-up',
+  'Bloc de notas':'Notepad',
+  'Pasos de la tarea':'Task steps',
+  'Hasta 8 pasos. Revisa el plan antes de empezar.':'Up to 8 steps. Review the plan before you start.',
+  'Revisar pasos':'Review steps',
+  'Volver al plan':'Back to the plan',
+  'Iniciar':'Start',
+  'Editar pendientes':'Edit pending steps',
+  'Actualizar pendientes':'Update pending steps',
+  'Omitir paso':'Skip step',
+  'Cancelar tarea':'Cancel task',
+  'Nueva tarea':'New task',
+  'Pausar':'Pause',
+  'gira a la derecha\namplía el modelo\ngira a la izquierda\nreduce el modelo':'rotate right\nenlarge the model\nrotate left\nshrink the model',
+  'nota Confirmar qué solicitudes se quedan sin contestar\nnota Medir cuánto tarda la primera respuesta\nnota Acordar una demo con tres consultas ficticias\nordena':
+    'note Confirm which requests go unanswered\nnote Measure how long the first reply takes\nnote Agree on a demo with three fictitious queries\ntidy up',
+  'abre el Bloc de notas\nescribe Revisar el seguimiento de las cotizaciones el viernes.\nnota Confirmar la fecha de la reunión':
+    'open Notepad\ntype Review the quote follow-ups on Friday.\nnote Confirm the meeting date',
+  'El máximo es de 3200 caracteres.':'The maximum is 3200 characters.',
+  'Prepara entre 1 y 8 pasos.':'Prepare between 1 and 8 steps.',
+  'Revisa el paso {0}. Prueba con una de las plantillas.':'Check step {0}. Try one of the templates.',
+  'Texto inválido en el paso {0}. Máximo de {1} caracteres.':'Invalid text in step {0}. Maximum of {1} characters.',
+  'Muestra un modelo 3D para continuar.':'Show a 3D model to continue.',
+  'Transformación desconocida.':'Unknown transformation.',
+  'Pausa antes de cambiar los pasos.':'Pause before changing the steps.',
+  'El plan completo admite hasta 8 pasos.':'The whole plan takes up to 8 steps.',
+  'Termina o cancela la tarea anterior.':'Finish or cancel the previous task.',
+  'Paso sin confirmar. Puedes editarlo, repetirlo u omitirlo.':'Step not confirmed. You can edit it, repeat it or skip it.',
+  'Omitido':'Skipped',
+  'Sin ejecutar':'Not run',
+  'En curso':'In progress',
+  'Pendiente':'Pending',
+  'Listo para revisar':'Ready to review',
+  'En pausa':'Paused',
+  'Tarea terminada':'Task finished',
+  'Tarea cancelada':'Task cancelled',
+  '{0} · {1} de {2} pasos':'{0} · {1} of {2} steps',
+  ' · Simulación':' · Simulation',
+
+  // Actions on Windows, each with what the person has to do
+  'Abrir Bloc de notas':'Open Notepad',
+  'Se abrirá el editor de Windows.':'The Windows editor will open.',
+  'Abrir Paint':'Open Paint',
+  'Se abrirá Paint.':'Paint will open.',
+  'Abrir Calculadora':'Open Calculator',
+  'Se abrirá la Calculadora de Windows.':'The Windows Calculator will open.',
+  'Insertar en Bloc de notas':'Insert into Notepad',
+  'Activa el editor y coloca el cursor sin seleccionar texto. Pulsa F8 allí para insertar la línea.':
+    'Bring the editor to the front and place the cursor without selecting text. Press F8 there to insert the line.',
+  'Apunta al monitor donde quieres escribir y pulsa F8. Aparecerá la barra de anotaciones de AirPilot.':
+    'Point at the monitor where you want to write and press F8. The AirPilot annotation bar will appear.',
+  'Texto sobre la pantalla':'Text on the screen',
+  'Apunta al lugar y pulsa F8. La etiqueta sigue visible hasta que la quites o cierres la capa.':
+    'Point at the spot and press F8. The label stays visible until you remove it or close the layer.',
+  'Dibujar una flecha':'Draw an arrow',
+  'Elige el monitor con el puntero y pulsa F8. Arrastra hasta el punto que deseas señalar.':
+    'Choose the monitor with the pointer and press F8. Drag to the point you want to mark.',
+  'Dibujar un marco':'Draw a box',
+  'Elige el monitor y pulsa F8. Arrastra para enmarcar un área.':'Choose the monitor and press F8. Drag to box an area.',
+  'Dibujar en pantalla':'Draw on screen',
+  'Apunta al monitor y pulsa F8. Arrastra para dibujar. Esc cancela el trazo. Luego puedes usar la aplicación de abajo.':
+    'Point at the monitor and press F8. Drag to draw. Esc cancels the stroke. Then you can use the app underneath.',
+  'Un clic en Windows':'One click in Windows',
+  'Activa Bloc de notas, Calculadora o Paint. Apunta al control y pulsa F8. Evita acciones irreversibles.':
+    'Bring Notepad, Calculator or Paint to the front. Point at the control and press F8. Avoid actions that cannot be undone.',
+  'Desplazar hacia arriba':'Scroll up',
+  'Desplazar hacia abajo':'Scroll down',
+  'Activa el documento o navegador, apunta a su contenido y pulsa F8.':
+    'Bring the document or browser to the front, point at its content and press F8.',
+  'Simulación · {0}. No se envió nada a Windows.':'Simulation · {0}. Nothing was sent to Windows.',
+  'Capa de prueba':'Test layer',
+  'Simular':'Simulate',
+  'Preparar F8':'Arm F8',
+  'Abrir':'Open',
+  'Es un ensayo. La orden no saldrá del tablero.':'This is a rehearsal. The command will not leave the board.',
+  'Tienes 16 segundos para confirmar en la ventana de destino. Esc cancela.':'You have 16 seconds to confirm in the target window. Esc cancels.',
+  'Activa el destino y pulsa F8. Esc cancela.':'Bring the target to the front and press F8. Esc cancels.',
+  'Abriendo…':'Opening…',
+  'Simulado':'Simulated',
+  'Enviado · comprueba el resultado':'Sent · check the result',
+  'Elige una acción. Ningún gesto de cámara envía clics a otras aplicaciones.':'Choose an action. No camera gesture sends clicks to other apps.',
+  'señala ':'point to ',
+  'escribe ':'type ',
+  'Usa una etiqueta de 1 a 90 caracteres.':'Use a label of 1 to 90 characters.',
+  'Termina o detén la orden anterior.':'Finish or stop the previous command.',
+
+  // Where a mark from a model may go
+  'Hay más de un monitor que coincide con el fotograma. AirPilot no puede saber cuál compartiste.':
+    'More than one monitor matches the frame. AirPilot cannot tell which one you shared.',
+  'Ningún monitor coincide con el fotograma. Pudo cambiar la resolución o la escala.':
+    'No monitor matches the frame. The resolution or the scale may have changed.',
+  'El cursor no está en el monitor que coincide con el fotograma.':'The pointer is not on the monitor that matches the frame.',
+  'Cambiaron los monitores mientras confirmabas.':'The monitors changed while you were confirming.',
+  'La captura tiene más de dos minutos y la pantalla pudo cambiar.':'The capture is more than two minutes old and the screen may have changed.',
+  'Windows no informó la disposición de los monitores.':'Windows did not report the monitor layout.',
+  'La pantalla que indicaste no coincide con el fotograma. Indica otra o marca a mano.':
+    'The screen you named does not match the frame. Name another one or place the mark by hand.',
+  'La pantalla compartida terminó o cambió después de la captura.':'The shared screen ended or changed after the capture.',
+  'La captura es de una ventana o pestaña. AirPilot no sabe dónde está ahora en el monitor.':
+    'The capture is of a window or a tab. AirPilot does not know where it is on the monitor now.',
+  'Cambió el tamaño de la pantalla compartida después de la captura.':'The size of the shared screen changed after the capture.',
+  'Pantalla no válida.':'Invalid screen.',
+  'Comparte primero una pantalla completa.':'Share an entire screen first.',
+  'Solo hay una pantalla conectada. No hace falta indicarla.':'Only one screen is connected. There is no need to name it.',
+  'Hay {0} pantallas. Indica un número del 1 al {0}.':'There are {0} screens. Say a number from 1 to {0}.',
+  'Comparte primero una pantalla completa. Después dime cuál es, por ejemplo «pantalla 2».':
+    'Share an entire screen first. Then tell me which one it is, for example “screen 2”.',
+  'Entendido. Compartes la pantalla {0}. La recordaré mientras sigas compartiéndola.':
+    'Got it. You are sharing screen {0}. I will remember it while you keep sharing it.',
+  'La pantalla compartida cambió. Indícala otra vez.':'The shared screen changed. Name it again.',
+  'Pantalla {0}. Lleva el cursor a ella al confirmar con F8. Pulsa otra si no es esa.':
+    'Screen {0}. Move the cursor to it when you confirm with F8. Press another one if that is not it.',
+  'Hay varias pantallas iguales. Pulsa la que compartiste, o continúa y señálala con el cursor al confirmar con F8.':
+    'There are several identical screens. Press the one you shared, or continue and point at it with the cursor when you confirm with F8.',
+  'No coincide con el fotograma':'Does not match the frame',
+  'Pantalla {0} · principal':'Screen {0} · main',
+  'Pantalla {0}':'Screen {0}',
+  'Hay más de una pantalla igual a la que compartiste. Lleva el cursor a la que compartiste y pulsa F8. AirPilot la recordará mientras sigas compartiéndola. La posición es aproximada.':
+    'More than one screen is the same as the one you shared. Move the cursor to the one you shared and press F8. AirPilot will remember it while you keep sharing it. The position is approximate.',
+  'Lleva el cursor a la pantalla {0}, la que indicaste, y pulsa F8. La posición es aproximada.':
+    'Move the cursor to screen {0}, the one you named, and press F8. The position is approximate.',
+  'Apunta al monitor que compartiste y pulsa F8. AirPilot dibuja solo si ese es el único monitor que coincide con el fotograma. La posición es aproximada.':
+    'Point at the monitor you shared and press F8. AirPilot draws only if that is the single monitor that matches the frame. The position is approximate.',
+  'No se dibujó nada.':'Nothing was drawn.',
+  'No se dibujó nada':'Nothing was drawn',
+  ' Recordaré que compartes la pantalla {0}.':' I will remember that you are sharing screen {0}.',
+  'Recordé que compartes la pantalla {0}. Si es otra, dímelo, por ejemplo «pantalla 2», o elígela al mostrar la marca.':
+    'I remembered that you are sharing screen {0}. If it is another one, tell me, for example “screen 2”, or choose it when you show the mark.',
+  'Marcar a mano':'Mark by hand',
+  'Mostrar en la capa':'Show on the layer',
+  'Puedes colocar la etiqueta con el ratón o repetir la consulta con una captura nueva.':
+    'You can place the label with the mouse or repeat the query with a new capture.',
+  'Repetir la consulta':'Repeat the query',
+  'Revisa la pregunta y pulsa Enviar. Verás la captura nueva antes de consultar.':
+    'Review the question and press Send. You will see the new capture before the query.',
+  'Comparte la pantalla otra vez y pulsa Enviar para repetir la consulta.':'Share the screen again and press Send to repeat the query.',
+  'Etiqueta':'Label',
+  'Destino de ensayo':'Rehearsal target',
+  'Ensayo con el mismo fotograma ficticio. Si el destino es dudoso no se dibuja nada y puedes marcar a mano.':
+    'Rehearsal with the same fictitious frame. If the target is doubtful nothing is drawn and you can mark by hand.',
+  ' Elige el punto con el ratón y confirma con F8.':' Choose the point with the mouse and confirm with F8.',
+  'AirPilot coloca la marca si un único monitor coincide con el fotograma, o en la pantalla que indiques cuando hay varias iguales, y solo mientras la captura siga vigente. Las coordenadas son aproximadas.':
+    'AirPilot places the mark if a single monitor matches the frame, or on the screen you name when several are identical, and only while the capture is still fresh. The coordinates are approximate.',
+  'Un monitor · escala 100 %':'One monitor · 100% scale',
+  'Un monitor · escala 125 %':'One monitor · 125% scale',
+  'Un monitor · escala 150 %':'One monitor · 150% scale',
+  'Monitor A · igual que el B':'Monitor A · same as B',
+  'Monitor B · igual que el A':'Monitor B · same as A',
+  'Cuatro pantallas iguales · F8 en la 3':'Four identical screens · F8 on screen 3',
+  'Ventana movida tras la captura':'Window moved after the capture',
+  'F8 ocupado':'F8 in use',
+  'Ensayo desconocido.':'Unknown rehearsal.',
+  'F8 está ocupado. Libera ese atajo e intenta de nuevo.':'F8 is in use. Free that shortcut and try again.',
+  'Ensayo · {0}':'Rehearsal · {0}',
+  ' · pantalla {0} recordada':' · screen {0} remembered',
+  ' · punto {0} de {1} × {2} px.':' · point {0} of {1} × {2} px.',
+
+  // The annotation layer and the fictitious apps of the demo
+  'Capa de anotaciones':'Annotation layer',
+  'Herramientas de anotación':'Annotation tools',
+  'Arrastrar barra':'Drag bar',
+  '⠿ \u00a0 Capa':'⠿ \u00a0 Layer',
+  'Notas':'Notes',
+  'Tablero':'Board',
+  'Cerrar capa':'Close layer',
+  'Escribe una etiqueta':'Write a label',
+  'Texto de la etiqueta':'Label text',
+  'Texto':'Text',
+  'Flecha':'Arrow',
+  'Marco':'Box',
+  'Lápiz':'Pencil',
+  'Cambiar color':'Change color',
+  'Deshacer':'Undo',
+  'Deshacer la última marca':'Undo the last mark',
+  'Limpiar':'Clear',
+  'Usar apps':'Use apps',
+  'Herramienta desconocida.':'Unknown tool.',
+  'Escribe una etiqueta de 1 a 160 caracteres.':'Write a label of 1 to 160 characters.',
+  '{0} marca':'{0} mark',
+  '{0} marcas':'{0} marks',
+  'Haz clic donde quieras poner el texto. Esc cancela.':'Click where you want to put the text. Esc cancels.',
+  'Arrastra sobre la pantalla. Esc cancela.':'Drag over the screen. Esc cancels.',
+  'Puedes usar las ventanas de abajo. Las marcas quedan en su sitio.':'You can use the windows underneath. The marks stay in place.',
+  'Aplicaciones ficticias':'Fictitious apps',
+  'Editor de video':'Video editor',
+  'Proyecto 01':'Project 01',
+  'Transcripción':'Transcript',
+  'Avanzar':'Advance',
+  'Avanzar · {0} %':'Advance · {0}%',
+  'Un paseo por el Viejo San Juan.':'A walk through Old San Juan.',
+  '01 \u00a0 Introducción':'01 \u00a0 Intro',
+  '02 \u00a0 Recorrido':'02 \u00a0 Tour',
+  '03 \u00a0 Cierre':'03 \u00a0 Closing',
+  'Insertar ejemplo':'Insert example',
+  'Texto de prueba':'Test text',
+  'Puedes escribir aquí incluso con las marcas visibles.':'You can type here even with the marks showing.',
+  'Revisar la transcripción antes de exportar.':'Review the transcript before exporting.',
+
+  // The board and its cards
+  'Primeros pasos':'First steps',
+  'Prueba tu tablero':'Try your board',
+  'Arrastra el modelo 3D.':'Drag the 3D model.',
+  'Gíralo con Mayús y el ratón.':'Rotate it with Shift and the mouse.',
+  'Crea tu primera nota con +.':'Create your first note with +.',
+  'Nudo orbital':'Orbital knot',
+  '{0} tarjeta':'{0} card',
+  '{0} tarjetas':'{0} cards',
+  '  ·  {0} oculta':'  ·  {0} hidden',
+  '  ·  {0} ocultas':'  ·  {0} hidden',
+  '  ·  Sesión temporal':'  ·  Temporary session',
+  'Tarjeta oculta. Pulsa Reunir o escribe «ordena» para recuperarla.':'Card hidden. Press Gather or type “tidy up” to bring it back.',
+  'El tablero admite 24 tarjetas por sesión.':'The board takes 24 cards per session.',
+  'Editar nota':'Edit note',
+  'Guardar como Markdown':'Save as Markdown',
+  'Quitar del tablero':'Remove from the board',
+  'Cerrar vista':'Close view',
+  'Ocultar tarjeta':'Hide card',
+  '{0} triángulos  /  Vista 3D':'{0} triangles  /  3D view',
+  'El máximo por archivo es de 8 MB.':'The maximum per file is 8 MB.',
+  'La nota supera los 150 kB.':'The note is over 150 kB.',
+  'Imagen demasiado grande.':'Image too large.',
+  'Usa MD, TXT, JPG, PNG, WebP, OBJ o GLB.':'Use MD, TXT, JPG, PNG, WebP, OBJ or GLB.',
+  'Usa un OBJ o GLB 2.0 con triángulos, sin compresión y de hasta 50 000 caras.':
+    'Use an OBJ or GLB 2.0 file with triangles, no compression and up to 50,000 faces.',
+  'Nueva nota':'New note',
+  'Listo':'Done',
+  'Título':'Title',
+  'Mi nota':'My note',
+  'La nota vive en esta sesión. Usa la flecha de descarga para guardar una copia en Markdown.':
+    'The note lives in this session. Use the download arrow to save a copy in Markdown.',
+  'Bloc de notas · Simulación':'Notepad · Simulation',
+  'Nota rápida':'Quick note',
+  'Nota creada':'Note created',
+  'Tarjetas reunidas':'Cards gathered',
+  'Modelo actualizado':'Model updated',
+  'Paso no admitido.':'Step not supported.',
+  'Quitar tarjeta':'Remove card',
+  'Quitar':'Remove',
+  'Se retirará «{0}» de la sesión. El archivo original se conserva. Si hiciste cambios, guarda una copia antes de quitar la tarjeta.':
+    '“{0}” will be removed from the session. The original file is kept. If you made changes, save a copy before removing the card.',
+
+  // Gestures
+  'Muestra una mano':'Show a hand',
+  'Tablero reunido':'Board gathered',
+  'Dos manos · escala':'Two hands · scale',
+  'Escala fijada':'Scale set',
+  'Tarjeta apartada':'Card flicked away',
+  'Suelta':'Let go',
+  'Gira la muñeca':'Turn your wrist',
+  'Pinza · mueve':'Pinch · move',
+  'Tarjeta atraída':'Card pulled in',
+  'Cierra el puño':'Close your fist',
+  'Apunta para atraer':'Point to pull',
+  'Junta índice y pulgar':'Join index finger and thumb',
+  'Simular gestos':'Simulate gestures',
+  'Parar ensayo':'Stop rehearsal',
+  'Simulando una pinza, un giro de muñeca y una ampliación con dos manos.':'Simulating a pinch, a wrist turn and a two-hand zoom.',
+  'Ensayo completado. Pulsa Reunir para volver al inicio.':'Rehearsal complete. Press Gather to go back to the start.',
+  'Termina primero la tarea actual.':'Finish the current task first.',
+  'Usa Iniciar.cmd para habilitar los gestos.':'Use Iniciar.cmd to enable gestures.',
+  'Gestos con cámara':'Camera gestures',
+  'Usar cámara':'Use camera',
+  'Preparar y usar':'Prepare and use',
+  'Antes de pedir acceso se descargarán MediaPipe 0.10.14 de npm y el modelo de manos de Google. Se guardan en vendor para los próximos usos.':
+    "Before asking for access, MediaPipe 0.10.14 from npm and Google's hand model will be downloaded. They are kept in vendor for later use.",
+  'La cámara controla las tarjetas de este tablero. Se procesa en tu navegador y se apaga con Detener. Pulsa C fuera del cuadro de texto para cambiar de cámara.':
+    'The camera controls the cards on this board. It is processed in your browser and turns off with Stop. Press C outside the text box to switch cameras.',
+  'Cámara':'Camera',
+  'Predeterminada de Windows':'Windows default',
+  'Cámara {0}':'Camera {0}',
+  'Preparando los archivos de gestos…':'Preparing the gesture files…',
+  'Cargando el detector de manos…':'Loading the hand detector…',
+  'Apagar cámara':'Turn off camera',
+  'Haz una pinza sobre una tarjeta. Pulsa C para cambiar de cámara.':'Pinch over a card. Press C to switch cameras.',
+  'Se detuvo la cámara. {0}':'The camera stopped. {0}',
+  'Hay una sola cámara disponible.':'Only one camera is available.',
+
+  // Voice
+  'nota Revisar la propuesta del viernes':"note Review Friday's proposal",
+  'Dictado simulado. Pulsa Enviar para crear la nota.':'Simulated dictation. Press Send to create the note.',
+  'Dictado detenido.':'Dictation stopped.',
+  'Dictado del navegador no disponible. Prueba Windows + H en el cuadro de texto.':'Browser dictation is not available. Try Windows + H in the text box.',
+  'Dictado por voz':'Voice dictation',
+  'Activar dictado':'Turn on dictation',
+  'El reconocimiento del navegador puede enviar el audio a su proveedor. Puedes usar texto si deseas evitarlo.':
+    "The browser's recognition may send the audio to its provider. You can use text if you want to avoid that.",
+  'Se escucha una frase por turno. Las órdenes de Windows siempre piden confirmación. Cambia el idioma en Ajustes.':
+    'One phrase is heard per turn. Windows commands always ask for confirmation. Change the language in Settings.',
+  'Escuchando una frase…':'Listening for one phrase…',
+  'Revisa el dictado y pulsa Enviar.':'Review the dictation and press Send.',
+  'No pude dictar ({0}). Usa Windows + H o el teclado.':'I could not dictate ({0}). Use Windows + H or the keyboard.',
+  'Dictado finalizado.':'Dictation finished.',
+
+  // Sharing the screen and asking the guide
+  'Pantalla de ejemplo':'Example screen',
+  'Vista en directo':'Live view',
+  'Dejar de compartir':'Stop sharing',
+  'Solo verás la vista previa. Cada fotograma que recibe el modelo requiere tu aprobación.':
+    'You will only see the preview. Every frame the model receives needs your approval.',
+  'Espera a que la ventana esté visible.':'Wait until the window is visible.',
+  'Señalar':'Point',
+  'Señala con un punto el control para ':'Mark with a dot the control for ',
+  'Traducir':'Translate',
+  'Traduce al español el texto visible, sin adivinar lo que no puedas leer.':'Translate the visible text into English, without guessing what you cannot read.',
+  'Revisar':'Review',
+  'Revisa esta interfaz. Dame tres hallazgos visibles y señala el más importante.':
+    'Review this interface. Give me three visible findings and point out the most important one.',
+  'En esta ventana de edición, ayúdame a localizar la transcripción para revisar las pausas. Marca el control si es visible.':
+    'In this editing window, help me find the transcript to review the pauses. Mark the control if it is visible.',
+  'Ensayar consulta':'Rehearse query',
+  'Revisar envío':'Review what is sent',
+  'Simular consulta':'Simulate query',
+  'Enviar a {0}':'Send to {0}',
+  'Prueba sin conexión. No se usarán tu cuenta ni tus créditos.':'Offline test. Neither your account nor your credits will be used.',
+  'Esta consulta se procesa en la nube. Verifica el contenido antes de enviarlo.':'This query is processed in the cloud. Check the content before you send it.',
+  'También se enviará el contexto de texto':'The text context will be sent too',
+  'Preferencias':'Preferences',
+  'Tú':'You',
+  'Fotograma opcional de esta consulta':'Optional frame for this query',
+  'Incluir solo esta imagen. Sin marcar, se envía únicamente el texto.':'Include only this image. If unchecked, only the text is sent.',
+  'Simular la aprobación de esta consulta.':'Simulate the approval of this query.',
+  'Revisé mi cuota y autorizo esta consulta, incluido el posible consumo de créditos de pago.':
+    'I checked my quota and I authorize this query, including possible consumption of paid credits.',
+  'Libera espacio en el tablero antes de consultar.':'Free up space on the board before the query.',
+  'Revisar fotograma':'Review frame',
+  'Consultar en local':'Query locally',
+  'Imagen exacta que verá el modelo':'Exact image the model will see',
+  'Ejemplo ficticio. La respuesta se genera con una plantilla local.':'Fictitious example. The answer comes from a local template.',
+  'Se enviará esta imagen con tu pregunta a {0} en este PC. Revisa que no contenga datos sensibles.':
+    'This image will be sent with your question to {0} on this PC. Check that it holds no sensitive data.',
+  'Cambió la pantalla compartida. Vuelve a revisar la consulta.':'The shared screen changed. Review the query again.',
+  'Consultando el ejemplo…':'Querying the example…',
+  'Consultando a {0}…':'Querying {0}…',
+  'Fotograma consultado':'Frame queried',
+  'Ubicación estimada':'Estimated location',
+  'Simulación · {0}':'Simulation · {0}',
+  'Respuesta · {0}':'Answer · {0}',
+  'Respuesta lista. Confirma las indicaciones antes de usarlas.':'Answer ready. Confirm the directions before you use them.',
+  'Simulación · Tu pregunta anterior fue «{0}».':'Simulation · Your previous question was “{0}”.',
+  'Ensayo de texto con {0}. No se adjuntó ninguna imagen ni se usó una cuenta. Para practicar con un marcador, incluye la imagen del editor de ejemplo.':
+    'Text rehearsal with {0}. No image was attached and no account was used. To practise with a marker, include the image of the example editor.',
+  'Esta respuesta es simulada. Prueba «Pantalla de ejemplo» y elige «Señalar». No se ha ejecutado ningún modelo.':
+    'This answer is simulated. Try “Example screen” and choose “Point”. No model has been run.',
+  'Ejemplo de traducción · Transcript → Transcripción. Export → Exportar. Preview → Vista previa.':
+    'Translation example, into Spanish · Transcript → Transcripción. Export → Exportar. Preview → Vista previa.',
+  'Ejemplo de orientación · La pestaña de transcripción está en el panel izquierdo. Antes de aplicar cambios, revisa las pausas en la línea de tiempo.':
+    'Guidance example · The transcript tab is in the left panel. Before applying changes, review the pauses on the timeline.',
+  'No hay espacio para otra vista de prueba.':'There is no room for another test view.',
+  'Editor de ejemplo':'Example editor',
+  'Editor ficticio':'Fictitious editor',
+  'Cerrar ejemplo':'Close example',
+  '¿Dónde está la transcripción?':'Where is the transcript?',
+  'Traduce los controles de la pantalla.':'Translate the controls on the screen.',
+  'Pulsa Enviar para ensayar la guía visual sin compartir tu pantalla.':'Press Send to rehearse the visual guide without sharing your screen.',
+
+  // The dock: Control and AI guide
+  'Elegir modelo':'Choose model',
+  'Simulación sin conexión · No se usará tu cuenta.':'Offline simulation · Your account will not be used.',
+  'Revisa el envío a {0} antes de confirmar.':'Review what is sent to {0} before you confirm.',
+  'Verás una captura antes de consultar.':'You will see a capture before the query.',
+  'La guía puede usar los últimos tres turnos de texto.':'The guide can use the last three text turns.',
+  'La guía recibe una pregunta por turno.':'The guide gets one question per turn.',
+  '¿Dónde está el control que necesito?':'Where is the control I need?',
+  'Escribe una pregunta para {0}':'Write a question for {0}',
+  'Escribe una pregunta para tu IA local':'Write a question for your local AI',
+  'Espera a que termine la tarea o pulsa Detener.':'Wait for the task to finish or press Stop.',
+  'Tarea pausada. Revisa la nueva orden antes de enviarla.':'Task paused. Review the new command before you send it.',
+  'Hay una tarea pendiente. Puedes detenerla.':'A task is pending. You can stop it.',
+  'Hay una tarea en curso. Puedes detenerla antes de empezar otra.':'A task is in progress. You can stop it before starting another.',
+  'Hay una operación pendiente.':'An operation is pending.',
+  'Orden no reconocida. Abre Guía IA para hacer una pregunta o Guía para ver las órdenes.':
+    'Command not recognized. Open AI guide to ask a question or Guide to see the commands.',
+  'No se pudo procesar la orden.':'The command could not be processed.',
+  'Permiso denegado o selección cancelada.':'Permission denied or selection cancelled.',
+  'El dispositivo está ocupado. Cierra la otra aplicación o elige otra cámara.':'The device is busy. Close the other app or choose another camera.',
+  'No se detectó el dispositivo.':'The device was not detected.',
+  'No hay conexión local. Vuelve a abrir AirPilot.':'There is no local connection. Open AirPilot again.',
+  'Vista de prueba sin acceso al equipo. Usa Iniciar.cmd para conectar.':'Test view without access to the computer. Use Iniciar.cmd to connect.',
+
+  // AI accounts and settings
+  'Simulación':'Simulation',
+  'Compatible local · 1234':'Local compatible · 1234',
+  'Compatible local · 8080':'Local compatible · 8080',
+  'Para Fable 5.2, AirPilot exige un plan Claude Max o Ultra. Puede gastar créditos de pago sin otro aviso al agotar la cuota. Revisa el uso en Claude.':
+    'For Fable 5.2, AirPilot requires a Claude Max or Ultra plan. It can spend paid credits without another warning once the quota runs out. Check your usage in Claude.',
+  'Opus 5.5 usa tu cuota de Claude y puede consumir créditos de pago si tienes habilitado el uso adicional.':
+    'Opus 5.5 uses your Claude quota and can consume paid credits if you have extra usage turned on.',
+  'Astra con razonamiento Max depende de tu plan. Revisa tu cuota de Codex y cualquier consumo adicional de créditos.':
+    'Astra with Max reasoning depends on your plan. Check your Codex quota and any extra credit consumption.',
+  'Guardar':'Save',
+  'Local':'Local',
+  'Sin conexión':'Offline',
+  'En este PC':'On this PC',
+  'Simulación sin conexión':'Offline simulation',
+  'Servicio local':'Local service',
+  'Modelo':'Model',
+  'Modelo y nivel de razonamiento':'Model and reasoning level',
+  'Sin modelo':'No model',
+  'Simulación sin conexión. Los resultados son ficticios. Ninguna cuenta se consultará.':
+    'Offline simulation. The results are fictitious. No account will be queried.',
+  'Inicia sesión en {0} con tu cuenta de {1}. AirPilot no te pedirá contraseñas ni claves de API.':
+    'Sign in to {0} with your {1} account. AirPilot will not ask you for passwords or API keys.',
+  'Simular comprobación':'Simulate check',
+  'Comprobar sesión':'Check session',
+  'Las respuestas de prueba son plantillas. No se consulta ningún modelo.':'The test answers are templates. No model is queried.',
+  'Abre el servidor en tu PC y pulsa Detectar modelos. Verifica si reenvía tus consultas a internet.':
+    'Start the server on your PC and press Detect models. Check whether it forwards your queries to the internet.',
+  'Detectar modelos':'Detect models',
+  'Comprobando…':'Checking…',
+  'Buscando…':'Searching…',
+  'Sesión ficticia · Sin conexión':'Fictitious session · Offline',
+  'Sesión de {0} · {1}. Cuota y acceso al modelo sin verificar.':'{0} session · {1}. Quota and model access not verified.',
+  'Sesión de {0}. Cuota y acceso al modelo sin verificar.':'{0} session. Quota and model access not verified.',
+  'Elige un modelo con visión para las imágenes.':'Choose a model with vision for images.',
+  'No se encontraron modelos utilizables.':'No usable models were found.',
+  'Idioma, preferencias y memoria':'Language, preferences and memory',
+  'Idioma de dictado':'Dictation language',
+  'Preferencias para las respuestas':'Preferences for the answers',
+  'Usar los últimos tres turnos de texto.':'Use the last three text turns.',
+  'Las imágenes anteriores se descartan. Cambiar de modelo, desactivar el contexto o pulsar Detener borra el historial de la guía. Las tarjetas siguen visibles.':
+    "Earlier images are discarded. Changing the model, turning off the context or pressing Stop erases the guide's history. The cards stay visible.",
+  'Olvidar conversación':'Forget conversation',
+  'Contexto borrado':'Context erased',
+
+  // The quick guide
+  'Guía rápida':'Quick guide',
+  'Anotar pantalla mantiene las marcas al cambiar de ventana. Elige Texto y pulsa sobre el lugar deseado. Usa flechas, recuadros o lápiz. Al soltar puedes volver a trabajar debajo de las marcas.':
+    'Annotate screen keeps the marks when you switch windows. Choose Text and click on the spot you want. Use arrows, boxes or the pencil. When you let go you can work underneath the marks again.',
+  'Tareas permite preparar hasta ocho pasos. Puedes pausar y editar los pendientes. Prueba «abre el Bloc de notas y escribe Hola».':
+    'Tasks lets you prepare up to eight steps. You can pause and edit the pending ones. Try “open Notepad and type Hello”.',
+  'Control reconoce órdenes como «nota revisar propuesta», «abre calculadora», «escribe hola», «sube», «clic», «señala Prueba» y «dibuja». Antes de actuar en otra ventana te pide confirmación.':
+    'Control understands commands such as “note review proposal”, “open calculator”, “type hello”, “scroll up”, “click”, “point to Test” and “draw”. Before acting on another window it asks you to confirm.',
+  'Si tienes varias pantallas iguales, di o escribe «pantalla 2» o «pantalla principal» para indicar cuál compartes. También puedes elegirla en el mapa o señalarla con el cursor al confirmar con F8. AirPilot la recuerda mientras sigas compartiéndola.':
+    'If you have several identical screens, say or type “screen 2” or “main screen” to tell AirPilot which one you are sharing. You can also choose it on the map or point at it with the cursor when you confirm with F8. AirPilot remembers it while you keep sharing it.',
+  'En Cuentas IA, elige un servicio local, ChatGPT con Codex o Claude con Claude Code. Cada consulta externa requiere tu aprobación. La simulación funciona sin conexión.':
+    'In AI accounts, choose a local service, ChatGPT with Codex or Claude with Claude Code. Every external query needs your approval. The simulation works offline.',
+  'Arrastra archivos MD, TXT, PNG, JPG, WebP, OBJ o GLB. Con el ratón puedes arrastrar, ampliar con la rueda y girar con Mayús. Con el teclado usa Tab, flechas, +, − y R.':
+    'Drag in MD, TXT, PNG, JPG, WebP, OBJ or GLB files. With the mouse you can drag, zoom with the wheel and rotate with Shift. With the keyboard use Tab, the arrow keys, +, − and R.',
+  'Gestos experimentales. Junta índice y pulgar sobre una tarjeta para moverla. Mantén la pinza quieta un segundo y gira la muñeca. Usa dos pinzas para ampliar. Suelta con velocidad para ocultar.':
+    'Experimental gestures. Join index finger and thumb over a card to move it. Hold the pinch still for a second and turn your wrist. Use two pinches to zoom. Let go at speed to hide.',
+  'Para atraer una tarjeta, apunta con pulgar e índice abiertos medio segundo y cierra el puño. Separa y junta rápidamente las palmas abiertas para reunir todo. También puedes escribir «ordena».':
+    'To pull a card in, point with thumb and index finger open for half a second and close your fist. Quickly move your open palms apart and together to gather everything. You can also type “tidy up”.',
+  'Detener cierra los sensores y cancela órdenes pendientes. Esc dos veces en el tablero hace lo mismo. Lo que ya se ejecutó no se revierte.':
+    'Stop turns off the sensors and cancels pending commands. Esc twice on the board does the same. What has already run is not undone.',
+
+  // Stopping and leaving
+  'Servicio desconectado. Revisa la consola de AirPilot.':'Service disconnected. Check the AirPilot console.',
+  'Sensores apagados. Se cancelaron las órdenes pendientes.':'Sensors off. Pending commands were cancelled.',
+  'Pulsa Esc de nuevo para detener todo.':'Press Esc again to stop everything.',
+  'Salir':'Exit',
+  'Se cerrará esta sesión. Guarda las notas que quieras conservar antes de salir.':'This session will close. Save the notes you want to keep before you exit.',
+  'Sesión cerrada. Ya puedes cerrar esta ventana.':'Session closed. You can close this window now.',
+  'Servicio local desconectado. Vuelve a abrir AirPilot.':'Local service disconnected. Open AirPilot again.',
+};
+
+return {languages,language,locale,setLanguage,detect,opening,phrase,tr,localize,put,attr,en};
+})();
 modules.logic=(()=>{
+const {phrase}=modules.i18n;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const commands = {
   'abre calculadora':'calculator','abre la calculadora':'calculator','calculadora':'calculator',
@@ -317,35 +918,48 @@ const commands = {
   'flecha':'arrow','dibuja una flecha':'arrow','marco':'box','dibuja un marco':'box',
   'gira el modelo':'spin','gira a la derecha':'spin','gira a la izquierda':'left',
   'amplia el modelo':'zoom','reduce el modelo':'shrink','tareas':'tasks','pausa':'pause','continua':'resume',
-  'open calculator':'calculator','open notepad':'notepad','draw':'draw','reset':'reset',
-  'scroll up':'up','scroll down':'down','click':'click','help':'help'
+  'open calculator':'calculator','open the calculator':'calculator','calculator':'calculator',
+  'open notepad':'notepad','open the notepad':'notepad','notepad':'notepad','open paint':'paint',
+  'draw':'draw','click':'click','scroll down':'down','scroll up':'up',
+  'organize':'reset','organise':'reset','tidy up':'reset','gather':'reset','reset':'reset','cancel':'stop',
+  'new note':'note','open camera':'camera','open the camera':'camera',
+  'share screen':'screen','share my screen':'screen','share the screen':'screen','help':'help',
+  'write on screen':'layer','text on screen':'layer','annotate screen':'layer','annotate the screen':'layer',
+  'open the layer':'layer','open layer':'layer',
+  'arrow':'arrow','draw an arrow':'arrow','box':'box','frame':'box','draw a box':'box','draw a frame':'box',
+  'spin the model':'spin','rotate the model':'spin','rotate right':'spin','rotate left':'left',
+  'enlarge the model':'zoom','shrink the model':'shrink','tasks':'tasks','pause':'pause','resume':'resume','continue':'resume'
 };
-const counts = {uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9};
+const counts = {uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,
+  one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9};
 function parse(text) {
   text = text.trim();
   let key = text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
-    .replace(/[.!?]+$/, '').replace(/\s+/g,' ');
+    .replace(/[.!?]+$/, '').replace(/\s+/g,' ').replace(/\u2019/g,"'");
   if (Object.hasOwn(commands,key)) return {kind:commands[key],value:''};
-  // «pantalla 3» says which screen is shared. It never opens, captures or changes anything.
-  const shared = key.match(/^(?:es |comparti |comparto |estoy compartiendo )?(?:la |el )?(?:pantalla|monitor) (?:numero )?(principal|[1-9]|1[0-6]|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)$/);
-  if (shared) return {kind:'pick',value:shared[1]==='principal'?'main':String(counts[shared[1]]||shared[1])};
-  const pair = text.match(/^(escribe en pantalla|texto en pantalla|escribe|señala|senala|marca|nota|anota|note|type|mark|pregunta|ask)(?:\s*:\s*|\s+)(.+)$/iu);
-  if (pair) return {kind:({'escribe en pantalla':'mark','texto en pantalla':'mark',escribe:'write',type:'write','señala':'mark',senala:'mark',
-    marca:'mark',mark:'mark',nota:'note',note:'note',anota:'note',pregunta:'ask',ask:'ask'})[pair[1].toLowerCase()], value:pair[2]};
+  // «pantalla 3» or “screen 3” says which screen is shared. It never opens, captures or changes anything.
+  const shared = key.match(/^(?:es |comparti |comparto |estoy compartiendo )?(?:la |el )?(?:pantalla|monitor) (?:numero )?(principal|[1-9]|1[0-6]|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)$/)
+    || key.match(/^(?:it's |it is |i shared |i share |i'm sharing |i am sharing )?(?:the |my )?(?:screen|monitor|display) (?:number )?(main|primary|[1-9]|1[0-6]|one|two|three|four|five|six|seven|eight|nine)$/)
+    || key.match(/^(?:it's |it is |i shared |i share |i'm sharing |i am sharing )?(?:the |my )?(main|primary) (?:screen|monitor|display)$/);
+  if (shared) return {kind:'pick',value:['principal','main','primary'].includes(shared[1])?'main':String(counts[shared[1]]||shared[1])};
+  const pair = text.match(/^(escribe en pantalla|texto en pantalla|write on screen|text on screen|point to|point at|escribe|señala|senala|marca|nota|anota|note|write|type|mark|label|pregunta|ask)(?:\s*:\s*|\s+)(.+)$/iu);
+  if (pair) return {kind:({'escribe en pantalla':'mark','texto en pantalla':'mark','write on screen':'mark','text on screen':'mark',
+    'point to':'mark','point at':'mark',escribe:'write',write:'write',type:'write','señala':'mark',senala:'mark',
+    marca:'mark',mark:'mark',label:'mark',nota:'note',note:'note',anota:'note',pregunta:'ask',ask:'ask'})[pair[1].toLowerCase()], value:pair[2]};
   return {kind:'ask', value:text};
 }
 const actions = {
-  notepad:['Abrir Bloc de notas','Se abrirá el editor de Windows.'],
-  paint:['Abrir Paint','Se abrirá Paint.'], calculator:['Abrir Calculadora','Se abrirá la Calculadora de Windows.'],
-  write:['Insertar en Bloc de notas','Activa el editor y coloca el cursor sin seleccionar texto. Pulsa F8 allí para insertar la línea.'],
-  layer:['Anotar pantalla','Apunta al monitor donde quieres escribir y pulsa F8. Aparecerá la barra de anotaciones de AirPilot.'],
-  mark:['Señalar en pantalla','Apunta al lugar y pulsa F8. La etiqueta sigue visible hasta que la quites o cierres la capa.'],
-  arrow:['Dibujar una flecha','Elige el monitor con el puntero y pulsa F8. Arrastra hasta el punto que deseas señalar.'],
-  box:['Dibujar un marco','Elige el monitor y pulsa F8. Arrastra para enmarcar un área.'],
-  draw:['Dibujar en pantalla','Apunta al monitor y pulsa F8. Arrastra para dibujar. Esc cancela el trazo. Luego puedes usar la aplicación de abajo.'],
-  click:['Un clic en Windows','Activa Bloc de notas, Calculadora o Paint. Apunta al control y pulsa F8. Evita acciones irreversibles.'],
-  up:['Desplazar hacia arriba','Activa el documento o navegador, apunta a su contenido y pulsa F8.'],
-  down:['Desplazar hacia abajo','Activa el documento o navegador, apunta a su contenido y pulsa F8.']
+  notepad:[phrase('Abrir Bloc de notas'),phrase('Se abrirá el editor de Windows.')],
+  paint:[phrase('Abrir Paint'),phrase('Se abrirá Paint.')], calculator:[phrase('Abrir Calculadora'),phrase('Se abrirá la Calculadora de Windows.')],
+  write:[phrase('Insertar en Bloc de notas'),phrase('Activa el editor y coloca el cursor sin seleccionar texto. Pulsa F8 allí para insertar la línea.')],
+  layer:[phrase('Anotar pantalla'),phrase('Apunta al monitor donde quieres escribir y pulsa F8. Aparecerá la barra de anotaciones de AirPilot.')],
+  mark:[phrase('Señalar en pantalla'),phrase('Apunta al lugar y pulsa F8. La etiqueta sigue visible hasta que la quites o cierres la capa.')],
+  arrow:[phrase('Dibujar una flecha'),phrase('Elige el monitor con el puntero y pulsa F8. Arrastra hasta el punto que deseas señalar.')],
+  box:[phrase('Dibujar un marco'),phrase('Elige el monitor y pulsa F8. Arrastra para enmarcar un área.')],
+  draw:[phrase('Dibujar en pantalla'),phrase('Apunta al monitor y pulsa F8. Arrastra para dibujar. Esc cancela el trazo. Luego puedes usar la aplicación de abajo.')],
+  click:[phrase('Un clic en Windows'),phrase('Activa Bloc de notas, Calculadora o Paint. Apunta al control y pulsa F8. Evita acciones irreversibles.')],
+  up:[phrase('Desplazar hacia arriba'),phrase('Activa el documento o navegador, apunta a su contenido y pulsa F8.')],
+  down:[phrase('Desplazar hacia abajo'),phrase('Activa el documento o navegador, apunta a su contenido y pulsa F8.')]
 };
 const canFlick = (vx,vy) => Math.hypot(vx,vy)>1.45;
 function fitBox(box, w, h) {
@@ -361,7 +975,8 @@ return {clamp,parse,actions,canFlick,fitBox};
 })();
 modules.mesh=(()=>{
 /* Lightweight 3D preview. No scripts, textures or external references are resolved. */
-const invalid=()=>{throw new Error('Usa un OBJ o GLB 2.0 con triángulos, sin compresión y de hasta 50 000 caras.')};
+const {tr}=modules.i18n;
+const invalid=()=>{throw new Error(tr('Usa un OBJ o GLB 2.0 con triángulos, sin compresión y de hasta 50 000 caras.'))};
 function normalize(v,f){
   if(!v.length||!f.length||v.length>60000||f.length>50000) invalid();
   const lo=[Infinity,Infinity,Infinity],hi=lo.map(n=>-n);
@@ -470,6 +1085,7 @@ return {obj,glb,knot,draw};
 modules.gesture=(()=>{
 /* A hand event stream controls only objects on the board. Units are pixels and ms. */
 const {clamp,canFlick}=modules.logic;
+const {tr}=modules.i18n;
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 function describe(points, width, height) {
@@ -490,8 +1106,8 @@ class Hands {
   clear() { this.held=null; this.zoom=null; this.last=null; this.aim=null; this.apart=0; this.velocity=0; }
   update(hands,t) {
     const b=this.board;
-    if (!hands.length) { this.clear(); return 'Muestra una mano'; }
-    if(t<this.cool) return 'Listo';
+    if (!hands.length) { this.clear(); return tr('Muestra una mano'); }
+    if(t<this.cool) return tr('Listo');
     if (this.last && t-this.last.t>300) this.clear();
     let [a,d]=hands;
     if(d && this.last && dist(d,this.last)<dist(a,this.last)) [d,a]=[a,d];
@@ -502,7 +1118,7 @@ class Hands {
       const sep=dist(a.palm,d.palm)/Math.max(a.size,d.size);
       if(sep>3.2) this.apart=t;
       if(sep<1.6 && this.apart && t-this.apart<800) {
-        b.reset();this.clear();this.cool=t+1250;return 'Tablero reunido';
+        b.reset();this.clear();this.cool=t+1250;return tr('Tablero reunido');
       }
     }
     if (d && a.gap<.49 && d.gap<.49 && !a.fist && !d.fist) {
@@ -516,17 +1132,17 @@ class Hands {
         const {card,initial,len:base}=this.zoom;
         card.z=clamp(initial*len/base,.45,2.6);
         card.x=middle.x;card.y=middle.y;b.paint(card);
-        return 'Dos manos · escala';
+        return tr('Dos manos · escala');
       }
     }
-    if(this.zoom) {this.clear();this.cool=t+130;return 'Escala fijada';}
+    if(this.zoom) {this.clear();this.cool=t+130;return tr('Escala fijada');}
     if (this.held) {
       const h=this.held, c=h.card;
       if (a.gap>.57 || a.fist) {
         const flying=!h.rotation && canFlick(h.vx,h.vy) && t-h.moved<110;
         if(flying) b.hide(c);
         this.clear(); this.cool=t+160;
-        return flying?'Tarjeta apartada':'Suelta';
+        return flying?tr('Tarjeta apartada'):tr('Suelta');
       }
       if(!h.rotation) {
         h.vx=.38*h.vx+.62*dx/dt; h.vy=.38*h.vy+.62*dy/dt;
@@ -540,17 +1156,17 @@ class Hands {
         else {c.ry=clamp(r.ry+yaw*1.25,-75,75);c.rx=clamp(r.rx+pitch,-65,65);}
       }
       b.paint(c);
-      return h.rotation?'Gira la muñeca':'Pinza · mueve';
+      return h.rotation?tr('Gira la muñeca'):tr('Pinza · mueve');
     }
     if(a.fist && this.aim && t-this.aim.time>440 && t-this.aim.last<450) {
       const c=this.aim.card;
       c.x=a.palm.x;c.y=a.palm.y; b.choose(c);b.paint(c);
-      this.clear();this.cool=t+650;return 'Tarjeta atraída';
+      this.clear();this.cool=t+650;return tr('Tarjeta atraída');
     }
     if(a.aim) {
       const c=b.hit(a);
       if(c && c!==this.aim?.card) this.aim={card:c,time:t,last:t};
-      if(c) {this.aim.last=t;return t-this.aim.time>440?'Cierra el puño':'Apunta para atraer';}
+      if(c) {this.aim.last=t;return t-this.aim.time>440?tr('Cierra el puño'):tr('Apunta para atraer');}
     }
     if(this.aim && t-this.aim.last>450) this.aim=null;
     if(a.gap<.34 && !a.fist) {
@@ -558,10 +1174,10 @@ class Hands {
       if(c){
         this.held={card:c,ox:c.x-a.x,oy:c.y-a.y,rest:a,since:t,moved:t,vx:0,vy:0};
         b.choose(c);this.aim=null;
-        return 'Pinza · mueve';
+        return tr('Pinza · mueve');
       }
     }
-    return 'Junta índice y pulgar';
+    return tr('Junta índice y pulgar');
   }
 }
 async function makeTracker(){throw new Error('Simulación')}
@@ -570,6 +1186,7 @@ return {describe,Hands,makeTracker};
 })();
 modules.layer=(()=>{
 
+const {tr,phrase,put}=modules.i18n;
 /* Simulated desktop. Only user gestures inside this page can be drawn or edited. */
 const inks=['#70f4d0','#ffd575','#ff91b7'];
 const layerTools=['mark','arrow','box','draw'];
@@ -579,8 +1196,8 @@ class InkPad {
   cancel(){this.tool=null;this.path=[];this.text=''}
   arm(tool,text=''){
     this.cancel();
-    if(!layerTools.includes(tool))throw new Error('Herramienta desconocida.');
-    if(tool==='mark'&&(!text.trim()||text.length>160||/[\u0000-\u001f]/.test(text)))throw new Error('Escribe una etiqueta de 1 a 160 caracteres.');
+    if(!layerTools.includes(tool))throw new Error(tr('Herramienta desconocida.'));
+    if(tool==='mark'&&(!text.trim()||text.length>160||/[\u0000-\u001f]/.test(text)))throw new Error(tr('Escribe una etiqueta de 1 a 160 caracteres.'));
     this.tool=tool;this.text=text.trim();
   }
   start(x,y){if(this.tool)this.path=[[x,y]]}
@@ -655,20 +1272,21 @@ function makeLayer({$,say}){
     for(const s of ink.history)paint(ctx,s,w,h);
     if(ink.draft())paint(ctx,ink.draft(),w,h);
     $('undoInk').disabled=$('wipeInk').disabled=!ink.history.length;
-    $('inkCount').textContent=ink.history.length+' '+(ink.history.length===1?'marca':'marcas');
+    put($('inkCount'),ink.history.length===1?phrase('{0} marca'):phrase('{0} marcas'),ink.history.length);
   }
   function update(){
     clearTimeout(timer);
     canvas.classList.toggle('editing',!!ink.tool);
     buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tool===ink.tool)));
-    msg.textContent=ink.tool?(ink.tool==='mark'?'Haz clic donde quieras poner el texto.':'Arrastra sobre la pantalla.')+' Esc cancela.':'Puedes usar las ventanas de abajo. Las marcas quedan en su sitio.';
+    put(msg,ink.tool==='mark'?phrase('Haz clic donde quieras poner el texto. Esc cancela.'):ink.tool?phrase('Arrastra sobre la pantalla. Esc cancela.'):
+      phrase('Puedes usar las ventanas de abajo. Las marcas quedan en su sitio.'));
     if(ink.tool)timer=setTimeout(release,25000);
     render();
   }
   function release(){pointer=null;ink.cancel();update()}
   function arm(tool){
     try{ink.arm(tool,$('inkText').value);update()}
-    catch(e){release();msg.textContent=e.message;$('inkText').focus()}
+    catch(e){release();put(msg,e.message);$('inkText').focus()}
   }
   function close(){
     ink.clear();clearTimeout(timer);cancelAnimationFrame(raf);raf=null;pointer=null;offset=null;
@@ -696,7 +1314,7 @@ function makeLayer({$,say}){
     } else if(layerTools.includes(kind))arm(kind);
     else if(fresh&&screen==='edit'&&kind==='layer'){
       const r=$('fakeTranscript').getBoundingClientRect();
-      ink.arm('mark','Transcripción');ink.start(r.right+8,r.top+r.height/2);ink.end(r.right+8,r.top+r.height/2);update();
+      ink.arm('mark',tr('Transcripción'));ink.start(r.right+8,r.top+r.height/2);ink.end(r.right+8,r.top+r.height/2);update();
     }
   }
   for(const b of buttons)b.onclick=()=>arm(b.dataset.tool);
@@ -715,10 +1333,10 @@ function makeLayer({$,say}){
   };
   $('fakePreview').onclick=()=>{
     const el=$('fakePlayhead');el.value=(Number(el.value)+22)%100;
-    $('fakePreview').textContent='Avanzar · '+el.value+' %';
+    put($('fakePreview'),'Avanzar · {0} %',el.value);
   };
   $('fakeMemo').onclick=()=>{
-    $('fakeMemoText').value='Revisar la transcripción antes de exportar.';
+    $('fakeMemoText').value=tr('Revisar la transcripción antes de exportar.');
     $('fakeMemoText').focus();
   };
   canvas.onpointerdown=e=>{
@@ -764,31 +1382,35 @@ return {inks,layerTools,InkPad,makeLayer};
 modules.tasks=(()=>{
 
 const {parse}=modules.logic;
+const {tr,phrase,en}=modules.i18n;
 const examples = {
-  orbit:'gira a la derecha\namplía el modelo\ngira a la izquierda\nreduce el modelo',
-  agency:'nota Confirmar qué solicitudes se quedan sin contestar\nnota Medir cuánto tarda la primera respuesta\nnota Acordar una demo con tres consultas ficticias\nordena',
-  pad:'abre el Bloc de notas\nescribe Revisar el seguimiento de las cotizaciones el viernes.\nnota Confirmar la fecha de la reunión'
+  orbit:phrase('gira a la derecha\namplía el modelo\ngira a la izquierda\nreduce el modelo'),
+  agency:phrase('nota Confirmar qué solicitudes se quedan sin contestar\nnota Medir cuánto tarda la primera respuesta\nnota Acordar una demo con tres consultas ficticias\nordena'),
+  pad:phrase('abre el Bloc de notas\nescribe Revisar el seguimiento de las cotizaciones el viernes.\nnota Confirmar la fecha de la reunión')
 };
+/* The connectors that turn one line into several steps, in Spanish and in English. */
+const opener=/^(abre (?:el )?bloc de notas)\s+y\s+(?=escribe\s)|^(open (?:the )?notepad)\s+and\s+(?=(?:type|write)\s)/iu;
+const joint=/;|\s+y luego\s+|\s+and then\s+/iu;
+const chained=text=>joint.test(text)||opener.test(text);
 const permitted=new Set(['note','reset','spin','left','zoom','shrink','write','notepad','calculator','paint','mark','arrow','box','draw','layer','up','down']);
 function lines(text){
-  if(typeof text!=='string'||text.length>3200)throw new Error('El máximo es de 3200 caracteres.');
-  const parts=text.trim()
-    .replace(/^(abre (?:el )?bloc de notas)\s+y\s+(?=escribe\s)/iu,'$1\n')
-    .split(/\r?\n|;|\s+y luego\s+/iu).map(x=>x.trim()).filter(Boolean);
-  if(!parts.length||parts.length>8)throw new Error('Prepara entre 1 y 8 pasos.');
+  if(typeof text!=='string'||text.length>3200)throw new Error(tr('El máximo es de 3200 caracteres.'));
+  const parts=text.trim().replace(opener,'$1$2\n')
+    .split(/\r?\n|;|\s+y luego\s+|\s+and then\s+/iu).map(x=>x.trim()).filter(Boolean);
+  if(!parts.length||parts.length>8)throw new Error(tr('Prepara entre 1 y 8 pasos.'));
   return parts.map((raw,index)=>{
     const {kind,value}=parse(raw);
-    if(!permitted.has(kind)||kind==='note'&&!value.trim())throw new Error('Revisa el paso '+(index+1)+'. Prueba con una de las plantillas.');
+    if(!permitted.has(kind)||kind==='note'&&!value.trim())throw new Error(tr('Revisa el paso {0}. Prueba con una de las plantillas.',index+1));
     const max=kind==='mark'?90:kind==='write'?500:1200;
-    if(value.length>max||/[\u0000-\u001f]/.test(value))throw new Error('Texto inválido en el paso '+(index+1)+'. Máximo de '+max+' caracteres.');
+    if(value.length>max||/[\u0000-\u001f]/.test(value))throw new Error(tr('Texto inválido en el paso {0}. Máximo de {1} caracteres.',index+1,max));
     return {raw,kind,value};
   });
 }
 function transform(c,kind){
-  if(!c||!c.mesh)throw new Error('Muestra un modelo 3D para continuar.');
+  if(!c||!c.mesh)throw new Error(tr('Muestra un modelo 3D para continuar.'));
   if(kind==='spin'||kind==='left')c.spin+=(kind==='spin'?1:-1)*Math.PI/4;
   else if(kind==='zoom'||kind==='shrink')c.z=Math.max(.45,Math.min(2.6,c.z*(kind==='zoom'?1.22:1/1.22)));
-  else throw new Error('Transformación desconocida.');
+  else throw new Error(tr('Transformación desconocida.'));
 }
 class Sequence {
   constructor(execute,notify,delay=1700){
@@ -796,9 +1418,9 @@ class Sequence {
     this.id=0;this.state='idle';this.entries=[];this.at=0;this.waiting=false;this.error='';
   }
   load(text,edit=false){
-    if(this.waiting||this.state==='running')throw new Error('Pausa antes de cambiar los pasos.');
+    if(this.waiting||this.state==='running')throw new Error(tr('Pausa antes de cambiar los pasos.'));
     const pending=lines(text),past=edit?this.entries.slice(0,this.at):[];
-    if(past.length+pending.length>8)throw new Error('El plan completo admite hasta 8 pasos.');
+    if(past.length+pending.length>8)throw new Error(tr('El plan completo admite hasta 8 pasos.'));
     this.id++;this.entries=past.concat(pending);this.at=past.length;this.state='ready';this.error='';this.notify();
   }
   start(){
@@ -810,7 +1432,7 @@ class Sequence {
   }
   skip(){
     if(!['ready','paused'].includes(this.state)||this.waiting)return;
-    this.entries[this.at++].result='Omitido';this.error='';
+    this.entries[this.at++].result=tr('Omitido');this.error='';
     if(this.at===this.entries.length)this.state='done';this.notify();
   }
   cancel(){
@@ -822,7 +1444,7 @@ class Sequence {
     try{
       const outcome=await this.execute(this.entries[this.at],()=>this.id===id);
       if(this.id!==id)return;
-      if(!outcome)throw new Error('Paso sin confirmar. Puedes editarlo, repetirlo u omitirlo.');
+      if(!outcome)throw new Error(tr('Paso sin confirmar. Puedes editarlo, repetirlo u omitirlo.'));
       this.entries[this.at++].result=outcome;
       if(this.at>=this.entries.length)this.state='done';
       else if(this.state==='running')this.timer=setTimeout(()=>this.tick(id),this.delay);
@@ -843,19 +1465,19 @@ function taskUI({$,execute,demo,stop,notify}){
     const draft=q.state==='idle'||editing;
     $('draftTasks').hidden=!draft;$('runTasks').hidden=draft;
     $('taskPanel').classList.toggle('editingSteps',editing);
-    $('reviewSteps').textContent=editing?'Actualizar pendientes':'Revisar pasos';
+    $('reviewSteps').textContent=editing?tr('Actualizar pendientes'):tr('Revisar pasos');
     err.textContent=q.error;
     $('runList').replaceChildren();
     q.entries.forEach((s,i)=>{
       const li=document.createElement('li'),tag=document.createElement('small');
       li.textContent=s.raw;
-      tag.textContent=s.result||(finished?'Sin ejecutar':i===q.at&&q.waiting?'En curso':'Pendiente');
+      tag.textContent=s.result||(finished?tr('Sin ejecutar'):i===q.at&&q.waiting?tr('En curso'):tr('Pendiente'));
       li.className=s.result?'played':i===q.at&&!finished?'current':'';
       li.append(tag);$('runList').append(li);
     });
-    const state={idle:'',ready:'Listo para revisar',paused:'En pausa',running:'En curso',done:'Tarea terminada',cancelled:'Tarea cancelada'}[q.state];
-    $('runStatus').textContent=state+' · '+q.at+' de '+q.entries.length+' pasos'+(demo?' · Simulación':'');
-    $('goSteps').textContent=finished?'Nueva tarea':q.state==='running'?'Pausar':q.state==='paused'?'Continuar':'Iniciar';
+    const state={idle:'',ready:tr('Listo para revisar'),paused:tr('En pausa'),running:tr('En curso'),done:tr('Tarea terminada'),cancelled:tr('Tarea cancelada')}[q.state];
+    $('runStatus').textContent=tr('{0} · {1} de {2} pasos',state,q.at,q.entries.length)+(demo?tr(' · Simulación'):'');
+    $('goSteps').textContent=finished?tr('Nueva tarea'):q.state==='running'?tr('Pausar'):q.state==='paused'?tr('Continuar'):tr('Iniciar');
     $('goSteps').disabled=q.waiting&&q.state!=='running';
     $('skipStep').disabled=$('editSteps').disabled=q.waiting||q.state==='running';
     $('skipStep').hidden=$('editSteps').hidden=$('cancelSteps').hidden=finished;
@@ -866,15 +1488,20 @@ function taskUI({$,execute,demo,stop,notify}){
     panel.hidden=!open;document.body.classList.toggle('showTasks',open);render();
   }
   function prepare(text){
-    if(running()||editing){show();notify('Termina o cancela la tarea anterior.');return}
+    if(running()||editing){show();notify(tr('Termina o cancela la tarea anterior.'));return}
     field.value=text;show();
     try{q.load(text)}catch(e){q.state='idle';render();err.textContent=e.message}
   }
   function cancel(){if(running()||editing){editing=false;q.cancel()}}
   $('tasksToggle').onclick=()=>{if(!panel.hidden)q.pause();show(panel.hidden)};
   $('closeTasks').onclick=()=>{q.pause();show(false)};
-  field.value=examples.orbit;
-  for(const b of panel.querySelectorAll('[data-preset]'))b.onclick=()=>{field.value=examples[b.dataset.preset];err.textContent='';field.focus()};
+  field.value=tr(examples.orbit);
+  for(const b of panel.querySelectorAll('[data-preset]'))b.onclick=()=>{field.value=tr(examples[b.dataset.preset]);err.textContent='';field.focus()};
+  /* After a change of language: the labels, and a template the person has not edited. */
+  function refresh(){
+    for(const text of Object.values(examples))if(field.value===text||field.value===en[text])field.value=tr(text);
+    render();
+  }
   $('reviewSteps').onclick=()=>{
     try{q.load(field.value,editing);editing=false;render()}catch(e){err.textContent=e.message}
   };
@@ -887,14 +1514,15 @@ function taskUI({$,execute,demo,stop,notify}){
   $('cancelSteps').onclick=stop;
   $('abandonEdit').onclick=()=>{editing=false;render()};
   return {show,prepare,cancel,pause:()=>q.pause(),resume:()=>{if(q.state==='paused'&&!editing){show();q.start()}},
-    active:()=>q.state==='running',running};
+    active:()=>q.state==='running',running,refresh};
 }
 
-return {examples,lines,transform,Sequence,taskUI};
+return {examples,chained,lines,transform,Sequence,taskUI};
 })();
 modules.board=(()=>{
 const {clamp,fitBox,canFlick}=modules.logic;
 const {knot,draw,obj,glb}=modules.mesh;
+const {tr,phrase,put,attr}=modules.i18n;
 
 const paths={
  trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
@@ -917,6 +1545,7 @@ const paths={
  save:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'
 };
 const $=id=>document.getElementById(id);
+/* `name` is a text of the catalog: the label follows the language. */
 function icon(type) {
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   const p=document.createElementNS(svg.namespaceURI,'path');
@@ -927,7 +1556,7 @@ function el(name,cls='',text='') {
   const node=document.createElement(name);node.className=cls;node.textContent=text;return node;
 }
 function button(type,name,fn) {
-  const btn=el('button');btn.setAttribute('aria-label',name);btn.title=name;
+  const btn=el('button');attr(btn,'aria-label',name);attr(btn,'title',name);
   btn.append(icon(type));btn.onclick=fn;return btn;
 }
 function download(text,name) {
@@ -943,14 +1572,21 @@ class Board {
     new ResizeObserver(()=>{ if(this.box.clientWidth>0)this.reset(false); }).observe(this.box);
   }
   sample(){
-    const welcome=this.add('note','Primeros pasos');
-    welcome.content.append(el('h3','','Prueba tu tablero'));
-    ['Arrastra el modelo 3D.','Gíralo con Mayús y el ratón.','Crea tu primera nota con +.'].forEach((s,i)=>{
-      const step=el('div','step');step.append(el('span','',String(i+1)),document.createTextNode(s));welcome.content.append(step);
+    const welcome=this.fixed(this.add('note',''),phrase('Primeros pasos')),head=el('h3');
+    put(head,'Prueba tu tablero');welcome.content.append(head);
+    [phrase('Arrastra el modelo 3D.'),phrase('Gíralo con Mayús y el ratón.'),phrase('Crea tu primera nota con +.')].forEach((s,i)=>{
+      const step=el('div','step'),text=document.createTextNode('');
+      put(text,s);step.append(el('span','',String(i+1)),text);welcome.content.append(step);
     });
-    this.add('mesh','Nudo orbital',knot());
+    this.fixed(this.add('mesh','',knot()),phrase('Nudo orbital'));
     this.reset();
   }
+  /* A card of AirPilot's own, not the person's: its title is a text of the catalog and follows the language. */
+  fixed(c,key){
+    c.key=key;put(c.name,key);attr(c.node,'aria-label',key);
+    return c;
+  }
+  title(c){return c.key?tr(c.key):c.title}
   current(){return this.selected}
   choose(c) {
     this.selected?.node.classList.remove('active');this.selected=c;
@@ -958,13 +1594,14 @@ class Board {
   }
   count(){
     const count=this.items.filter(c=>!c.node.hidden).length,rest=this.items.length-count;
-    $('counter').textContent=count+(count===1?' tarjeta':' tarjetas')+(rest?'  ·  '+rest+(rest===1?' oculta':' ocultas'):'  ·  Sesión temporal');
+    $('counter').textContent=(count===1?tr('{0} tarjeta',count):tr('{0} tarjetas',count))
+      +(rest===1?tr('  ·  {0} oculta',rest):rest?tr('  ·  {0} ocultas',rest):tr('  ·  Sesión temporal'));
   }
   hide(c){
     if(c.close){c.close();return}
     c.node.hidden=true;
     if(c===this.selected)this.choose(this.items.find(o=>!o.node.hidden));
-    this.count();this.notify('Tarjeta oculta. Pulsa Reunir o escribe «ordena» para recuperarla.');
+    this.count();this.notify(tr('Tarjeta oculta. Pulsa Reunir o escribe «ordena» para recuperarla.'));
   }
   remove(c){
     c.node.remove();this.items=this.items.filter(o=>o!==c);if(c===this.selected)this.choose(null);this.count();
@@ -996,20 +1633,20 @@ class Board {
     this.count();
   }
   add(type,title,payload){
-    if(this.items.length>=24)throw new Error('El tablero admite 24 tarjetas por sesión.');
+    if(this.items.length>=24)throw new Error(tr('El tablero admite 24 tarjetas por sesión.'));
     const node=el('article',type),bar=el('div','bar row'),tag=el('span','tag'),name=el('span','name',title);
     node.tabIndex=0;node.setAttribute('aria-label',title);
     const c={node,type,title,name,x:this.box.clientWidth/2,y:this.box.clientHeight/2,rx:0,ry:0,z:1,spin:.18,tilt:.44};
     tag.append(icon(type==='capture'?'screen':type));bar.append(tag,name);
     if(type==='note'&&payload!==undefined) {
-      bar.append(button('pen','Editar nota',()=>this.edit(c)),button('save','Guardar como Markdown',()=>download(c.content.textContent,c.title)));
+      bar.append(button('pen',phrase('Editar nota'),()=>this.edit(c)),button('save',phrase('Guardar como Markdown'),()=>download(c.content.textContent,c.title)));
     }
-    if(type!=='capture'&&this.discard)bar.append(button('trash','Quitar del tablero',()=>this.discard(c)));
-    bar.append(button('x',type==='capture'?'Cerrar vista':'Ocultar tarjeta',()=>this.hide(c)));
+    if(type!=='capture'&&this.discard)bar.append(button('trash',phrase('Quitar del tablero'),()=>this.discard(c)));
+    bar.append(button('x',type==='capture'?phrase('Cerrar vista'):phrase('Ocultar tarjeta'),()=>this.hide(c)));
     node.append(bar);
     if(type==='mesh'){
       c.content=el('canvas');c.content.width=696;c.content.height=480;c.mesh=payload;
-      node.append(c.content,el('div','meta',payload.f.length.toLocaleString('es-PR')+' triángulos  /  Vista 3D'));
+      const meta=el('div','meta');put(meta,'{0} triángulos  /  Vista 3D',payload.f.length.toLocaleString('es-PR'));node.append(c.content,meta);
     } else if (type==='note'){
       c.content=el('div','note',payload??'');node.append(c.content);
     } else { c.content=payload;node.append(payload); }
@@ -1055,18 +1692,18 @@ class Board {
     };
   }
   async importFile(file){
-    if(file.size>8000000)throw new Error('El máximo por archivo es de 8 MB.');
+    if(file.size>8000000)throw new Error(tr('El máximo por archivo es de 8 MB.'));
     const ext=file.name.split('.').pop().toLowerCase();
     if(ext==='md'||ext==='txt'){
-      if(file.size>150000)throw new Error('La nota supera los 150 kB.');
+      if(file.size>150000)throw new Error(tr('La nota supera los 150 kB.'));
       this.add('note',file.name,await file.text());
     }else if(['png','jpeg','jpg','webp'].includes(ext)){
       const img=el('img');img.src=URL.createObjectURL(file);img.alt=file.name;
-      try{await img.decode();if(img.naturalWidth*img.naturalHeight>32000000)throw new Error('Imagen demasiado grande.');this.add('photo',file.name,img);}
+      try{await img.decode();if(img.naturalWidth*img.naturalHeight>32000000)throw new Error(tr('Imagen demasiado grande.'));this.add('photo',file.name,img);}
       finally{URL.revokeObjectURL(img.src);}
     }else if(ext==='obj'||ext==='glb'){
       this.add('mesh',file.name,ext==='obj'?obj(await file.text()):glb(await file.arrayBuffer()));
-    }else throw new Error('Usa MD, TXT, JPG, PNG, WebP, OBJ o GLB.');
+    }else throw new Error(tr('Usa MD, TXT, JPG, PNG, WebP, OBJ o GLB.'));
   }
 }
 
@@ -1074,21 +1711,22 @@ return {$,icon,el,button,download,Board};
 })();
 modules.target=(()=>{
 /* Decides whether a point suggested from a frame may be placed automatically. Pure logic, no device access. */
+const {tr,phrase}=modules.i18n;
 const MAX_AGE=120000;
 const POINTER='pointer';
 const reasons={
-  twins:'Hay más de un monitor que coincide con el fotograma. AirPilot no puede saber cuál compartiste.',
-  shape:'Ningún monitor coincide con el fotograma. Pudo cambiar la resolución o la escala.',
-  aim:'El cursor no está en el monitor que coincide con el fotograma.',
-  layout:'Cambiaron los monitores mientras confirmabas.',
-  stale:'La captura tiene más de dos minutos y la pantalla pudo cambiar.',
-  screens:'Windows no informó la disposición de los monitores.',
-  claim:'La pantalla que indicaste no coincide con el fotograma. Indica otra o marca a mano.',
-  source:'La pantalla compartida terminó o cambió después de la captura.',
-  window:'La captura es de una ventana o pestaña. AirPilot no sabe dónde está ahora en el monitor.',
-  geometry:'Cambió el tamaño de la pantalla compartida después de la captura.'
+  twins:phrase('Hay más de un monitor que coincide con el fotograma. AirPilot no puede saber cuál compartiste.'),
+  shape:phrase('Ningún monitor coincide con el fotograma. Pudo cambiar la resolución o la escala.'),
+  aim:phrase('El cursor no está en el monitor que coincide con el fotograma.'),
+  layout:phrase('Cambiaron los monitores mientras confirmabas.'),
+  stale:phrase('La captura tiene más de dos minutos y la pantalla pudo cambiar.'),
+  screens:phrase('Windows no informó la disposición de los monitores.'),
+  claim:phrase('La pantalla que indicaste no coincide con el fotograma. Indica otra o marca a mano.'),
+  source:phrase('La pantalla compartida terminó o cambió después de la captura.'),
+  window:phrase('La captura es de una ventana o pestaña. AirPilot no sabe dónde está ahora en el monitor.'),
+  geometry:phrase('Cambió el tamaño de la pantalla compartida después de la captura.')
 };
-const refuse=code=>Object.assign(new Error(reasons[code]),{code,manual:true});
+const refuse=code=>Object.assign(new Error(tr(reasons[code])),{code,manual:true});
 const whole=n=>Number.isInteger(n)&&n>=16&&n<=32768;
 
 /* Application boundary. `shot` is the only state kept per capture: the sharing session, the kind of surface,
@@ -1113,7 +1751,7 @@ const valid=list=>Array.isArray(list)&&list.length>0&&list.length<=16&&list.ever
 function said(claim){
   if(claim===null||claim===POINTER)return claim;
   if(!claim||typeof claim!=='object'||Array.isArray(claim)||Object.keys(claim).sort().join()!=='layout,number'||!valid(claim.layout)
-    ||!Number.isInteger(claim.number)||claim.number<1||claim.number>claim.layout.length)throw new Error('Pantalla no válida.');
+    ||!Number.isInteger(claim.number)||claim.number<1||claim.number>claim.layout.length)throw new Error(tr('Pantalla no válida.'));
   return claim;
 }
 /* Screens in reading order: top row first, left to right. A screen joins a row when its middle is above the bottom
@@ -1172,19 +1810,19 @@ function choose(monitors,point,claim){
 }
 /* «pantalla 3» or «pantalla principal», said while `seen` is shared. */
 function declare(monitors,value,seen){
-  if(!seen||seen.surface!=='monitor')throw new Error('Comparte primero una pantalla completa.');
-  if(monitors.length===1)throw new Error('Solo hay una pantalla conectada. No hace falta indicarla.');
+  if(!seen||seen.surface!=='monitor')throw new Error(tr('Comparte primero una pantalla completa.'));
+  if(monitors.length===1)throw new Error(tr('Solo hay una pantalla conectada. No hace falta indicarla.'));
   const list=order(monitors),n=value==='main'?list.findIndex(m=>m[0]===0&&m[1]===0)+1:Number(value);
   if(!Number.isInteger(n)||n<1||n>list.length)
-    throw new Error('Hay '+list.length+' pantallas. Indica un número del 1 al '+list.length+'.');
+    throw new Error(tr('Hay {0} pantallas. Indica un número del 1 al {0}.',list.length));
   if(!fitting(monitors,seen).includes(list[n-1]))throw refuse('claim');
   return {share:seen.share,width:seen.width,height:seen.height,number:n,layout:monitors.map(m=>[...m])};
 }
 
 /* Simulator only. Fictitious desktops that all show the same synthetic frame. */
-const scenes=[['solo','Un monitor · escala 100 %'],['solo125','Un monitor · escala 125 %'],
-  ['solo150','Un monitor · escala 150 %'],['a','Monitor A · igual que el B'],['b','Monitor B · igual que el A'],
-  ['quad','Cuatro pantallas iguales · F8 en la 3'],['moved','Ventana movida tras la captura'],['busy','F8 ocupado']];
+const scenes=[['solo',phrase('Un monitor · escala 100 %')],['solo125',phrase('Un monitor · escala 125 %')],
+  ['solo150',phrase('Un monitor · escala 150 %')],['a',phrase('Monitor A · igual que el B')],['b',phrase('Monitor B · igual que el A')],
+  ['quad',phrase('Cuatro pantallas iguales · F8 en la 3')],['moved',phrase('Ventana movida tras la captura')],['busy',phrase('F8 ocupado')]];
 function desktop(scene,size){
   const scale={solo:1,solo125:1.25,solo150:1.5,moved:1,busy:1}[scene];
   const one=(k,left=0,top=0)=>[left,top,left+Math.round(size.width*k),top+Math.round(size.height*k),96*k];
@@ -1192,10 +1830,10 @@ function desktop(scene,size){
   if(scene==='a'||scene==='b')return {monitors:[one(1,-size.width),one(1)],cursor:[scene==='a'?-9:9,9]};
   if(scene==='quad')return {monitors:[one(1),one(1,size.width),one(1,0,size.height),one(1,size.width,size.height)],
     cursor:[9,size.height+9]};
-  throw new Error('Ensayo desconocido.');
+  throw new Error(tr('Ensayo desconocido.'));
 }
 function rehearse(scene,point,claim=null){
-  if(scene==='busy')throw new Error('F8 está ocupado. Libera ese atajo e intenta de nuevo.');
+  if(scene==='busy')throw new Error(tr('F8 está ocupado. Libera ese atajo e intenta de nuevo.'));
   const {monitors,cursor}=desktop(scene,point),spot=aim(monitors,cursor,point,monitors,claim);
   return claim?{...spot,screen:{number:number(monitors,spot.bounds),layout:monitors}}:spot;
 }
@@ -1204,41 +1842,54 @@ return {MAX_AGE,POINTER,reasons,pointFor,order,number,fitting,aim,keep,choose,de
 })();
 modules.app=(()=>{
 const {makeLayer,layerTools}=modules.layer;
-const {taskUI,transform}=modules.tasks;
+const {taskUI,transform,chained}=modules.tasks;
 const {Board,$,icon,el}=modules.board;
 const {parse,actions}=modules.logic;
 const {Hands,describe,makeTracker}=modules.gesture;
 const {POINTER,pointFor,rehearse,scenes,reasons,order,fitting,keep,choose,declare,desktop}=modules.target;
+const {tr,phrase,put,attr,localize,opening,language,setLanguage,locale}=modules.i18n;
 
+/* ?lang=es or ?lang=en in the address chooses the language. It is read before the address is cleaned. */
+const asked=new URLSearchParams(location.search).get('lang');
 const offline=true, token=null, demo=true;
-let timed=null,epoch=0,busy=false,guide=false,model='',prefs='',language='es-PR',voice=null;
+let timed=null,epoch=0,busy=false,guide=false,moded=false,model='',prefs='',dictation=null,voice=null;
 let feed=null,screenCard=null,cam=null,tracker=null,camId='',camEpoch=0,sharing=0,scene='solo',claim=null;
 const camera=$('webcam'),input=$('input'),modal=$('modal'),body=$('body');
 let demoTimer=0;
 let provider=demo?'demo':'ollama',remember=false,conversation=[];
-const backends=[['ollama','Ollama · 11434'],['studio','Compatible local · 1234'],['local','Compatible local · 8080']];
+const backends=[['ollama','Ollama · 11434'],['studio',phrase('Compatible local · 1234')],['local',phrase('Compatible local · 8080')]];
+/* The model of the simulator. Its name is shown in the language of the page. */
+const SIM=phrase('Simulación');
+/* The page as it was served is recorded in Spanish. Then the language: the address, this tab's earlier choice,
+   or the first Spanish or English entry of the browser's list. Nothing is kept after the tab closes.
+   Once the tab keeps the language of the address it leaves the address, so a reload finds the last choice. */
+localize(document.body);
+const begun=opening(asked,()=>sessionStorage,navigator.languages);
+setLanguage(begun.code);
+if(begun.held&&location.search)try{
+  const here=new URL(location.href);here.searchParams.delete('lang');history.replaceState({},'',here);
+}catch{}
 const clients={
   codex:{name:'ChatGPT',app:'Codex',models:[['gpt-6.3-astra','GPT-6.3 Astra']]},
   claude:{name:'Claude',app:'Claude Code',models:[['claude-fable-5-2','Fable 5.2'],['claude-opus-5-5','Opus 5.5']]}
 };
 function displayModel(service,id){
   const name=clients[service]?.models.find(([key])=>key===id)?.[1];
-  return name?name+' · Max':id;
+  return name?name+' · Max':id===SIM?tr(SIM):id;
 }
 function usageWarning(id){
-  if(id==='claude-fable-5-2')return 'Para Fable 5.2, AirPilot exige un plan Claude Max o Ultra. Puede gastar créditos de pago sin otro aviso al agotar la cuota. Revisa el uso en Claude.';
-  if(id==='claude-opus-5-5')return 'Opus 5.5 usa tu cuota de Claude y puede consumir créditos de pago si tienes habilitado el uso adicional.';
-  return 'Astra con razonamiento Max depende de tu plan. Revisa tu cuota de Codex y cualquier consumo adicional de créditos.';
+  if(id==='claude-fable-5-2')return tr('Para Fable 5.2, AirPilot exige un plan Claude Max o Ultra. Puede gastar créditos de pago sin otro aviso al agotar la cuota. Revisa el uso en Claude.');
+  if(id==='claude-opus-5-5')return tr('Opus 5.5 usa tu cuota de Claude y puede consumir créditos de pago si tienes habilitado el uso adicional.');
+  return tr('Astra con razonamiento Max depende de tu plan. Revisa tu cuota de Codex y cualquier consumo adicional de créditos.');
 }
 function clearContext(){
   conversation=[];remember=false;
   mode(guide);
 }
 if(demo){
-  model='Simulación';
-  document.title='AirPilot · Simulación';
-  document.querySelector('.build').textContent='SIMULACIÓN · 0.3';
-  document.querySelector('.heading h1').textContent='Tablero de prueba';
+  model=SIM;
+  put(document.querySelector('.build'),'SIMULACIÓN · 0.3');
+  put(document.querySelector('.heading h1'),'Tablero de prueba');
 }
 const cursors=[...document.querySelectorAll('.hand')];
 document.querySelectorAll('[data-icon]').forEach(btn=>btn.prepend(icon(btn.dataset.icon)));
@@ -1246,19 +1897,20 @@ function say(text,duration=4600){
   clearTimeout(timed);$('notice').textContent=text;$('notice').hidden=false;
   if(duration)timed=setTimeout(()=>$('notice').hidden=true,duration);
 }
-function label(id,text){const b=$(id);b.replaceChildren(icon(b.dataset.icon),document.createTextNode(text))}
+/* `text` is a text of the catalog, so the button follows the language. */
+function label(id,text){const b=$(id),words=document.createTextNode('');b.replaceChildren(icon(b.dataset.icon),words);put(words,text)}
 async function post(path,data={}){
   if(demo&&path==='check-client')return {simulated:true};
-  if(demo&&path==='models')return {models:['Simulación']};
-  if(demo&&path==='action')return {message:'Simulación · '+actions[data.kind][0]+'. No se envió nada a Windows.'};
+  if(demo&&path==='models')return {models:[SIM]};
+  if(demo&&path==='action')return {message:tr('Simulación · {0}. No se envió nada a Windows.',tr(actions[data.kind][0]))};
   if(demo&&path==='ask')return demoAnswer(data);
   return {};
 }
-const errorText=e=>e.name==='NotAllowedError'?'Permiso denegado o selección cancelada.':
-  e.name==='NotReadableError'?'El dispositivo está ocupado. Cierra la otra aplicación o elige otra cámara.':
-  e.name==='NotFoundError'?'No se detectó el dispositivo.':e.message==='Failed to fetch'?'No hay conexión local. Vuelve a abrir AirPilot.':e.message;
+const errorText=e=>e.name==='NotAllowedError'?tr('Permiso denegado o selección cancelada.'):
+  e.name==='NotReadableError'?tr('El dispositivo está ocupado. Cierra la otra aplicación o elige otra cámara.'):
+  e.name==='NotFoundError'?tr('No se detectó el dispositivo.'):e.message==='Failed to fetch'?tr('No hay conexión local. Vuelve a abrir AirPilot.'):e.message;
 async function job(message,fn){
-  if(busy){say('Hay una tarea en curso. Puedes detenerla antes de empezar otra.');return}
+  if(busy){say(tr('Hay una tarea en curso. Puedes detenerla antes de empezar otra.'));return}
   const task=++epoch;busy=true;say(message,0);$('send').disabled=true;
   try{return await fn(()=>task===epoch)}
   catch(e){if(task===epoch)say(errorText(e),7400)}
@@ -1266,7 +1918,7 @@ async function job(message,fn){
 }
 function show(title,ok,setup){
   if(modal.open)modal.close('no');
-  $('title').textContent=title; $('ok').textContent=ok||'Entendido';$('cancel').hidden=!ok;
+  $('title').textContent=title; $('ok').textContent=ok||tr('Entendido');$('cancel').hidden=!ok;
   modal.returnValue='';$('ok').disabled=false;body.replaceChildren();
   const line=(text)=>{const p=el('p','',text);body.append(p);return p};
   setup(line);
@@ -1289,13 +1941,13 @@ function select(title,items,value){
 }
 async function edit(c){
   let title,content;
-  const ok=await show(c?'Editar nota':'Nueva nota','Listo',p=>{
-    title=entry('Título','input',c?.title||'Mi nota',100);
-    content=entry('Texto','textarea',c?.content.textContent||'',150000);
-    p('La nota vive en esta sesión. Usa la flecha de descarga para guardar una copia en Markdown.');
+  const ok=await show(c?tr('Editar nota'):tr('Nueva nota'),tr('Listo'),p=>{
+    title=entry(tr('Título'),'input',c?.title||tr('Mi nota'),100);
+    content=entry(tr('Texto'),'textarea',c?.content.textContent||'',150000);
+    p(tr('La nota vive en esta sesión. Usa la flecha de descarga para guardar una copia en Markdown.'));
   });
   if(!ok)return;
-  const name=title.value.trim()||'Mi nota';
+  const name=title.value.trim()||tr('Mi nota');
   if(c){c.title=c.name.textContent=name;c.node.setAttribute('aria-label',name);c.content.textContent=content.value;}
   else {try{board.add('note',name,content.value);board.reset(false)}catch(e){say(e.message)}}
 }
@@ -1309,25 +1961,25 @@ function mockAction(kind,value,target){
     return;
   }
   if(kind==='notepad'){
-    pad=board.add('note','Bloc de notas · Simulación','');
+    pad=board.add('note',tr('Bloc de notas · Simulación'),'');
     board.reset(false);
   } else if(kind==='write'){
-    if(!pad||!board.items.includes(pad))pad=board.add('note','Bloc de notas · Simulación','');
+    if(!pad||!board.items.includes(pad))pad=board.add('note',tr('Bloc de notas · Simulación'),'');
     pad.node.hidden=false;pad.content.textContent+=(pad.content.textContent?'\n':'')+value;
     board.choose(pad);board.reset(false);
   }
 }
 async function runStep({kind,value},live=()=>true){
-  if(busy)throw new Error('Hay una operación pendiente.');
+  if(busy)throw new Error(tr('Hay una operación pendiente.'));
   if(!live())return;
-  if(kind==='note'){board.add('note','Nota rápida',value);board.reset(false);return 'Nota creada'}
-  if(kind==='reset'){board.reset();return 'Tarjetas reunidas'}
+  if(kind==='note'){board.add('note',tr('Nota rápida'),value);board.reset(false);return tr('Nota creada')}
+  if(kind==='reset'){board.reset();return tr('Tarjetas reunidas')}
   if(['spin','left','zoom','shrink'].includes(kind)){
     const c=board.current()?.mesh?board.current():[...board.items].reverse().find(c=>c.mesh&&!c.node.hidden);
-    transform(c,kind);board.choose(c);board.paint(c);return 'Modelo actualizado';
+    transform(c,kind);board.choose(c);board.paint(c);return tr('Modelo actualizado');
   }
   if(Object.hasOwn(actions,kind))return action(kind,value);
-  throw new Error('Paso no admitido.');
+  throw new Error(tr('Paso no admitido.'));
 }
 $('inkToggle').onclick=()=>{
   if(demo&&layer.visible()){layer.close();return}
@@ -1335,8 +1987,8 @@ $('inkToggle').onclick=()=>{
   action('layer');
 };
 board.discard=async c=>{
-  if(await show('Quitar tarjeta','Quitar',p=>{
-    p('Se retirará «'+c.title+'» de la sesión. El archivo original se conserva. Si hiciste cambios, guarda una copia antes de quitar la tarjeta.');
+  if(await show(tr('Quitar tarjeta'),tr('Quitar'),p=>{
+    p(tr('Se retirará «{0}» de la sesión. El archivo original se conserva. Si hiciste cambios, guarda una copia antes de quitar la tarjeta.',board.title(c)));
   })){board.remove(c);board.reset(false)}
 };
 $('new').onclick=()=>edit();$('reset').onclick=()=>board.reset();
@@ -1350,29 +2002,32 @@ $('files').onchange=e=>{importFiles([...e.target.files]);e.target.value=''};
 document.ondragover=e=>e.preventDefault();
 document.ondrop=e=>{e.preventDefault();if(!modal.open)importFiles([...e.dataTransfer.files])};
 function help(){
-  return show('Guía rápida',null,p=>{
-    p('Anotar pantalla mantiene las marcas al cambiar de ventana. Elige Texto y pulsa sobre el lugar deseado. Usa flechas, recuadros o lápiz. Al soltar puedes volver a trabajar debajo de las marcas.');
-    p('Tareas permite preparar hasta ocho pasos. Puedes pausar y editar los pendientes. Prueba «abre el Bloc de notas y escribe Hola».');
-    p('Control reconoce órdenes como «nota revisar propuesta», «abre calculadora», «escribe hola», «sube», «clic», «señala Prueba» y «dibuja». Antes de actuar en otra ventana te pide confirmación.');
-    p('Si tienes varias pantallas iguales, di o escribe «pantalla 2» o «pantalla principal» para indicar cuál compartes. También puedes elegirla en el mapa o señalarla con el cursor al confirmar con F8. AirPilot la recuerda mientras sigas compartiéndola.');
-    p('En Cuentas IA, elige un servicio local, ChatGPT con Codex o Claude con Claude Code. Cada consulta externa requiere tu aprobación. La simulación funciona sin conexión.');
-    p('Arrastra archivos MD, TXT, PNG, JPG, WebP, OBJ o GLB. Con el ratón puedes arrastrar, ampliar con la rueda y girar con Mayús. Con el teclado usa Tab, flechas, +, − y R.');
-    p('Gestos experimentales. Junta índice y pulgar sobre una tarjeta para moverla. Mantén la pinza quieta un segundo y gira la muñeca. Usa dos pinzas para ampliar. Suelta con velocidad para ocultar.');
-    p('Para atraer una tarjeta, apunta con pulgar e índice abiertos medio segundo y cierra el puño. Separa y junta rápidamente las palmas abiertas para reunir todo. También puedes escribir «ordena».');
-    p('Detener cierra los sensores y cancela órdenes pendientes. Esc dos veces en el tablero hace lo mismo. Lo que ya se ejecutó no se revierte.');
+  return show(tr('Guía rápida'),null,p=>{
+    p(tr('Anotar pantalla mantiene las marcas al cambiar de ventana. Elige Texto y pulsa sobre el lugar deseado. Usa flechas, recuadros o lápiz. Al soltar puedes volver a trabajar debajo de las marcas.'));
+    p(tr('Tareas permite preparar hasta ocho pasos. Puedes pausar y editar los pendientes. Prueba «abre el Bloc de notas y escribe Hola».'));
+    p(tr('Control reconoce órdenes como «nota revisar propuesta», «abre calculadora», «escribe hola», «sube», «clic», «señala Prueba» y «dibuja». Antes de actuar en otra ventana te pide confirmación.'));
+    p(tr('Si tienes varias pantallas iguales, di o escribe «pantalla 2» o «pantalla principal» para indicar cuál compartes. También puedes elegirla en el mapa o señalarla con el cursor al confirmar con F8. AirPilot la recuerda mientras sigas compartiéndola.'));
+    p(tr('En Cuentas IA, elige un servicio local, ChatGPT con Codex o Claude con Claude Code. Cada consulta externa requiere tu aprobación. La simulación funciona sin conexión.'));
+    p(tr('Arrastra archivos MD, TXT, PNG, JPG, WebP, OBJ o GLB. Con el ratón puedes arrastrar, ampliar con la rueda y girar con Mayús. Con el teclado usa Tab, flechas, +, − y R.'));
+    p(tr('Gestos experimentales. Junta índice y pulgar sobre una tarjeta para moverla. Mantén la pinza quieta un segundo y gira la muñeca. Usa dos pinzas para ampliar. Suelta con velocidad para ocultar.'));
+    p(tr('Para atraer una tarjeta, apunta con pulgar e índice abiertos medio segundo y cierra el puño. Separa y junta rápidamente las palmas abiertas para reunir todo. También puedes escribir «ordena».'));
+    p(tr('Detener cierra los sensores y cancela órdenes pendientes. Esc dos veces en el tablero hace lo mismo. Lo que ya se ejecutó no se revierte.'));
   });
 }
 $('help').onclick=help;
-function mode(isGuide) {
-  guide=isGuide;
+function mode(isGuide,focus=true) {
+  guide=isGuide;moded=true;
   $('control').classList.toggle('on',!guide);$('advise').classList.toggle('on',guide);
-  $('modeInfo').textContent=guide?((displayModel(provider,model)||'Elegir modelo')+(remember?' · '+conversation.length+'/3':'')):'Órdenes directas';
+  $('modeInfo').textContent=guide?((displayModel(provider,model)||tr('Elegir modelo'))+(remember?' · '+conversation.length+'/3':'')):tr('Órdenes directas');
   $('configModel').hidden=!guide;
-  $('tip').textContent=guide?(clients[provider]?(demo?'Simulación sin conexión · No se usará tu cuenta.':'Revisa el envío a '+clients[provider].app+' antes de confirmar.'):feed?'Verás una captura antes de consultar.':(remember?'La guía puede usar los últimos tres turnos de texto.':'La guía recibe una pregunta por turno.')):'Arrastra para mover   ·   Rueda para ampliar   ·   Mayús + arrastre para girar';
+  $('tip').textContent=guide?(clients[provider]?(demo?tr('Simulación sin conexión · No se usará tu cuenta.'):tr('Revisa el envío a {0} antes de confirmar.',clients[provider].app)):
+    feed?tr('Verás una captura antes de consultar.'):remember?tr('La guía puede usar los últimos tres turnos de texto.'):tr('La guía recibe una pregunta por turno.')):
+    tr('Arrastra para mover   ·   Rueda para ampliar   ·   Mayús + arrastre para girar');
   const told=keep(claim,seen());
-  if(told)$('tip').textContent+='   ·   Compartes la pantalla '+told.number;
-  input.placeholder=guide?(feed?'¿Dónde está el control que necesito?':'Escribe una pregunta para '+(clients[provider]?.app||'tu IA local')):'Prueba «nota llamar al cliente» o «abre calculadora»';
-  input.focus();
+  if(told)$('tip').textContent+=tr('   ·   Compartes la pantalla {0}',told.number);
+  input.placeholder=guide?(feed?tr('¿Dónde está el control que necesito?'):clients[provider]?tr('Escribe una pregunta para {0}',clients[provider].app):
+    tr('Escribe una pregunta para tu IA local')):tr('Prueba «nota llamar al cliente» o «abre calculadora»');
+  if(focus)input.focus();
 }
 function checkbox(text,checked=false){
   const label=el('label','consent'),field=el('input');
@@ -1381,23 +2036,23 @@ function checkbox(text,checked=false){
   return field;
 }
 async function settings(enterGuide=false){
-  if(busy){say('Espera a que termine la tarea o pulsa Detener.');return false}
+  if(busy){say(tr('Espera a que termine la tarea o pulsa Detener.'));return false}
   let languageBox,which,instructions,backend,check,requestId=0;
   const originalModel=model,originalProvider=provider;
   let choice=clients[provider]?provider:'localPC';
-  const ok=await show('Cuentas IA','Guardar',p=>{
+  const ok=await show(tr('Cuentas IA'),tr('Guardar'),p=>{
     const choices=el('div','clientChoices'),radios=[];
     body.append(choices);
-    for(const [key,name,detail] of [['localPC',demo?'Simulación':'Local',demo?'Sin conexión':'En este PC'],
+    for(const [key,name,detail] of [['localPC',demo?tr(SIM):tr('Local'),demo?tr('Sin conexión'):tr('En este PC')],
         ...Object.entries(clients).map(([key,c])=>[key,c.name,c.app])]){
       const label=el('label','clientChoice'),radio=el('input');
       radio.type='radio';radio.name='client';radio.value=key;radio.checked=key===choice;
       label.append(radio,el('strong','',name),el('small','',detail));
       choices.append(label);radios.push(radio);
     }
-    const localList=demo?[['demo','Simulación sin conexión']]:backends;
-    backend=select('Servicio local',localList,provider);
-    which=select('Modelo',[],'');
+    const localList=demo?[['demo',tr('Simulación sin conexión')]]:backends.map(([key,text])=>[key,tr(text)]);
+    backend=select(tr('Servicio local'),localList,provider);
+    which=select(tr('Modelo'),[],'');
     const hint=p('');hint.className='clientHint';
     const row=el('div','clientCheck'),detect=el('button'),status=el('span');
     status.setAttribute('role','status');row.append(detect,status);body.append(row);
@@ -1406,21 +2061,21 @@ async function settings(enterGuide=false){
       ++requestId;detect.disabled=false;status.textContent='';
       const client=clients[choice];
       backend.parentElement.hidden=!!client;
-      which.parentElement.firstChild.textContent=client?'Modelo y nivel de razonamiento':'Modelo';
+      which.parentElement.firstChild.textContent=client?tr('Modelo y nivel de razonamiento'):tr('Modelo');
       which.replaceChildren();which.parentElement.hidden=!client&&demo;
       row.hidden=!client&&demo;warning.hidden=!client;
       if(client){
         for(const [id] of client.models)which.add(new Option(displayModel(choice,id),id,false,originalProvider===choice&&originalModel===id));
-        hint.textContent=demo?'Simulación sin conexión. Los resultados son ficticios. Ninguna cuenta se consultará.':
-          'Inicia sesión en '+client.app+' con tu cuenta de '+client.name+'. AirPilot no te pedirá contraseñas ni claves de API.';
-        detect.textContent=demo?'Simular comprobación':'Comprobar sesión';
+        hint.textContent=demo?tr('Simulación sin conexión. Los resultados son ficticios. Ninguna cuenta se consultará.'):
+          tr('Inicia sesión en {0} con tu cuenta de {1}. AirPilot no te pedirá contraseñas ni claves de API.',client.app,client.name);
+        detect.textContent=demo?tr('Simular comprobación'):tr('Comprobar sesión');
         warning.textContent=usageWarning(which.value);
       }else{
         const saved=backend.value===originalProvider&&originalModel;
-        which.add(new Option(demo?'Simulación':saved||'Sin modelo',demo?'Simulación':saved||''));
-        hint.textContent=demo?'Las respuestas de prueba son plantillas. No se consulta ningún modelo.':
-          'Abre el servidor en tu PC y pulsa Detectar modelos. Verifica si reenvía tus consultas a internet.';
-        detect.textContent='Detectar modelos';
+        which.add(new Option(demo?tr(SIM):saved||tr('Sin modelo'),demo?SIM:saved||''));
+        hint.textContent=demo?tr('Las respuestas de prueba son plantillas. No se consulta ningún modelo.'):
+          tr('Abre el servidor en tu PC y pulsa Detectar modelos. Verifica si reenvía tus consultas a internet.');
+        detect.textContent=tr('Detectar modelos');
       }
     };
     for(const r of radios)r.onchange=()=>{choice=r.value;refresh()};
@@ -1429,37 +2084,39 @@ async function settings(enterGuide=false){
     refresh();
     detect.onclick=async()=>{
       const id=++requestId,client=clients[choice];
-      status.textContent=client?'Comprobando…':'Buscando…';detect.disabled=true;
+      status.textContent=client?tr('Comprobando…'):tr('Buscando…');detect.disabled=true;
       try{
         if(client){
           const state=await post('check-client',{provider:choice,approve:true});
           if(id!==requestId)return;
-          status.textContent=state.simulated?'Sesión ficticia · Sin conexión':
-            'Sesión de '+state.session+(state.plan?' · '+state.plan.toUpperCase():'')+'. Cuota y acceso al modelo sin verificar.';
+          status.textContent=state.simulated?tr('Sesión ficticia · Sin conexión'):
+            state.plan?tr('Sesión de {0} · {1}. Cuota y acceso al modelo sin verificar.',state.session,state.plan.toUpperCase()):
+            tr('Sesión de {0}. Cuota y acceso al modelo sin verificar.',state.session);
         }else{
           const list=(await post('models',{provider:backend.value})).models;
           if(id!==requestId)return;
-          which.replaceChildren(new Option('Sin modelo',''));
+          which.replaceChildren(new Option(tr('Sin modelo'),''));
           for(const id of list)which.add(new Option(id,id,false,backend.value===originalProvider&&id===originalModel));
-          status.textContent=list.length?'Elige un modelo con visión para las imágenes.':'No se encontraron modelos utilizables.';
+          status.textContent=list.length?tr('Elige un modelo con visión para las imágenes.'):tr('No se encontraron modelos utilizables.');
         }
       }catch(e){if(id===requestId)status.textContent=errorText(e)}
       finally{if(id===requestId)detect.disabled=false}
     };
     const more=el('details','more');
-    more.append(el('summary','','Idioma, preferencias y memoria'));body.append(more);
-    languageBox=select('Idioma de dictado',[['es-PR','Español · Puerto Rico'],['es-US','Español · EE. UU.'],['en-US','English · US']],language);
-    instructions=entry('Preferencias para las respuestas','textarea',prefs,500);instructions.rows=2;
-    check=checkbox('Usar los últimos tres turnos de texto.',remember);
-    const privacy=p('Las imágenes anteriores se descartan. Cambiar de modelo, desactivar el contexto o pulsar Detener borra el historial de la guía. Las tarjetas siguen visibles.');
-    const erase=el('button','','Olvidar conversación');erase.onclick=()=>{check.checked=false;clearContext();erase.textContent='Contexto borrado';erase.disabled=true};
+    more.append(el('summary','',tr('Idioma, preferencias y memoria')));body.append(more);
+    languageBox=select(tr('Idioma de dictado'),[['es-PR','Español · Puerto Rico'],['es-US','Español · EE. UU.'],['en-US','English · US']],dictation||locale());
+    instructions=entry(tr('Preferencias para las respuestas'),'textarea',prefs,500);instructions.rows=2;
+    check=checkbox(tr('Usar los últimos tres turnos de texto.'),remember);
+    const privacy=p(tr('Las imágenes anteriores se descartan. Cambiar de modelo, desactivar el contexto o pulsar Detener borra el historial de la guía. Las tarjetas siguen visibles.'));
+    const erase=el('button','',tr('Olvidar conversación'));erase.onclick=()=>{check.checked=false;clearContext();erase.textContent=tr('Contexto borrado');erase.disabled=true};
     more.append(languageBox.parentElement,instructions.parentElement,check.parentElement,privacy,erase);
   });
   requestId++;
   if(ok){
     const selected=clients[choice]?choice:backend.value;
     if(selected!==provider||which.value!==model||!check.checked)conversation=[];
-    model=which.value;provider=selected;language=languageBox.value;prefs=instructions.value;
+    // Dictation follows the language of the page until the person picks another one here.
+    model=which.value;provider=selected;dictation=languageBox.value===locale()?null:languageBox.value;prefs=instructions.value;
     remember=check.checked;mode(guide||enterGuide);
   }
   return ok;
@@ -1470,10 +2127,10 @@ $('settings').onclick=$('configModel').onclick=()=>settings();
 /* `aim` decides, each time it is called, whether a point taken from a capture may still be placed.
    A refusal draws nothing and comes back as {refused} so the caller can offer manual placement. */
 async function action(kind,value='',aim=null,target=null) {
-  if(busy){say('Termina o detén la orden anterior.');return}
-  if(kind==='mark'&&(value.length>90||!value.trim()||/[\u0000-\u001f]/.test(value)))throw new Error('Usa una etiqueta de 1 a 90 caracteres.');
+  if(busy){say(tr('Termina o detén la orden anterior.'));return}
+  if(kind==='mark'&&(value.length>90||!value.trim()||/[\u0000-\u001f]/.test(value)))throw new Error(tr('Usa una etiqueta de 1 a 90 caracteres.'));
   const found=aim?aim():null;
-  if(found&&!found.point)return {refused:reasons[found.reason]};
+  if(found&&!found.point)return {refused:tr(reasons[found.reason])};
   // Between equal screens the person's word decides: the screen they named, or the one they point at with F8.
   const revision=epoch,was=found?seen():null,monitors=found?await desk(found.point):null;
   if(revision!==epoch)return;
@@ -1490,71 +2147,71 @@ async function action(kind,value='',aim=null,target=null) {
       try{spot=rehearse(scene,found.point,said)}
       catch(e){if(e.manual){forget(e.code);return {refused:e.message}}throw e}
       settle(spot.screen);
-      say('Ensayo · '+scenes.find(([key])=>key===scene)[1]+(spot.screen?' · pantalla '+spot.screen.number+' recordada':'')+' · punto '+spot.at.join(', ')+
-        ' de '+(spot.bounds[2]-spot.bounds[0])+' × '+(spot.bounds[3]-spot.bounds[1])+' px.',7400);
+      say(tr('Ensayo · {0}',tr(scenes.find(([key])=>key===scene)[1]))+(spot.screen?tr(' · pantalla {0} recordada',spot.screen.number):'')
+        +tr(' · punto {0} de {1} × {2} px.',spot.at.join(', '),spot.bounds[2]-spot.bounds[0],spot.bounds[3]-spot.bounds[1]),7400);
     }
     mockAction(kind,value,target);
-    return 'Capa de prueba';
+    return tr('Capa de prueba');
   }
   const [title,detail]=actions[kind], targeted=!['notepad','calculator','paint'].includes(kind);
-  if(!await show(title,demo?'Simular':targeted?'Preparar F8':'Abrir',p=>{
-    p(demo?'Es un ensayo. La orden no saldrá del tablero.':!aim?detail:
-      said===POINTER?'Hay más de una pantalla igual a la que compartiste. Lleva el cursor a la que compartiste y pulsa F8. AirPilot la recordará mientras sigas compartiéndola. La posición es aproximada.':
-      said?'Lleva el cursor a la pantalla '+said.number+', la que indicaste, y pulsa F8. La posición es aproximada.':
-      'Apunta al monitor que compartiste y pulsa F8. AirPilot dibuja solo si ese es el único monitor que coincide con el fotograma. La posición es aproximada.');
+  if(!await show(tr(title),demo?tr('Simular'):targeted?tr('Preparar F8'):tr('Abrir'),p=>{
+    p(demo?tr('Es un ensayo. La orden no saldrá del tablero.'):!aim?tr(detail):
+      said===POINTER?tr('Hay más de una pantalla igual a la que compartiste. Lleva el cursor a la que compartiste y pulsa F8. AirPilot la recordará mientras sigas compartiéndola. La posición es aproximada.'):
+      said?tr('Lleva el cursor a la pantalla {0}, la que indicaste, y pulsa F8. La posición es aproximada.',said.number):
+      tr('Apunta al monitor que compartiste y pulsa F8. AirPilot dibuja solo si ese es el único monitor que coincide con el fotograma. La posición es aproximada.'));
     if(value)body.append(el('pre','',value));
-    if(targeted&&!demo)p('Tienes 16 segundos para confirmar en la ventana de destino. Esc cancela.');
+    if(targeted&&!demo)p(tr('Tienes 16 segundos para confirmar en la ventana de destino. Esc cancela.'));
   })||revision!==epoch)return;
   let refused;
-  const done=await job(targeted?'Activa el destino y pulsa F8. Esc cancela.':'Abriendo…',async live=>{
+  const done=await job(targeted?tr('Activa el destino y pulsa F8. Esc cancela.'):tr('Abriendo…'),async live=>{
     // The capture can end or change while the confirmation is open, so the point is decided again here.
     const now=aim?aim():null;
     let result;
-    if(now&&!now.point)refused=reasons[now.reason];
+    if(now&&!now.point)refused=tr(reasons[now.reason]);
     else try{result=await post('action',{kind,value,approve:true,...(now?{point:now.point}:{}),...(now&&said?{screen:said}:{})})}
     catch(e){if(!e.manual||!live())throw e;forget(e.code);refused=e.message}
-    if(refused){say('No se dibujó nada.',3000);return}
+    if(refused){say(tr('No se dibujó nada.'),3000);return}
     if(!live())return;
     if(demo)mockAction(kind,value,target);
     settle(result.screen);
-    say(result.message+(said===POINTER&&result.screen?' Recordaré que compartes la pantalla '+result.screen.number+'.':''));
+    say(result.message+(said===POINTER&&result.screen?tr(' Recordaré que compartes la pantalla {0}.',result.screen.number):''));
     if(result.cancelled)return;
-    return demo?'Simulado':'Enviado · comprueba el resultado';
+    return demo?tr('Simulado'):tr('Enviado · comprueba el resultado');
   });
   return refused?{refused}:done;
 }
 /* Nothing was drawn. The person places the label by hand or asks again with a new capture. */
 async function fallback(why,tag,question){
   let again=false;
-  const manual=await show('No se dibujó nada','Marcar a mano',p=>{
+  const manual=await show(tr('No se dibujó nada'),tr('Marcar a mano'),p=>{
     p(why);
     const told=keep(claim,seen());
-    if(told)p('Recordé que compartes la pantalla '+told.number+'. Si es otra, dímelo, por ejemplo «pantalla 2», o elígela al mostrar la marca.');
-    p('Puedes colocar la etiqueta con el ratón o repetir la consulta con una captura nueva.');
-    const retry=el('button','','Repetir la consulta');
+    if(told)p(tr('Recordé que compartes la pantalla {0}. Si es otra, dímelo, por ejemplo «pantalla 2», o elígela al mostrar la marca.',told.number));
+    p(tr('Puedes colocar la etiqueta con el ratón o repetir la consulta con una captura nueva.'));
+    const retry=el('button','',tr('Repetir la consulta'));
     retry.onclick=()=>{again=true;modal.close('no')};
     body.append(retry);
   });
   if(again){
     mode(true);input.value=question;
-    say(feed?'Revisa la pregunta y pulsa Enviar. Verás la captura nueva antes de consultar.':'Comparte la pantalla otra vez y pulsa Enviar para repetir la consulta.',6500);
+    say(feed?tr('Revisa la pregunta y pulsa Enviar. Verás la captura nueva antes de consultar.'):tr('Comparte la pantalla otra vez y pulsa Enviar para repetir la consulta.'),6500);
     return;
   }
   if(manual)await action('mark',tag);
 }
-$('draw').onclick=()=>action('draw');$('mark').onclick=()=>{mode(false);input.value='señala ';input.focus()};
+$('draw').onclick=()=>action('draw');$('mark').onclick=()=>{mode(false);input.value=tr('señala ');input.focus()};
 $('actions').onclick=async()=>{
   let chosen;
-  await show('Control de Windows',null,p=>{
-    p('Elige una acción. Ningún gesto de cámara envía clics a otras aplicaciones.');
+  await show(tr('Control de Windows'),null,p=>{
+    p(tr('Elige una acción. Ningún gesto de cámara envía clics a otras aplicaciones.'));
     const grid=el('div','grid');
     Object.entries(actions).forEach(([k,[title]])=>{
-      const b=el('button','',title);b.onclick=()=>{chosen=k;modal.close('yes')};grid.append(b);
+      const b=el('button','',tr(title));b.onclick=()=>{chosen=k;modal.close('yes')};grid.append(b);
     });
     body.append(grid);
   });
   if(!chosen)return;
-  if(['mark','write'].includes(chosen)){mode(false);input.value=chosen==='mark'?'señala ':'escribe ';input.focus()}
+  if(['mark','write'].includes(chosen)){mode(false);input.value=chosen==='mark'?tr('señala '):tr('escribe ');input.focus()}
   else action(chosen);
 };
 function endScreen(){
@@ -1562,7 +2219,7 @@ function endScreen(){
   feed?.srcObject?.getTracks().forEach(t=>t.stop());
   if(screenCard)board.remove(screenCard);
   screenCard=null;feed=null;
-  label('screen',demo?'Pantalla de ejemplo':'Compartir pantalla');$('screen').classList.remove('live');mode(guide);
+  label('screen',demo?phrase('Pantalla de ejemplo'):phrase('Compartir pantalla'));$('screen').classList.remove('live');mode(guide);
 }
 /* The attached screens as [left, top, right, bottom, dpi]: bounds and scale, never pixels. Null when unknown. */
 async function desk(size){
@@ -1572,12 +2229,12 @@ async function desk(size){
 /* «pantalla 3». The person says which screen is shared. It stands while that same screen stays shared. */
 async function pick(value){
   const now=seen();
-  if(now?.surface!=='monitor'){say('Comparte primero una pantalla completa. Después dime cuál es, por ejemplo «pantalla 2».',6500);return}
+  if(now?.surface!=='monitor'){say(tr('Comparte primero una pantalla completa. Después dime cuál es, por ejemplo «pantalla 2».'),6500);return}
   const monitors=await desk(now);
-  if(!monitors){say(reasons.screens);return}
+  if(!monitors){say(tr(reasons.screens));return}
   claim=keep(declare(monitors,value,now),seen());
   mode(guide);
-  say(claim?'Entendido. Compartes la pantalla '+claim.number+'. La recordaré mientras sigas compartiéndola.':'La pantalla compartida cambió. Indícala otra vez.',6500);
+  say(claim?tr('Entendido. Compartes la pantalla {0}. La recordaré mientras sigas compartiéndola.',claim.number):tr('La pantalla compartida cambió. Indícala otra vez.'),6500);
 }
 /* A small map of the attached screens, numbered in reading order. Only those that fit the frame can be picked. */
 function screenMap(size){
@@ -1585,8 +2242,8 @@ function screenMap(size){
   let monitors=null,picked=0;
   node.append(note,map);
   const tell=()=>{
-    note.textContent=picked?'Pantalla '+picked+'. Lleva el cursor a ella al confirmar con F8. Pulsa otra si no es esa.':
-      'Hay varias pantallas iguales. Pulsa la que compartiste, o continúa y señálala con el cursor al confirmar con F8.';
+    note.textContent=picked?tr('Pantalla {0}. Lleva el cursor a ella al confirmar con F8. Pulsa otra si no es esa.',picked):
+      tr('Hay varias pantallas iguales. Pulsa la que compartiste, o continúa y señálala con el cursor al confirmar con F8.');
     [...map.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(picked===i+1)));
   };
   const draw=list=>{
@@ -1600,7 +2257,7 @@ function screenMap(size){
       const b=el('button','',String(i+1));
       Object.assign(b.style,{left:(m[0]-left)/wide*100+'%',top:(m[1]-top)/high*100+'%',width:(m[2]-m[0])/wide*100+'%',height:(m[3]-m[1])/high*100+'%'});
       b.disabled=!fit.includes(m);
-      b.title=b.disabled?'No coincide con el fotograma':'Pantalla '+(i+1)+(m[0]===0&&m[1]===0?' · principal':'');
+      b.title=b.disabled?tr('No coincide con el fotograma'):m[0]===0&&m[1]===0?tr('Pantalla {0} · principal',i+1):tr('Pantalla {0}',i+1);
       b.onclick=()=>{picked=picked===i+1?0:i+1;tell()};
       map.append(b);
     });
@@ -1622,31 +2279,31 @@ function capture(){
   if(demo)return feed.toDataURL('image/jpeg',.87);
   const cv=el('canvas'),scale=Math.min(1,1280/feed.videoWidth,960/feed.videoHeight);
   cv.width=Math.floor(feed.videoWidth*scale);cv.height=Math.floor(feed.videoHeight*scale);
-  if(!cv.width||!cv.height)throw new Error('Espera a que la ventana esté visible.');
+  if(!cv.width||!cv.height)throw new Error(tr('Espera a que la ventana esté visible.'));
   cv.getContext('2d').drawImage(feed,0,0,cv.width,cv.height);
   return cv.toDataURL('image/jpeg',.81);
 }
 async function approveClient(request,snapshot){
   const client=clients[request.provider];
   let usage,image;
-  const ok=await show(demo?'Ensayar consulta':'Revisar envío',demo?'Simular consulta':'Enviar a '+client.app,p=>{
+  const ok=await show(demo?tr('Ensayar consulta'):tr('Revisar envío'),demo?tr('Simular consulta'):tr('Enviar a {0}',client.app),p=>{
     body.append(el('div','destination',client.name+'  /  '+client.app+'  ·  '+displayModel(request.provider,request.model)));
-    p(demo?'Prueba sin conexión. No se usarán tu cuenta ni tus créditos.':
-      'Esta consulta se procesa en la nube. Verifica el contenido antes de enviarlo.');
+    p(demo?tr('Prueba sin conexión. No se usarán tu cuenta ni tus créditos.'):
+      tr('Esta consulta se procesa en la nube. Verifica el contenido antes de enviarlo.'));
     body.append(el('pre','outgoing',request.text));
     if(request.prefs||request.history.length){
       const details=el('details','more');
-      details.append(el('summary','','También se enviará el contexto de texto'));
-      if(request.prefs)details.append(el('pre','','Preferencias\n'+request.prefs));
-      for(const turn of request.history)details.append(el('pre','','Tú\n'+turn.question+'\n\nGuía\n'+turn.answer));
+      details.append(el('summary','',tr('También se enviará el contexto de texto')));
+      if(request.prefs)details.append(el('pre','',tr('Preferencias')+'\n'+request.prefs));
+      for(const turn of request.history)details.append(el('pre','',tr('Tú')+'\n'+turn.question+'\n\n'+tr('Guía')+'\n'+turn.answer));
       details.open=true;body.append(details);
     }
     if(snapshot){
-      const img=el('img','preview');img.src=snapshot;img.alt='Fotograma opcional de esta consulta';body.append(img);
-      image=checkbox('Incluir solo esta imagen. Sin marcar, se envía únicamente el texto.');
+      const img=el('img','preview');img.src=snapshot;img.alt=tr('Fotograma opcional de esta consulta');body.append(img);
+      image=checkbox(tr('Incluir solo esta imagen. Sin marcar, se envía únicamente el texto.'));
     }
     const warning=p(usageWarning(request.model));warning.className='cost';
-    usage=checkbox(demo?'Simular la aprobación de esta consulta.':'Revisé mi cuota y autorizo esta consulta, incluido el posible consumo de créditos de pago.');
+    usage=checkbox(demo?tr('Simular la aprobación de esta consulta.'):tr('Revisé mi cuota y autorizo esta consulta, incluido el posible consumo de créditos de pago.'));
     $('ok').disabled=true;usage.onchange=()=>{$('ok').disabled=!usage.checked};
   });
   if(!ok||!usage.checked)return false;
@@ -1655,7 +2312,7 @@ async function approveClient(request,snapshot){
 }
 async function ask(text){
   if(!model){input.value=text;if(!await settings()||!model)return}
-  if(board.items.length+(feed?2:1)>24){say('Libera espacio en el tablero antes de consultar.');return}
+  if(board.items.length+(feed?2:1)>24){say(tr('Libera espacio en el tablero antes de consultar.'));return}
   let snapshot=feed?capture():null;
   const surface=feed;
   const shot=snapshot?{...seen(),at:performance.now()}:null;
@@ -1664,14 +2321,14 @@ async function ask(text){
   if(clients[provider]){
     if(!await approveClient(request,snapshot))return;
     if(!request.approveImage)snapshot=null;
-  }else if(snapshot&&!await show('Revisar fotograma','Consultar en local',p=>{
-    const img=el('img');img.src=snapshot;img.alt='Imagen exacta que verá el modelo';body.append(img);
-    p(demo?'Ejemplo ficticio. La respuesta se genera con una plantilla local.':'Se enviará esta imagen con tu pregunta a '+model+' en este PC. Revisa que no contenga datos sensibles.');
+  }else if(snapshot&&!await show(tr('Revisar fotograma'),tr('Consultar en local'),p=>{
+    const img=el('img');img.src=snapshot;img.alt=tr('Imagen exacta que verá el modelo');body.append(img);
+    p(demo?tr('Ejemplo ficticio. La respuesta se genera con una plantilla local.'):tr('Se enviará esta imagen con tu pregunta a {0} en este PC. Revisa que no contenga datos sensibles.',model));
   }))return;
-  if(queryEpoch!==epoch||surface!==feed||provider!==request.provider||model!==request.model){say('Cambió la pantalla compartida. Vuelve a revisar la consulta.');return}
+  if(queryEpoch!==epoch||surface!==feed||provider!==request.provider||model!==request.model){say(tr('Cambió la pantalla compartida. Vuelve a revisar la consulta.'));return}
   input.value='';
   const name=displayModel(provider,model);
-  job(demo?'Consultando el ejemplo…':'Consultando a '+name+'…',async live=>{
+  job(demo?tr('Consultando el ejemplo…'):tr('Consultando a {0}…',name),async live=>{
     let result;
     try{result=await post('ask',{...request,frame:snapshot?.split(',')[1]})}
     catch(e){if(live()&&!input.value)input.value=text;throw e}
@@ -1682,7 +2339,7 @@ async function ask(text){
     }
     if(snapshot&&Number.isFinite(result.x)){
       const frame=el('div','frame'),img=el('img'),pin=el('div','pin');
-      img.src=snapshot;img.alt='Fotograma consultado';pin.style.left=result.x+'%';pin.style.top=result.y+'%';
+      img.src=snapshot;attr(img,'alt','Fotograma consultado');pin.style.left=result.x+'%';pin.style.top=result.y+'%';
       frame.append(img,pin);
       // Simulator: the same synthetic frame is replayed as the kind of capture the rehearsal picks.
       const verdict=()=>{
@@ -1690,17 +2347,18 @@ async function ask(text){
         return pointFor(demo&&now?{...shot,surface:now.surface}:shot,now,result.x,result.y,performance.now());
       };
       const standing=demo?null:verdict().reason;
-      const holder=el('div'),quick=el('div','quick'),place=el('button','',standing?'Marcar a mano':'Mostrar en la capa');
+      const holder=el('div'),quick=el('div','quick'),place=el('button');
+      put(place,standing?phrase('Marcar a mano'):phrase('Mostrar en la capa'));
       place.onclick=async()=>{
         try{
           let field,where;
           const map=standing?null:screenMap(shot),first=map&&await desk(shot);
-          if(!await show('Texto sobre la pantalla','Continuar',p=>{
-            field=entry('Etiqueta','input',result.answer.slice(0,90).replace(/\s+/g,' '),90);
-            if(demo)where=select('Destino de ensayo',scenes,scene);
-            p(demo?'Ensayo con el mismo fotograma ficticio. Si el destino es dudoso no se dibuja nada y puedes marcar a mano.':
-              standing?reasons[standing]+' Elige el punto con el ratón y confirma con F8.':
-              'AirPilot coloca la marca si un único monitor coincide con el fotograma, o en la pantalla que indiques cuando hay varias iguales, y solo mientras la captura siga vigente. Las coordenadas son aproximadas.');
+          if(!await show(tr('Texto sobre la pantalla'),tr('Continuar'),p=>{
+            field=entry(tr('Etiqueta'),'input',result.answer.slice(0,90).replace(/\s+/g,' '),90);
+            if(demo)where=select(tr('Destino de ensayo'),scenes.map(([key,text])=>[key,tr(text)]),scene);
+            p(demo?tr('Ensayo con el mismo fotograma ficticio. Si el destino es dudoso no se dibuja nada y puedes marcar a mano.'):
+              standing?tr(reasons[standing])+tr(' Elige el punto con el ratón y confirma con F8.'):
+              tr('AirPilot coloca la marca si un único monitor coincide con el fotograma, o en la pantalla que indiques cuando hay varias iguales, y solo mientras la captura siga vigente. Las coordenadas son aproximadas.'));
             if(map){
               body.append(map.node);map.draw(first);
               if(where)where.onchange=()=>map.draw(desktop(where.value,shot).monitors);
@@ -1720,10 +2378,10 @@ async function ask(text){
         }catch(e){say(errorText(e))}
       };
       quick.append(place);holder.append(frame,quick);
-      const still=board.add('capture','Ubicación estimada',holder);
+      const still=board.fixed(board.add('capture','',holder),phrase('Ubicación estimada'));
       still.close=()=>board.remove(still);
     }
-    board.add('note',(demo?'Simulación · ':'Respuesta · ')+name,result.answer);board.reset(false);say('Respuesta lista. Confirma las indicaciones antes de usarlas.');
+    board.add('note',demo?tr('Simulación · {0}',name):tr('Respuesta · {0}',name),result.answer);board.reset(false);say(tr('Respuesta lista. Confirma las indicaciones antes de usarlas.'));
   });
 }
 async function submit(){
@@ -1733,17 +2391,17 @@ async function submit(){
   if(!guide&&kind==='pause'){tasks.pause();return}
   if(!guide&&kind==='resume'){tasks.resume();return}
   if(!guide&&kind==='tasks'){tasks.show();return}
-  if(tasks.active()){tasks.pause();say('Tarea pausada. Revisa la nueva orden antes de enviarla.');return}
-  if(busy){say('Hay una tarea pendiente. Puedes detenerla.');return}
+  if(tasks.active()){tasks.pause();say(tr('Tarea pausada. Revisa la nueva orden antes de enviarla.'));return}
+  if(busy){say(tr('Hay una tarea pendiente. Puedes detenerla.'));return}
   if(kind==='pick'){input.value='';await pick(value);return}
   if(guide){await ask(raw);return}
-  if(/;|\s+y luego\s+|^abre (?:el )?bloc de notas\s+y\s+escribe\s+/iu.test(raw)){
+  if(chained(raw)){
     tasks.prepare(raw);input.value='';return;
   }
-  if(kind==='ask'&&value===raw){say('Orden no reconocida. Abre Guía IA para hacer una pregunta o Guía para ver las órdenes.',6500);return}
+  if(kind==='ask'&&value===raw){say(tr('Orden no reconocida. Abre Guía IA para hacer una pregunta o Guía para ver las órdenes.'),6500);return}
   if(kind==='ask'){mode(true);await ask(value);return}
   input.value='';
-  if(kind==='note'){if(!value)await edit();else {board.add('note','Nota rápida',value);board.reset(false)}}
+  if(kind==='note'){if(!value)await edit();else {board.add('note',tr('Nota rápida'),value);board.reset(false)}}
   else if(kind==='help')await help();
   else if(kind==='reset')board.reset();
   else if(kind==='camera')await startCamera();
@@ -1758,7 +2416,7 @@ function endCamera(){
   cam?.getTracks().forEach(t=>t.stop());cam=null;
   camera.srcObject=null;tracker?.close();tracker=null;hands.clear();
   for(const ring of cursors)ring.hidden=true;
-  $('sensor').hidden=true;label('camera',demo?'Simular gestos':'Activar gestos');$('camera').classList.remove('live');
+  $('sensor').hidden=true;label('camera',demo?phrase('Simular gestos'):phrase('Activar gestos'));$('camera').classList.remove('live');
 }
 async function startCamera(){demoHands()}
 async function switchCamera(){}
@@ -1769,13 +2427,13 @@ function endVoice(){
 }
 let voiceConsent=false;
 $('mic').onclick=async()=>{
-  if(demo){mode(false);input.value='nota Revisar la propuesta del viernes';say('Dictado simulado. Pulsa Enviar para crear la nota.');return}
+  if(demo){mode(false);input.value=tr('nota Revisar la propuesta del viernes');say(tr('Dictado simulado. Pulsa Enviar para crear la nota.'));return}
 };
 function stop(){
   epoch++;busy=false;$('send').disabled=false;if(modal.open)modal.close('no');
   tasks.cancel();layer.close();endVoice();endCamera();endScreen();clearContext();
-  if(token)post('stop').catch(()=>say('Servicio desconectado. Revisa la consola de AirPilot.'));
-  say('Sensores apagados. Se cancelaron las órdenes pendientes.');
+  if(token)post('stop').catch(()=>say(tr('Servicio desconectado. Revisa la consola de AirPilot.')));
+  say(tr('Sensores apagados. Se cancelaron las órdenes pendientes.'));
 }
 $('stop').onclick=stop;
 let lastEsc=-2000;
@@ -1783,7 +2441,7 @@ document.addEventListener('keydown',e=>{
   if(e.repeat)return;
   if(e.key==='Escape'){
     if(performance.now()-lastEsc<1000){e.preventDefault();stop()}
-    else if(!modal.open)say('Pulsa Esc de nuevo para detener todo.',1000);
+    else if(!modal.open)say(tr('Pulsa Esc de nuevo para detener todo.'),1000);
     lastEsc=performance.now();
   }
   if(modal.open||e.target.matches('input,select,textarea')||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -1791,42 +2449,42 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'){e.preventDefault();input.focus()}
 });
 $('exit').onclick=async()=>{
-  if(!await show('Salir de AirPilot','Salir',p=>p('Se cerrará esta sesión. Guarda las notas que quieras conservar antes de salir.')))return;
+  if(!await show(tr('Salir de AirPilot'),tr('Salir'),p=>p(tr('Se cerrará esta sesión. Guarda las notas que quieras conservar antes de salir.'))))return;
   stop();if(!offline)sessionStorage.removeItem('pilot');
   if(token)await post('exit').catch(()=>{});
-  document.body.replaceChildren(el('p','bye','Sesión cerrada. Ya puedes cerrar esta ventana.'));
+  document.body.replaceChildren(el('p','bye',tr('Sesión cerrada. Ya puedes cerrar esta ventana.')));
   window.close();
 };
 window.addEventListener('pagehide',()=>{tasks.cancel();layer.close();endVoice();endCamera();endScreen();if(token)post('stop').catch(()=>{})});
-if(token)setInterval(()=>post('ping').catch(()=>say('Servicio local desconectado. Vuelve a abrir AirPilot.')),30000);
+if(token)setInterval(()=>post('ping').catch(()=>say(tr('Servicio local desconectado. Vuelve a abrir AirPilot.'))),30000);
 
 
 function demoAnswer(data){
-  if(data.history?.length&&/anterior|pregunt[eé]|recuerda/i.test(data.text))return {answer:'Simulación · Tu pregunta anterior fue «'+data.history.at(-1).question+'».'};
-  if(!data.frame&&clients[data.provider])return {answer:'Ensayo de texto con '+clients[data.provider].app+'. No se adjuntó ninguna imagen ni se usó una cuenta. Para practicar con un marcador, incluye la imagen del editor de ejemplo.'};
-  if(!data.frame)return {answer:'Esta respuesta es simulada. Prueba «Pantalla de ejemplo» y elige «Señalar». No se ha ejecutado ningún modelo.'};
-  if(/tradu/i.test(data.text))return {answer:'Ejemplo de traducción · Transcript → Transcripción. Export → Exportar. Preview → Vista previa.',x:17,y:39};
-  return {answer:'Ejemplo de orientación · La pestaña de transcripción está en el panel izquierdo. Antes de aplicar cambios, revisa las pausas en la línea de tiempo.',x:17,y:39};
+  if(data.history?.length&&/anterior|pregunt[eé]|recuerda|previous|earlier|asked|remember/i.test(data.text))return {answer:tr('Simulación · Tu pregunta anterior fue «{0}».',data.history.at(-1).question)};
+  if(!data.frame&&clients[data.provider])return {answer:tr('Ensayo de texto con {0}. No se adjuntó ninguna imagen ni se usó una cuenta. Para practicar con un marcador, incluye la imagen del editor de ejemplo.',clients[data.provider].app)};
+  if(!data.frame)return {answer:tr('Esta respuesta es simulada. Prueba «Pantalla de ejemplo» y elige «Señalar». No se ha ejecutado ningún modelo.')};
+  if(/tradu|translat/i.test(data.text))return {answer:tr('Ejemplo de traducción · Transcript → Transcripción. Export → Exportar. Preview → Vista previa.'),x:17,y:39};
+  return {answer:tr('Ejemplo de orientación · La pestaña de transcripción está en el panel izquierdo. Antes de aplicar cambios, revisa las pausas en la línea de tiempo.'),x:17,y:39};
 }
 function demoScreen(){
-  if(board.items.length>=23){say('No hay espacio para otra vista de prueba.');return}
+  if(board.items.length>=23){say(tr('No hay espacio para otra vista de prueba.'));return}
   const cv=el('canvas');cv.width=840;cv.height=410;feed=cv;
   const ctx=cv.getContext('2d');
   const box=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h)};
   const title=(text,x,y,color='#ecf5ff')=>{ctx.fillStyle=color;ctx.font='500 22px Segoe UI';ctx.fillText(text,x,y)};
-  box(0,0,840,410,'#0a1220');box(0,0,840,58,'#1e3049');title('Editor de ejemplo',26,38);
+  box(0,0,840,410,'#0a1220');box(0,0,840,58,'#1e3049');title(tr('Editor de ejemplo'),26,38);
   title('Export',730,38,'#94fadd');box(22,130,220,56,'#2d4a65');
   title('Media',44,111);title('Transcript',44,166);title('Audio',44,222);
   box(272,76,548,182,'#19253f');title('Preview',500,173,'#8ea5c4');
   for(let j=0;j<3;j++){box(24+j*268,285,257,50,['#354b83','#453d83','#275b6b'][j]);title('Clip 0'+(j+1),37+j*268,318)}
   for(let i=0;i<130;i++){const h=6+15*Math.abs(Math.sin(i*.34));box(24+i*6,370-h,3,h*2,'#58dcba')}
   const panel=el('div'),menu=el('div','quick');panel.append(cv,menu);
-  for(const [name,q] of [['Señalar','¿Dónde está la transcripción?'],['Traducir','Traduce los controles de la pantalla.']]){
-    const b=el('button','',name);b.onclick=()=>{mode(true);input.value=q;input.focus()};menu.append(b);
+  for(const [name,q] of [[phrase('Señalar'),phrase('¿Dónde está la transcripción?')],[phrase('Traducir'),phrase('Traduce los controles de la pantalla.')]]){
+    const b=el('button');put(b,name);b.onclick=()=>{mode(true);input.value=tr(q);input.focus()};menu.append(b);
   }
-  screenCard=board.add('capture','Editor ficticio',panel);screenCard.close=endScreen;board.reset(false);
-  mode(true);label('screen','Cerrar ejemplo');$('screen').classList.add('live');
-  input.value='¿Dónde está la transcripción?';say('Pulsa Enviar para ensayar la guía visual sin compartir tu pantalla.');
+  screenCard=board.fixed(board.add('capture','',panel),phrase('Editor ficticio'));screenCard.close=endScreen;board.reset(false);
+  mode(true);label('screen',phrase('Cerrar ejemplo'));$('screen').classList.add('live');
+  input.value=tr('¿Dónde está la transcripción?');say(tr('Pulsa Enviar para ensayar la guía visual sin compartir tu pantalla.'));
 }
 function demoHands(){
   if(demoTimer){endCamera();return}
@@ -1835,8 +2493,8 @@ function demoHands(){
   if(!c)return;
   const ring=cursors[0];ring.hidden=false;ring.classList.add('pinch');
   let frame=0;const start={x:c.x,y:c.y};
-  $('camera').classList.add('live');label('camera','Parar ensayo');
-  say('Simulando una pinza, un giro de muñeca y una ampliación con dos manos.',5000);
+  $('camera').classList.add('live');label('camera',phrase('Parar ensayo'));
+  say(tr('Simulando una pinza, un giro de muñeca y una ampliación con dos manos.'),5000);
   const point=(x,y,angle=0)=>({x,y,palm:{x,y},gap:.2,size:58,angle,fist:false,open:false,aim:false});
   demoTimer=setInterval(()=>{
     if(modal.open)return;
@@ -1849,14 +2507,28 @@ function demoHands(){
       cursor.style.left=p.x+'px';cursor.style.top=p.y+'px';
     }
     hands.update(list,t+1);
-    if(t>=4000){endCamera();say('Ensayo completado. Pulsa Reunir para volver al inicio.');}
+    if(t>=4000){endCamera();say(tr('Ensayo completado. Pulsa Reunir para volver al inicio.'));}
   },50);
 }
 if(demo){
-  label('camera','Simular gestos');label('screen','Pantalla de ejemplo');
-  $('mic').title='Ensayar dictado sin micrófono';
-  $('tip').textContent='Simulación · Prueba Anotar pantalla y cambia del editor a las notas';
+  label('camera',phrase('Simular gestos'));label('screen',phrase('Pantalla de ejemplo'));
+  attr($('mic'),'title','Ensayar dictado sin micrófono');
 }
+/* The whole interface in one language. The button names the other one. Notes and answers already on the board
+   keep the words they were written in. */
+function speak(code){
+  setLanguage(code);
+  try{sessionStorage.setItem('lang',code)}catch{}
+  document.documentElement.lang=code;
+  document.title=demo?tr('AirPilot · Simulación'):tr('AirPilot · Mi tablero');
+  $('language').textContent=code==='es'?'English':'Español';$('language').lang=code==='es'?'en':'es';
+  localize(document.body);
+  board.count();tasks.refresh();
+  if(moded)mode(guide,false);
+  else if(demo)$('tip').textContent=tr('Simulación · Prueba Anotar pantalla y cambia del editor a las notas');
+}
+$('language').onclick=()=>speak(language()==='es'?'en':'es');
+speak(language());
 
 return {};
 })();

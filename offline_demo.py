@@ -41,7 +41,7 @@ def build():
     css = (UI/"desk.css").read_text("utf-8")
     icon = "data:image/svg+xml;base64," + base64.b64encode((UI/"icon.svg").read_bytes()).decode()
     js = "'use strict';\nconst modules={};\n" + "".join(module(name) for name in (
-        "logic","mesh","gesture","layer","tasks","board","target","app"))
+        "i18n","logic","mesh","gesture","layer","tasks","board","target","app"))
     digest = base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()
     policy = ("default-src 'none'; script-src 'sha256-"+digest+"'; style-src 'unsafe-inline'; "
               "img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'")

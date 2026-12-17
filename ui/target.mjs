@@ -1,19 +1,20 @@
 /* Decides whether a point suggested from a frame may be placed automatically. Pure logic, no device access. */
+import {tr,phrase} from './i18n.mjs';
 export const MAX_AGE=120000;
 export const POINTER='pointer';
 export const reasons={
-  twins:'Hay más de un monitor que coincide con el fotograma. AirPilot no puede saber cuál compartiste.',
-  shape:'Ningún monitor coincide con el fotograma. Pudo cambiar la resolución o la escala.',
-  aim:'El cursor no está en el monitor que coincide con el fotograma.',
-  layout:'Cambiaron los monitores mientras confirmabas.',
-  stale:'La captura tiene más de dos minutos y la pantalla pudo cambiar.',
-  screens:'Windows no informó la disposición de los monitores.',
-  claim:'La pantalla que indicaste no coincide con el fotograma. Indica otra o marca a mano.',
-  source:'La pantalla compartida terminó o cambió después de la captura.',
-  window:'La captura es de una ventana o pestaña. AirPilot no sabe dónde está ahora en el monitor.',
-  geometry:'Cambió el tamaño de la pantalla compartida después de la captura.'
+  twins:phrase('Hay más de un monitor que coincide con el fotograma. AirPilot no puede saber cuál compartiste.'),
+  shape:phrase('Ningún monitor coincide con el fotograma. Pudo cambiar la resolución o la escala.'),
+  aim:phrase('El cursor no está en el monitor que coincide con el fotograma.'),
+  layout:phrase('Cambiaron los monitores mientras confirmabas.'),
+  stale:phrase('La captura tiene más de dos minutos y la pantalla pudo cambiar.'),
+  screens:phrase('Windows no informó la disposición de los monitores.'),
+  claim:phrase('La pantalla que indicaste no coincide con el fotograma. Indica otra o marca a mano.'),
+  source:phrase('La pantalla compartida terminó o cambió después de la captura.'),
+  window:phrase('La captura es de una ventana o pestaña. AirPilot no sabe dónde está ahora en el monitor.'),
+  geometry:phrase('Cambió el tamaño de la pantalla compartida después de la captura.')
 };
-const refuse=code=>Object.assign(new Error(reasons[code]),{code,manual:true});
+const refuse=code=>Object.assign(new Error(tr(reasons[code])),{code,manual:true});
 const whole=n=>Number.isInteger(n)&&n>=16&&n<=32768;
 
 /* Application boundary. `shot` is the only state kept per capture: the sharing session, the kind of surface,
@@ -38,7 +39,7 @@ const valid=list=>Array.isArray(list)&&list.length>0&&list.length<=16&&list.ever
 function said(claim){
   if(claim===null||claim===POINTER)return claim;
   if(!claim||typeof claim!=='object'||Array.isArray(claim)||Object.keys(claim).sort().join()!=='layout,number'||!valid(claim.layout)
-    ||!Number.isInteger(claim.number)||claim.number<1||claim.number>claim.layout.length)throw new Error('Pantalla no válida.');
+    ||!Number.isInteger(claim.number)||claim.number<1||claim.number>claim.layout.length)throw new Error(tr('Pantalla no válida.'));
   return claim;
 }
 /* Screens in reading order: top row first, left to right. A screen joins a row when its middle is above the bottom
@@ -97,19 +98,19 @@ export function choose(monitors,point,claim){
 }
 /* «pantalla 3» or «pantalla principal», said while `seen` is shared. */
 export function declare(monitors,value,seen){
-  if(!seen||seen.surface!=='monitor')throw new Error('Comparte primero una pantalla completa.');
-  if(monitors.length===1)throw new Error('Solo hay una pantalla conectada. No hace falta indicarla.');
+  if(!seen||seen.surface!=='monitor')throw new Error(tr('Comparte primero una pantalla completa.'));
+  if(monitors.length===1)throw new Error(tr('Solo hay una pantalla conectada. No hace falta indicarla.'));
   const list=order(monitors),n=value==='main'?list.findIndex(m=>m[0]===0&&m[1]===0)+1:Number(value);
   if(!Number.isInteger(n)||n<1||n>list.length)
-    throw new Error('Hay '+list.length+' pantallas. Indica un número del 1 al '+list.length+'.');
+    throw new Error(tr('Hay {0} pantallas. Indica un número del 1 al {0}.',list.length));
   if(!fitting(monitors,seen).includes(list[n-1]))throw refuse('claim');
   return {share:seen.share,width:seen.width,height:seen.height,number:n,layout:monitors.map(m=>[...m])};
 }
 
 /* Simulator only. Fictitious desktops that all show the same synthetic frame. */
-export const scenes=[['solo','Un monitor · escala 100 %'],['solo125','Un monitor · escala 125 %'],
-  ['solo150','Un monitor · escala 150 %'],['a','Monitor A · igual que el B'],['b','Monitor B · igual que el A'],
-  ['quad','Cuatro pantallas iguales · F8 en la 3'],['moved','Ventana movida tras la captura'],['busy','F8 ocupado']];
+export const scenes=[['solo',phrase('Un monitor · escala 100 %')],['solo125',phrase('Un monitor · escala 125 %')],
+  ['solo150',phrase('Un monitor · escala 150 %')],['a',phrase('Monitor A · igual que el B')],['b',phrase('Monitor B · igual que el A')],
+  ['quad',phrase('Cuatro pantallas iguales · F8 en la 3')],['moved',phrase('Ventana movida tras la captura')],['busy',phrase('F8 ocupado')]];
 export function desktop(scene,size){
   const scale={solo:1,solo125:1.25,solo150:1.5,moved:1,busy:1}[scene];
   const one=(k,left=0,top=0)=>[left,top,left+Math.round(size.width*k),top+Math.round(size.height*k),96*k];
@@ -117,10 +118,10 @@ export function desktop(scene,size){
   if(scene==='a'||scene==='b')return {monitors:[one(1,-size.width),one(1)],cursor:[scene==='a'?-9:9,9]};
   if(scene==='quad')return {monitors:[one(1),one(1,size.width),one(1,0,size.height),one(1,size.width,size.height)],
     cursor:[9,size.height+9]};
-  throw new Error('Ensayo desconocido.');
+  throw new Error(tr('Ensayo desconocido.'));
 }
 export function rehearse(scene,point,claim=null){
-  if(scene==='busy')throw new Error('F8 está ocupado. Libera ese atajo e intenta de nuevo.');
+  if(scene==='busy')throw new Error(tr('F8 está ocupado. Libera ese atajo e intenta de nuevo.'));
   const {monitors,cursor}=desktop(scene,point),spot=aim(monitors,cursor,point,monitors,claim);
   return claim?{...spot,screen:{number:number(monitors,spot.bounds),layout:monitors}}:spot;
 }

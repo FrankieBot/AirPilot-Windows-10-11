@@ -12,11 +12,12 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from desktop import brain, hands, native, screens, subscriptions
+from desktop import brain, hands, native, screens, subscriptions, words
 from desktop.layer import Uncertain
 
 UI = Path(__file__).resolve().parent / "ui"
-ROUTES = {"/" + name: UI / name for name in ("board.mjs", "layer.mjs", "tasks.mjs", "app.mjs", "desk.css", "gesture.mjs", "mesh.mjs", "logic.mjs", "target.mjs", "icon.svg")}
+ROUTES = {"/" + name: UI / name for name in ("i18n.mjs", "board.mjs", "layer.mjs", "tasks.mjs", "app.mjs", "desk.css", "gesture.mjs",
+                                             "mesh.mjs", "logic.mjs", "target.mjs", "icon.svg")}
 ROUTES["/"] = UI / "index.html"
 ROUTES["/demo"] = UI / "index.html"
 ROUTES.update({"/hands/" + key: hands.ROOT / key for key in hands.FILES})
@@ -26,6 +27,8 @@ POLICY = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
           "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; "
           "media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 MAX_BODY = 1850000
+START = {"/", "/demo"}  # The only addresses that take a query, and only to choose the language.
+QUERIES = {"lang=" + code for code in words.LANGUAGES}
 
 
 class Pilot(ThreadingHTTPServer):
@@ -51,7 +54,10 @@ class Pilot(ThreadingHTTPServer):
         if not self.demo:
             native.layer_host.close()
 
-    def dispatch(self, path, data):
+    def dispatch(self, path, data, lang="es"):
+        """Texts stay in Spanish in here, where they are decided on. `lang` is the language of the page: Windows
+        and the guide are told only when it is English, and the message of an action is translated on the way out."""
+        named = {"lang": lang} if lang == "en" else {}
         self.last = time.monotonic()
         if path == "/ping":
             return {"ok": True}
@@ -85,7 +91,7 @@ class Pilot(ThreadingHTTPServer):
             self.pending = signal = threading.Event()
         try:
             if path == "/ask":
-                return brain.answer(data, signal)
+                return brain.answer(data, signal, **named)
             if data.get("approve") is not True:
                 raise ValueError("Confirma antes de continuar.")
             if path == "/check-client":
@@ -94,9 +100,10 @@ class Pilot(ThreadingHTTPServer):
                 hands.install(signal)
                 return {"hands": hands.ready()}
             args = (data.get("kind"), data.get("value", ""), signal)
-            message = native.perform(*args, **{key: data[key] for key in ("point", "screen") if key in data})
+            message = native.perform(*args, **{key: data[key] for key in ("point", "screen") if key in data}, **named)
             placed = {"screen": message.screen} if isinstance(message, native.Placed) else {}
-            return {"message":message, "cancelled":signal.is_set() or message.startswith(("Cancelado", "Anotación cancelada")), **placed}
+            cancelled = signal.is_set() or message.startswith(("Cancelado", "Anotación cancelada"))
+            return {"message":words.say(message, lang), "cancelled":cancelled, **placed}
         finally:
             with self.lock:
                 self.pending = None
@@ -132,9 +139,11 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_GET(self):
-        if self.headers.get("Host") != self.server.host or self.path not in ROUTES:
+        path, asks, query = self.path.partition("?")
+        if (self.headers.get("Host") != self.server.host or path not in ROUTES
+                or asks and (path not in START or query not in QUERIES)):
             return self.reply(404, {})
-        file = ROUTES[self.path]
+        file = ROUTES[path]
         try:
             raw = file.read_bytes()
         except OSError:
@@ -142,27 +151,29 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, raw, TYPES.get(file.suffix, "application/octet-stream"))
 
     def do_POST(self):
+        lang = words.language(self.headers.get("X-AirPilot-Lang"))
         if (self.headers.get("Host") != self.server.host or self.headers.get("Origin") != self.server.origin
                 or not hmac.compare_digest(self.headers.get("X-AirPilot", "").encode(), self.server.token.encode())):
-            return self.reply(403, {"error":"Sesión no válida. Abre AirPilot desde Iniciar.cmd."})
+            return self.reply(403, {"error":words.say("Sesión no válida. Abre AirPilot desde Iniciar.cmd.", lang)})
         if self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding"):
             return self.reply(415, {})
         try:
             size = int(self.headers.get("Content-Length", "-1"))
             if not 0 < size <= MAX_BODY:
-                return self.reply(413, {"error":"Solicitud demasiado grande o vacía."})
+                return self.reply(413, {"error":words.say("Solicitud demasiado grande o vacía.", lang)})
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError("Petición inválida.")
-            result = self.server.dispatch(self.path, data)
+            result = self.server.dispatch(self.path, data, lang)
         except (UnicodeError, json.JSONDecodeError, RecursionError):
-            return self.reply(400, {"error":"Formato no válido."})
+            return self.reply(400, {"error":words.say("Formato no válido.", lang)})
         except ValueError as exc:
             # "manual" tells the page that nothing was drawn and manual placement is still available.
             doubt = {"manual":True, "code":exc.code} if isinstance(exc, Uncertain) else {}
-            return self.reply(400, {"error":str(exc)[:220], **doubt})
+            text = exc.args[0] if exc.args and isinstance(exc.args[0], str) else str(exc)
+            return self.reply(400, {"error":words.say(text, lang)[:220], **doubt})
         except Exception:
-            return self.reply(500, {"error":"No se pudo completar la operación. Comprueba Windows y vuelve a intentar."})
+            return self.reply(500, {"error":words.say("No se pudo completar la operación. Comprueba Windows y vuelve a intentar.", lang)})
         self.reply(200, result)
 
 
@@ -180,20 +191,39 @@ def open_app(url):
         raise RuntimeError("No hay navegador disponible.")
 
 
-def main():
+def options(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--demo", action="store_true", help="Disable device, model and desktop access")
     parser.add_argument("--preview", action="store_true", help="Serve static UI without launching a browser or showing any key")
-    args = parser.parse_args()
+    parser.add_argument("--lang", choices=words.LANGUAGES, help="Language of the interface: es or en")
+    return parser.parse_args(argv)
+
+
+def address(origin, token, demo, lang):
+    """Where the page opens. Without a language the page follows the browser."""
+    return origin + ("/demo" if demo else "/") + ("?lang=" + lang if lang else "") + "#" + token
+
+
+def console(lang):
+    """How the console speaks: in the chosen language, or in both until one is chosen."""
+    return (lambda text: words.say(text, lang)) if lang else words.both
+
+
+def main():
+    args = options()
+    tell = console(args.lang)
     if sys.platform == "win32":
         try:
             native.u.SetProcessDpiAwarenessContext(native.c.c_void_p(-4))
         except AttributeError:
             native.u.SetProcessDPIAware()
     with Pilot(demo=args.demo or args.preview) as server:
-        print(f"AirPilot  /  local  /  {server.origin}  /  Ctrl+C para cerrar", flush=True)
+        print("AirPilot  /  local  /  " + server.origin + tell("  /  Ctrl+C para cerrar"), flush=True)
         if not args.preview:
-            open_app(server.origin + ("/demo" if args.demo else "/") + "#" + server.token)
+            try:
+                open_app(address(server.origin, server.token, args.demo, args.lang))
+            except RuntimeError as exc:
+                raise SystemExit(tell(exc.args[0])) from None
         def expire():
             while True:
                 time.sleep(10)

@@ -9,6 +9,8 @@ import sys
 import tempfile
 import time
 
+from .words import say
+
 FABLE = "claude-fable-5-2"
 MODELS = {"codex": ("gpt-6.3-astra",), "claude": (FABLE, "claude-opus-5-5")}
 MAX_BYTES = 8 * 1024 * 1024
@@ -197,7 +199,7 @@ def _read(provider, model, raw):
     return fenced.group(1) if fenced else answer
 
 
-def answer(data, messages, stop):
+def answer(data, messages, stop, lang="es"):
     """Only called with validated text, history, preferences and one optional JPEG."""
     validate(data)
     provider, model, frame = data["provider"], data["model"], data.get("frame")
@@ -208,8 +210,8 @@ def answer(data, messages, stop):
             return None
         if model == FABLE and status["plan"] not in ("max", "ultra"):
             raise ValueError("Fable requiere un plan Max o Ultra identificado en este modo. Elige Opus 5.5 o revisa Claude Code.")
-        prompt = (messages[0]["content"] + "\nNo uses herramientas ni archivos. Devuelve solo el JSON solicitado."
-                  "\nConversación en JSON. Responde a la última pregunta.\n" +
+        prompt = (messages[0]["content"] + say("\nNo uses herramientas ni archivos. Devuelve solo el JSON solicitado."
+                                               "\nConversación en JSON. Responde a la última pregunta.\n", lang) +
                   json.dumps(messages[1:], ensure_ascii=False))
         args, payload = (_codex(exe, model, folder, prompt, frame) if provider == "codex"
                          else _claude(exe, model, prompt, frame))
