@@ -1,0 +1,53 @@
+name: Feature request
+description: Propose something AirPilot should do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or Spanish. Please read [ROADMAP.md](https://github.com/FrankieBot/AirPilot-Windows-10-11/blob/main/ROADMAP.md) first: work is taken in that order, and everything is tested in simulation before anything touches a real desktop.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: How it should behave from the point of view of the person using AirPilot.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Annotation layer and monitors
+        - Visual guidance
+        - Tasks and commands
+        - Voice and interruption
+        - Gestures and board
+        - AI accounts and local models
+        - Application control
+        - Privacy and safety
+        - Documentation
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: checkboxes
+    id: safeguards
+    attributes:
+      label: Safeguards
+      description: AirPilot keeps the person in control. Tick what applies to your idea.
+      options:
+        - label: It needs access to the screen, camera or microphone.
+        - label: It acts on other applications, not only draws over them.
+        - label: It sends data to an AI provider or another service.
+        - label: It adds a dependency or a downloaded model.

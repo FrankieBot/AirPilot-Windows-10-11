@@ -1,0 +1,3 @@
+# Semgrep Community Edition, pinned for .github/workflows/semgrep.yml.
+# Dependabot proposes updates to this file (see .github/dependabot.yml).
+semgrep==1.189.0

@@ -1,0 +1,41 @@
+# Changelog
+
+Notable changes to AirPilot. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions so far are
+development milestones identified by their commit; none has been tagged or
+published as a release.
+
+## Unreleased
+
+### Added
+
+- Security policy, contribution guide, code of conduct, support guide and
+  roadmap.
+- Issue forms, a pull request template and a code owners file.
+- Semgrep static analysis and dependency review on pull requests.
+- Dependabot updates for the GitHub Actions and tooling the repository uses.
+
+## 0.3 · 2026-12-16 · [ce493d9](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d)
+
+### Added
+
+- Personal AI accounts through the providers' official local command-line
+  clients.
+- A review step before anything is sent, with consent asked for each image.
+- Simulated error cases for the account adapters.
+
+## 0.2 · 2026-12-16 · [759b7f9](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/759b7f9850b244df4f1deba68b75dcd5c9d5b8af)
+
+### Added
+
+- A persistent annotation layer for Windows.
+- Editable task sequences.
+- Optional text context for the guide.
+- A standalone HTML demo that runs without Python, network or devices.
+
+## 0.1 · 2026-12-16 · [d91d45f](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/d91d45f3909c5a0b7c226202485275eb1b13bd8e)
+
+### Added
+
+- The board, file import, gestures, commands, a local guide, the simulation
+  mode and the first tests.

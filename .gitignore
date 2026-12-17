@@ -20,3 +20,34 @@ vendor/
 *.webm
 *.png
 *.jpg
+
+# Credentials, keys and local settings. Never commit these.
+*.pfx
+*.p12
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+credentials*.json
+token*.json
+secrets.json
+secrets.y*ml
+secrets.toml
+.npmrc
+.pypirc
+.claude/settings.local.json
+*.sqlite
+*.sqlite3
+
+# More capture and recording formats. Real screen, camera or voice data stays out of Git.
+*.jpeg
+*.bmp
+*.gif
+*.mp4
+*.mkv
+*.mov
+*.mp3
+*.m4a
+
+# Scanner output
+*.sarif
