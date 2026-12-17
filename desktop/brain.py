@@ -6,6 +6,7 @@ import re
 import threading
 
 from . import subscriptions
+from .words import say
 
 MODEL = re.compile(r"[a-zA-Z0-9_./-]{1,96}:[a-zA-Z0-9_.-]{1,64}")
 LOCAL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,149}")
@@ -80,7 +81,8 @@ def history(data):
     return messages
 
 
-def answer(data, stop):
+def answer(data, stop, lang="es"):
+    """`lang` is the language of the page. It chooses the language of the instructions for the model and nothing else."""
     provider = data.get("provider","ollama")
     personal = subscriptions.supported(provider)
     if personal:
@@ -117,10 +119,10 @@ def answer(data, stop):
     try:
         if stop.is_set():
             return {}
-        messages = [{"role":"system","content":SYSTEM+"\nPreferencias de estilo: "+prefs},*previous,turn]
+        messages = [{"role":"system","content":say(SYSTEM,lang)+say("\nPreferencias de estilo: ",lang)+prefs},*previous,turn]
         payload = {"model":model, "messages":messages, "stream":False}
         if personal:
-            content = subscriptions.answer(data, messages, stop)
+            content = subscriptions.answer(data, messages, stop, **({"lang":lang} if lang == "en" else {}))
         elif provider == "ollama":
             payload.update({"format":"json", "options":{"num_predict":900,"temperature":0.1}, "keep_alive":"2m"})
             result = request("/api/chat", payload, timeout=100)

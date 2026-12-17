@@ -51,7 +51,7 @@ jobs:
         run: python -B -m unittest discover -v -s tests
 
       - name: JavaScript suite
-        run: node --test --test-reporter=spec tests/board.test.mjs tests/tasks.test.mjs tests/target.test.mjs
+        run: node --test --test-reporter=spec tests/board.test.mjs tests/tasks.test.mjs tests/target.test.mjs tests/i18n.test.mjs
 
       # The suites replace the Win32 calls, so this is the only place they run for real.
       # It reads the runner's own display: bounds and DPI, never pixels.

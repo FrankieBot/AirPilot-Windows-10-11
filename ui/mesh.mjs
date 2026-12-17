@@ -1,5 +1,6 @@
 /* Lightweight 3D preview. No scripts, textures or external references are resolved. */
-const invalid=()=>{throw new Error('Usa un OBJ o GLB 2.0 con triángulos, sin compresión y de hasta 50 000 caras.')};
+import {tr} from './i18n.mjs';
+const invalid=()=>{throw new Error(tr('Usa un OBJ o GLB 2.0 con triángulos, sin compresión y de hasta 50 000 caras.'))};
 function normalize(v,f){
   if(!v.length||!f.length||v.length>60000||f.length>50000) invalid();
   const lo=[Infinity,Infinity,Infinity],hi=lo.map(n=>-n);

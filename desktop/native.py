@@ -9,6 +9,7 @@ import time
 from .layer import POINTER, TOOLS, aim, fits, number, point_spec, screen_spec, unique
 from .layer_host import LayerHost
 from .screens import monitors
+from .words import Filled
 
 layer_host = LayerHost()
 
@@ -145,7 +146,7 @@ def deliver(kind, value, stop):
         else:
             send(dest, 0x020A, ((360 if kind == "up" else -360) & 65535) << 16,
                  ((p.y & 65535) << 16) | (p.x & 65535))
-    return "Acción enviada a " + exe + ". Comprueba el resultado."
+    return Filled("Acción enviada a {0}. Comprueba el resultado.", exe)
 
 
 def await_target(stop):
@@ -174,10 +175,11 @@ class Placed(str):
         return self
 
 
-def annotate(kind, value, stop, point=None, clock=time.monotonic, screen=None):
+def annotate(kind, value, stop, point=None, clock=time.monotonic, screen=None, lang=None):
     """Layer actions. A model point is refused before F8 when its monitor is in doubt.
     The overlay worker decides once more just before drawing. Manual marks never read the layout.
-    `screen` is what the person declared: a numbered screen, or POINTER for the one under the cursor at F8."""
+    `screen` is what the person declared: a numbered screen, or POINTER for the one under the cursor at F8.
+    `lang` is the language of the page, for the bar of the layer. The message comes back in Spanish."""
     armed = None
     if point is not None:
         armed, began = monitors(), clock()
@@ -187,7 +189,8 @@ def annotate(kind, value, stop, point=None, clock=time.monotonic, screen=None):
     p = cursor()
     if point is not None:
         point = {**point, "age": point["age"] + int((clock() - began) * 1000)}
-    message = layer_host.send(kind, value, p.x, p.y, stop, point, armed, **({} if screen is None else {"claim": screen}))
+    message = layer_host.send(kind, value, p.x, p.y, stop, point, armed, **({} if screen is None else {"claim": screen}),
+                              **({"lang": lang} if lang == "en" else {}))
     if screen is None or stop.is_set():
         return message
     try:
@@ -197,7 +200,7 @@ def annotate(kind, value, stop, point=None, clock=time.monotonic, screen=None):
     return Placed(message, {"number": number(armed, bounds), "layout": [list(m) for m in armed]})
 
 
-def perform(kind, value, stop, point=None, screen=None):
+def perform(kind, value, stop, point=None, screen=None, lang=None):
     validate(kind, value)
     if point is not None:
         if kind != "mark":
@@ -216,7 +219,8 @@ def perform(kind, value, stop, point=None, screen=None):
         subprocess.Popen([str(binary)], cwd=str(binary.parent))
         return "Apertura solicitada a Windows."
     if kind in (*TOOLS, "layer"):
-        return annotate(kind, value, stop, point) if screen is None else annotate(kind, value, stop, point, screen=screen)
+        named = {**({} if screen is None else {"screen": screen}), **({"lang": lang} if lang == "en" else {})}
+        return annotate(kind, value, stop, point, **named)
     if not await_target(stop) or stop.is_set():
         return "Cancelado o sin confirmación en 16 segundos."
     return deliver(kind, value, stop)

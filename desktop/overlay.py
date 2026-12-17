@@ -11,9 +11,11 @@ import tkinter as tk
 if __package__:
     from .layer import COLORS, Ink, Uncertain, aim, label_corner, position
     from .screens import monitors
+    from .words import language, say
 else:
     from layer import COLORS, Ink, Uncertain, aim, label_corner, position
     from screens import monitors
+    from words import language, say
 
 KEY = "#070819"
 NAVY = "#111b2b"
@@ -142,6 +144,8 @@ class Palette:
         self.active = self.capture = self.timeout = None
         self.color = 0
         self.drag = None
+        # Texts are kept in Spanish and shown in `lang`. The page says its language with every order.
+        self.lang, self.labels, self.told = "es", [], ()
         row = tk.Frame(root,bg=NAVY)
         row.pack(fill="x")
         title = tk.Label(row,text="  AirPilot  ",bg=NAVY,fg=COLORS[0],cursor="fleur",font=("Segoe UI",11,"bold"))
@@ -152,6 +156,7 @@ class Palette:
             b = tk.Button(frame,text=name,command=fn,bg="#26364a",fg=fg,relief="flat",
                           activebackground="#335272",activeforeground="white",font=("Segoe UI",10),padx=5)
             b.pack(side="left",padx=2)
+            self.labels.append((b,name))
             return b
         for tool in ("arrow","box","draw"):
             add(row,TOOLS_ES[tool],lambda name=tool:self.arm(name))
@@ -187,6 +192,16 @@ class Palette:
         if self.active:
             self.active.ink.color = COLORS[self.color]
 
+    def speak(self, lang):
+        self.lang = lang
+        for widget,text in self.labels:
+            widget.config(text=say(text,lang))
+        self.status.config(text="".join(say(part,lang) for part in self.told))
+
+    def tell(self, *parts):
+        self.told = parts
+        self.status.config(text="".join(say(part,self.lang) for part in parts))
+
     def release(self):
         if self.timeout:
             self.root.after_cancel(self.timeout)
@@ -197,7 +212,7 @@ class Palette:
         if self.active:
             self.active.canvas.delete("draft")
             self.active.ink.cancel()
-        self.status.config(text="Puedes usar las apps de abajo. Arrastra AirPilot para mover la barra.")
+        self.tell("Puedes usar las apps de abajo. Arrastra AirPilot para mover la barra.")
 
     def undo(self):
         self.release()
@@ -235,14 +250,15 @@ class Palette:
             cap.focus_force()
             self.root.lift()
             self.timeout = self.root.after(25000,self.release)
-            self.status.config(text=TOOLS_ES[tool]+" · "+("Haz clic para colocar" if tool=="mark" else "Arrastra para trazar")+" · Esc cancela")
+            self.tell(TOOLS_ES[tool]," · ","Haz clic para colocar" if tool=="mark" else "Arrastra para trazar"," · Esc cancela")
         except Exception as e:
             self.release()
-            self.status.config(text=str(e) if isinstance(e,ValueError) else "No se pudo iniciar el trazo.")
+            self.tell(str(e) if isinstance(e,ValueError) else "No se pudo iniciar el trazo.")
             return False
         return True
 
     def command(self, packet):
+        self.speak(language(packet.get("lang")))
         self.release()
         x,y,kind = packet["x"],packet["y"],packet["kind"]
         if packet["point"] is None:

@@ -1,5 +1,6 @@
 import {clamp,fitBox,canFlick} from './logic.mjs';
 import {knot,draw,obj,glb} from './mesh.mjs';
+import {tr,phrase,put,attr} from './i18n.mjs';
 
 const paths={
  trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
@@ -22,6 +23,7 @@ const paths={
  save:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'
 };
 export const $=id=>document.getElementById(id);
+/* `name` is a text of the catalog: the label follows the language. */
 export function icon(type) {
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   const p=document.createElementNS(svg.namespaceURI,'path');
@@ -32,7 +34,7 @@ export function el(name,cls='',text='') {
   const node=document.createElement(name);node.className=cls;node.textContent=text;return node;
 }
 export function button(type,name,fn) {
-  const btn=el('button');btn.setAttribute('aria-label',name);btn.title=name;
+  const btn=el('button');attr(btn,'aria-label',name);attr(btn,'title',name);
   btn.append(icon(type));btn.onclick=fn;return btn;
 }
 export function download(text,name) {
@@ -48,14 +50,21 @@ export class Board {
     new ResizeObserver(()=>{ if(this.box.clientWidth>0)this.reset(false); }).observe(this.box);
   }
   sample(){
-    const welcome=this.add('note','Primeros pasos');
-    welcome.content.append(el('h3','','Prueba tu tablero'));
-    ['Arrastra el modelo 3D.','Gíralo con Mayús y el ratón.','Crea tu primera nota con +.'].forEach((s,i)=>{
-      const step=el('div','step');step.append(el('span','',String(i+1)),document.createTextNode(s));welcome.content.append(step);
+    const welcome=this.fixed(this.add('note',''),phrase('Primeros pasos')),head=el('h3');
+    put(head,'Prueba tu tablero');welcome.content.append(head);
+    [phrase('Arrastra el modelo 3D.'),phrase('Gíralo con Mayús y el ratón.'),phrase('Crea tu primera nota con +.')].forEach((s,i)=>{
+      const step=el('div','step'),text=document.createTextNode('');
+      put(text,s);step.append(el('span','',String(i+1)),text);welcome.content.append(step);
     });
-    this.add('mesh','Nudo orbital',knot());
+    this.fixed(this.add('mesh','',knot()),phrase('Nudo orbital'));
     this.reset();
   }
+  /* A card of AirPilot's own, not the person's: its title is a text of the catalog and follows the language. */
+  fixed(c,key){
+    c.key=key;put(c.name,key);attr(c.node,'aria-label',key);
+    return c;
+  }
+  title(c){return c.key?tr(c.key):c.title}
   current(){return this.selected}
   choose(c) {
     this.selected?.node.classList.remove('active');this.selected=c;
@@ -63,13 +72,14 @@ export class Board {
   }
   count(){
     const count=this.items.filter(c=>!c.node.hidden).length,rest=this.items.length-count;
-    $('counter').textContent=count+(count===1?' tarjeta':' tarjetas')+(rest?'  ·  '+rest+(rest===1?' oculta':' ocultas'):'  ·  Sesión temporal');
+    $('counter').textContent=(count===1?tr('{0} tarjeta',count):tr('{0} tarjetas',count))
+      +(rest===1?tr('  ·  {0} oculta',rest):rest?tr('  ·  {0} ocultas',rest):tr('  ·  Sesión temporal'));
   }
   hide(c){
     if(c.close){c.close();return}
     c.node.hidden=true;
     if(c===this.selected)this.choose(this.items.find(o=>!o.node.hidden));
-    this.count();this.notify('Tarjeta oculta. Pulsa Reunir o escribe «ordena» para recuperarla.');
+    this.count();this.notify(tr('Tarjeta oculta. Pulsa Reunir o escribe «ordena» para recuperarla.'));
   }
   remove(c){
     c.node.remove();this.items=this.items.filter(o=>o!==c);if(c===this.selected)this.choose(null);this.count();
@@ -101,20 +111,20 @@ export class Board {
     this.count();
   }
   add(type,title,payload){
-    if(this.items.length>=24)throw new Error('El tablero admite 24 tarjetas por sesión.');
+    if(this.items.length>=24)throw new Error(tr('El tablero admite 24 tarjetas por sesión.'));
     const node=el('article',type),bar=el('div','bar row'),tag=el('span','tag'),name=el('span','name',title);
     node.tabIndex=0;node.setAttribute('aria-label',title);
     const c={node,type,title,name,x:this.box.clientWidth/2,y:this.box.clientHeight/2,rx:0,ry:0,z:1,spin:.18,tilt:.44};
     tag.append(icon(type==='capture'?'screen':type));bar.append(tag,name);
     if(type==='note'&&payload!==undefined) {
-      bar.append(button('pen','Editar nota',()=>this.edit(c)),button('save','Guardar como Markdown',()=>download(c.content.textContent,c.title)));
+      bar.append(button('pen',phrase('Editar nota'),()=>this.edit(c)),button('save',phrase('Guardar como Markdown'),()=>download(c.content.textContent,c.title)));
     }
-    if(type!=='capture'&&this.discard)bar.append(button('trash','Quitar del tablero',()=>this.discard(c)));
-    bar.append(button('x',type==='capture'?'Cerrar vista':'Ocultar tarjeta',()=>this.hide(c)));
+    if(type!=='capture'&&this.discard)bar.append(button('trash',phrase('Quitar del tablero'),()=>this.discard(c)));
+    bar.append(button('x',type==='capture'?phrase('Cerrar vista'):phrase('Ocultar tarjeta'),()=>this.hide(c)));
     node.append(bar);
     if(type==='mesh'){
       c.content=el('canvas');c.content.width=696;c.content.height=480;c.mesh=payload;
-      node.append(c.content,el('div','meta',payload.f.length.toLocaleString('es-PR')+' triángulos  /  Vista 3D'));
+      const meta=el('div','meta');put(meta,'{0} triángulos  /  Vista 3D',payload.f.length.toLocaleString('es-PR'));node.append(c.content,meta);
     } else if (type==='note'){
       c.content=el('div','note',payload??'');node.append(c.content);
     } else { c.content=payload;node.append(payload); }
@@ -160,17 +170,17 @@ export class Board {
     };
   }
   async importFile(file){
-    if(file.size>8000000)throw new Error('El máximo por archivo es de 8 MB.');
+    if(file.size>8000000)throw new Error(tr('El máximo por archivo es de 8 MB.'));
     const ext=file.name.split('.').pop().toLowerCase();
     if(ext==='md'||ext==='txt'){
-      if(file.size>150000)throw new Error('La nota supera los 150 kB.');
+      if(file.size>150000)throw new Error(tr('La nota supera los 150 kB.'));
       this.add('note',file.name,await file.text());
     }else if(['png','jpeg','jpg','webp'].includes(ext)){
       const img=el('img');img.src=URL.createObjectURL(file);img.alt=file.name;
-      try{await img.decode();if(img.naturalWidth*img.naturalHeight>32000000)throw new Error('Imagen demasiado grande.');this.add('photo',file.name,img);}
+      try{await img.decode();if(img.naturalWidth*img.naturalHeight>32000000)throw new Error(tr('Imagen demasiado grande.'));this.add('photo',file.name,img);}
       finally{URL.revokeObjectURL(img.src);}
     }else if(ext==='obj'||ext==='glb'){
       this.add('mesh',file.name,ext==='obj'?obj(await file.text()):glb(await file.arrayBuffer()));
-    }else throw new Error('Usa MD, TXT, JPG, PNG, WebP, OBJ o GLB.');
+    }else throw new Error(tr('Usa MD, TXT, JPG, PNG, WebP, OBJ o GLB.'));
   }
 }

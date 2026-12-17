@@ -32,7 +32,7 @@ class LayerHost:
         self.inbox = queue.Queue()
         threading.Thread(target=_receive, args=(proc, self.inbox), daemon=True).start()
 
-    def send(self, kind, text, x, y, stop, point=None, armed=None, claim=None):
+    def send(self, kind, text, x, y, stop, point=None, armed=None, claim=None, lang=None):
         if kind not in (*TOOLS, "layer"):
             raise ValueError("Herramienta desconocida.")
         if kind == "mark":
@@ -48,6 +48,8 @@ class LayerHost:
         elif text or point is not None or armed is not None or claim is not None:
             raise ValueError("Solo las etiquetas aceptan texto y posición.")
         packet = {"kind":kind, "text":text, "x":int(x), "y":int(y), "point":point, "armed":armed, "claim":claim}
+        if lang == "en":
+            packet["lang"] = lang  # The bar of the layer speaks Spanish unless it is told otherwise.
         with self.lock:
             if stop.is_set():
                 return "Anotación cancelada."
