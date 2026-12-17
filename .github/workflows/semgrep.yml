@@ -1,0 +1,94 @@
+# Static analysis with Semgrep Community Edition.
+#
+# No Semgrep account, token or repository secret is used, so this is safe to run
+# on pull requests from forks. Nothing about the code is sent to Semgrep: the
+# scan runs on the runner and usage metrics are off. Only the public rule packs
+# are downloaded.
+#
+# - Pull requests: report only findings the pull request introduces, and fail
+#   the check if there are any.
+# - Pushes to main, the weekly schedule and manual runs: scan everything and
+#   send the results to the repository's Security tab. Existing findings do not
+#   fail this job.
+name: Semgrep
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "23 10 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: semgrep-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SEMGREP_RULES: >-
+    p/default
+    p/secrets
+    p/github-actions
+  SEMGREP_SEND_METRICS: "off"
+  # AirPilot requires Python 3.10 or later, so notes about Python 3.6 are noise.
+  SEMGREP_SKIP: python.lang.compatibility.python36.python36-compatibility-Popen2
+
+jobs:
+  new-findings:
+    name: Semgrep (new findings)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the pull request with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned Semgrep
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep"
+          "$RUNNER_TEMP/semgrep/bin/pip" install --quiet --requirement .github/semgrep/requirements.txt
+
+      - name: Scan for findings this pull request introduces
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --error --exclude-rule "$SEMGREP_SKIP" --baseline-commit "$BASE_SHA"
+
+  full-scan:
+    name: Semgrep (full scan)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Needed to send results to the Security tab (code scanning).
+      security-events: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Semgrep
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep"
+          "$RUNNER_TEMP/semgrep/bin/pip" install --quiet --requirement .github/semgrep/requirements.txt
+
+      - name: Scan the whole repository
+        run: |
+          "$RUNNER_TEMP/semgrep/bin/semgrep" scan --exclude-rule "$SEMGREP_SKIP" --sarif --output semgrep.sarif
+
+      - name: Send the results to the Security tab
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep

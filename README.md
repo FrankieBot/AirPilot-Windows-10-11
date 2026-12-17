@@ -1,8 +1,69 @@
-# AirPilot para Windows
+<p align="center">
+  <img src="assets/brand/airpilot-icon.png" width="144" alt="Icono de AirPilot">
+</p>
+
+<h1 align="center">AirPilot para Windows</h1>
+
+<p align="center">
+  <strong>Un copiloto de escritorio que te muestra, encima de tus aplicaciones, dónde está lo que buscas.</strong>
+</p>
+
+<p align="center">
+  Pregunta en español sobre lo que ves, recibe indicaciones dibujadas sobre la pantalla y sigue trabajando debajo de ellas.<br>
+  Pensado para Windows 10 y 11. Tú decides qué se comparte y cuándo se detiene.
+</p>
+
+<p align="center">
+  <img alt="Windows 10 y 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4">
+  <img alt="Estado: prototipo" src="https://img.shields.io/badge/estado-prototipo-orange">
+  <img alt="Python 3.10 o posterior" src="https://img.shields.io/badge/Python-3.10%2B-3776AB">
+  <a href="LICENSE.md"><img alt="Licencia: PolyForm Noncommercial o Small Business" src="https://img.shields.io/badge/licencia-PolyForm%20NC%20%7C%20Small%20Business-6f42c1"></a>
+  <a href="#toda-ayuda-es-bienvenida"><img alt="Pull requests bienvenidos" src="https://img.shields.io/badge/PRs-bienvenidos-brightgreen"></a>
+</p>
+
+<p align="center">
+  <sub><strong>Español</strong> ·
+  <a href="docs/readme/README_en.md">English</a> ·
+  <a href="docs/readme/README_zh.md">简体中文</a> ·
+  <a href="docs/readme/README_hi.md">हिन्दी</a> ·
+  <a href="docs/readme/README_pt-BR.md">Português (Brasil)</a> ·
+  <a href="docs/readme/README_ru.md">Русский</a> ·
+  <a href="docs/readme/README_ja.md">日本語</a> ·
+  <a href="docs/readme/README_de.md">Deutsch</a> ·
+  <a href="docs/readme/README_fr.md">Français</a> ·
+  <a href="docs/readme/README_ko.md">한국어</a> ·
+  <a href="docs/readme/README_ar.md">العربية</a></sub>
+</p>
+
+<p align="center">
+  <a href="#prueba-la-capa-en-un-minuto">Probar la demo</a> ·
+  <a href="#toda-ayuda-es-bienvenida">Colaborar</a> ·
+  <a href="ROADMAP.md">Plan</a> ·
+  <a href="SECURITY.md">Seguridad</a> ·
+  <a href="#licencia">Licencia</a>
+</p>
+
+<p align="center">
+  <a href="assets/readme/airpilot-comercial-en.mp4"><img src="assets/readme/airpilot-comercial.webp" width="880" alt="Animación conceptual de AirPilot, primero en inglés y después en español. Una persona pregunta en voz alta dónde están los subtítulos automáticos y AirPilot se lo señala encima de un editor de video ficticio. Después traduce una reunión, corrige una orden a mitad de tarea y mueve un tablero con las manos."></a>
+</p>
+
+<p align="center">
+  <sub><strong>Visión del proyecto.</strong> Animación conceptual con aplicaciones ficticias: enseña hacia dónde va AirPilot, no lo que hace hoy. Lo que ya está comprobado se explica en el estado del proyecto, más abajo.<br>
+  <strong>Project vision.</strong> A concept animation with made-up apps: it shows where AirPilot is heading, not what it does today.<br>
+  Video completo · Full video: <a href="assets/readme/airpilot-comercial-en.mp4">English</a> · <a href="assets/readme/airpilot-comercial-es.mp4">Español</a></sub>
+</p>
+
+<p align="center">
+  <sub><em>This Spanish README is the reference. The translations are machine-made and may contain errors. Issues and pull requests are welcome in Spanish or English.</em></sub>
+</p>
 
 **Versión 0.3 · 16 de diciembre de 2026**
 
 AirPilot es un asistente independiente de escritorio. Tiene una capa para escribir y dibujar sobre aplicaciones, tareas por pasos, guía visual opcional y un tablero con gestos. No incluye el motor de Skydive, una cuenta de ChatGPT ni código de Friday.
+
+> **Estado del proyecto.** AirPilot es un prototipo en desarrollo. Hoy están comprobadas la demo y las pruebas simuladas. La capa sobre aplicaciones reales, las cuentas conectadas, los sensores y la precisión de la guía todavía no se han validado de extremo a extremo. Los límites comprobados están en [docs/Verificacion.md](docs/Verificacion.md).
+
+> **Toda ayuda es bienvenida.** Reportar un fallo, proponer una idea, corregir un texto o enviar un cambio ayudan por igual, y no hace falta pedir acceso. [Mira cómo colaborar](#toda-ayuda-es-bienvenida).
 
 ## Cuentas IA
 
@@ -75,3 +136,33 @@ Solo el modo con Python necesita un servidor. Este escucha en 127.0.0.1, en un p
 - Los componentes de gestos se guardan localmente en `vendor/hands-0.10.14` y quedan excluidos de Git. Para retirarlos, cierra AirPilot y quita esa carpeta. Haz una copia de tus notas antes de actualizar o sustituir la carpeta del proyecto.
 
 [Comparativa, reseñas y escenarios](docs/Referencias.md) · [Arquitectura, pruebas y límites](docs/Verificacion.md)
+
+## Toda ayuda es bienvenida
+
+AirPilot se construye a la vista de todos y cualquier aporte cuenta, grande o pequeño. No necesitas pedir acceso ni permisos: en GitHub basta con un fork y un pull request.
+
+| Quieres | Cómo hacerlo |
+| --- | --- |
+| Reportar un fallo o proponer una idea | [Abre un issue](https://github.com/FrankieBot/AirPilot-Windows-10-11/issues/new/choose), en español o en inglés. |
+| Enviar un cambio | Haz un fork, trabaja en una rama y abre un pull request. Los pasos están en [CONTRIBUTING.md](CONTRIBUTING.md). |
+| Empezar por algo pequeño | Las tareas pensadas para empezar llevan la etiqueta [good first issue](https://github.com/FrankieBot/AirPilot-Windows-10-11/labels/good%20first%20issue). |
+| Mejorar una traducción | Los README traducidos están en [docs/readme](docs/readme). Son traducciones automáticas: corrige lo que veas y abre un pull request. |
+| Avisar de un problema de seguridad | Hazlo en privado, como explica [SECURITY.md](SECURITY.md). |
+
+**Convenio de colaboración.** En cada pull request, un bot te pide aceptar el [convenio de colaboración](CLA.md) con un comentario de una sola frase, en la que confirmas que leíste la licencia y el convenio y que aceptas sus términos. El bot deja constancia y marca el pull request como aceptado.
+
+- Conservas la autoría y los derechos de tu aporte. Cada pull request queda en GitHub con tu usuario como constancia pública.
+- Le das permiso a 3AiS Co. para publicar tu aporte con el proyecto y licenciarlo, también en licencias comerciales.
+- El convenio no incluye pago y no impide acordar otra cosa por escrito con 3AiS Co.
+- Aceptarlo no cambia tus permisos en el repositorio, ni hace falta: cada cambio entra por pull request y lo revisa el mantenedor.
+
+La convivencia se rige por el [código de conducta](CODE_OF_CONDUCT.md).
+
+## Licencia
+
+AirPilot es de código disponible (*source-available*). No es «open source» según la definición de la Open Source Initiative.
+
+- **Gratis** para uso personal y no comercial, y para empresas con menos de 100 personas y menos de un millón de dólares (USD) de ingresos en el año fiscal anterior, según los límites exactos de las licencias.
+- **Con licencia comercial** para las empresas que igualan o superan cualquiera de esos dos límites. [COMMERCIAL.md](COMMERCIAL.md) explica cómo pedirla.
+
+Los términos que aplican son los de [LICENSE.md](LICENSE.md). Copyright 2026 3AiS Co. El nombre y el icono de AirPilot no se licencian con el código, como explica [assets/brand/README.md](assets/brand/README.md).

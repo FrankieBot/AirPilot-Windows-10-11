@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/FrankieBot/AirPilot-Windows-10-11/security/advisories/new
+    about: Report vulnerabilities privately. Please do not open a public issue for them.
+  - name: Ask a question or share an idea
+    url: https://github.com/FrankieBot/AirPilot-Windows-10-11/discussions
+    about: Questions, ideas and show-and-tell go in Discussions.
+  - name: Ask about a commercial license
+    url: https://github.com/FrankieBot/AirPilot-Windows-10-11/blob/main/COMMERCIAL.md
+    about: Larger companies need a commercial license. This page says who and how to ask.
