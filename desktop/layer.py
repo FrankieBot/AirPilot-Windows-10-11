@@ -5,6 +5,7 @@ COLORS = ("#70f4d0", "#ffd575", "#ff91b7")
 TOOLS = ("mark", "arrow", "box", "draw")
 MAX_HISTORY = 96
 MAX_AGE = 120000  # Milliseconds a frame may steer an automatic mark.
+POINTER = "pointer"  # The person declares the shared screen by pointing at it when confirming.
 REASONS = {
     "twins": "Hay más de un monitor que coincide con el fotograma. AirPilot no puede saber cuál compartiste.",
     "shape": "Ningún monitor coincide con el fotograma. Pudo cambiar la resolución o la escala.",
@@ -12,6 +13,7 @@ REASONS = {
     "layout": "Cambiaron los monitores mientras confirmabas.",
     "stale": "La captura tiene más de dos minutos y la pantalla pudo cambiar.",
     "screens": "Windows no informó la disposición de los monitores.",
+    "claim": "La pantalla que indicaste no coincide con el fotograma. Indica otra o marca a mano.",
 }
 
 
@@ -55,29 +57,80 @@ def layout(value):
     return found
 
 
-def unique(monitors, spec):
-    """The one monitor that can be the captured source. A matching size or shape alone never proves identity,
-    so every attached monitor is compared, in physical and in DPI-scaled pixels, and any tie is refused."""
+def screen_spec(value):
+    """What the person said about the shared screen: nothing, "the one I point at", or a numbered screen of a
+    layout they were shown. Untrusted input. A malformed value is an error, never a doubt with a manual way out."""
+    if value is None or type(value) is str and value == POINTER:
+        return value
+    try:
+        if not isinstance(value, dict) or set(value) != {"number", "layout"}:
+            raise ValueError
+        seen = layout(value["layout"])
+        if type(value["number"]) is not int or not 1 <= value["number"] <= len(seen):
+            raise ValueError
+    except ValueError:
+        raise ValueError("Pantalla no válida.") from None
+    return {"number": value["number"], "layout": [list(m) for m in seen]}
+
+
+def order(monitors):
+    """Screens in reading order: top row first, left to right. A screen joins a row when its middle is above the
+    bottom of the row's first screen. The numbers are AirPilot's own and can differ from Windows Settings."""
+    rest, out = sorted(layout(monitors), key=lambda m: (m[1], m[0])), []
+    while rest:
+        floor = rest[0][3]
+        row = [m for m in rest if (m[1]+m[3])/2 < floor]
+        out += sorted(row, key=lambda m: m[0])
+        rest = [m for m in rest if m not in row]
+    return out
+
+
+def number(monitors, bounds):
+    """The 1-based number of the screen with these bounds, or 0 when it is not attached."""
+    found = [m[:4] for m in order(monitors)]
+    return found.index(tuple(bounds))+1 if tuple(bounds) in found else 0
+
+
+def fits(monitors, spec):
+    """Every attached monitor that can be the captured source, compared in physical and in DPI-scaled pixels."""
     w, h = point_spec(spec)["width"], spec["height"]
     if spec["age"] > MAX_AGE:
         raise Uncertain("stale")
     match = [m[:4] for m in layout(monitors) if any(
         abs((m[2]-m[0])*k - w) <= 2 and abs((m[3]-m[1])*k - h) <= 2 for k in (1, 96/m[4]))]
+    if not match:
+        raise Uncertain("shape")
+    return match
+
+
+def unique(monitors, spec, claim=None):
+    """The one monitor that can be the captured source. A matching size or shape alone never proves identity, so a
+    tie is refused unless the person named the screen, in a layout that still stands, and it is one of the candidates."""
+    claim, match = screen_spec(claim), fits(monitors, spec)
+    if isinstance(claim, dict):
+        if sorted(layout(claim["layout"])) != sorted(layout(monitors)):
+            raise Uncertain("layout")
+        named = order(monitors)[claim["number"]-1][:4]
+        if named not in match:
+            raise Uncertain("claim")
+        return named
     if len(match) != 1:
-        raise Uncertain("twins" if match else "shape")
+        raise Uncertain("twins")
     return match[0]
 
 
-def aim(monitors, cursor, spec, armed=None):
+def aim(monitors, cursor, spec, armed=None, claim=None):
     """Decide where a model point lands, or refuse. Pure: the caller reads Windows and does the drawing.
-    `armed` is the layout seen when the user reviewed the mark. `monitors` is the layout at confirmation."""
+    `armed` is the layout seen when the user reviewed the mark. `monitors` is the layout at confirmation.
+    `claim` is what the person declared. With POINTER, the candidate under the cursor is the declared screen."""
+    claim = screen_spec(claim)
     if armed is not None and sorted(layout(armed)) != sorted(layout(monitors)):
         raise Uncertain("layout")
-    bounds = unique(monitors, spec)
-    left, top, right, bottom = bounds
-    if not (left <= cursor[0] < right and top <= cursor[1] < bottom):
+    inside = lambda m: m[0] <= cursor[0] < m[2] and m[1] <= cursor[1] < m[3]
+    found = [m for m in fits(monitors, spec) if inside(m)][:1] if claim == POINTER else [unique(monitors, spec, claim)]
+    if not found or not inside(found[0]):
         raise Uncertain("aim")
-    return bounds, position(bounds, cursor, spec)
+    return found[0], position(found[0], cursor, spec)
 
 
 def position(bounds, cursor, spec=None):

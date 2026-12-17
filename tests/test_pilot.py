@@ -107,12 +107,38 @@ class ApiTest(unittest.TestCase):
         with patch.object(native,"perform",side_effect=layer.Uncertain("twins")) as act:
             status,body=self.call("/action",{"id":"twins-1234","kind":"mark","value":"X","approve":True,"point":spec})
             self.assertEqual(status,400)
-            self.assertEqual(json.loads(body),{"error":layer.REASONS["twins"],"manual":True})
+            self.assertEqual(json.loads(body),{"error":layer.REASONS["twins"],"manual":True,"code":"twins"})
             self.assertEqual(act.call_args.kwargs,{"point":spec})
         with patch.object(native,"perform",side_effect=ValueError("F8 está ocupado. Libera ese atajo e intenta de nuevo.")):
             status,body=self.call("/action",{"id":"busy-12345","kind":"mark","value":"X","approve":True,"point":spec})
             self.assertEqual(status,400)
             self.assertNotIn("manual",json.loads(body))
+
+    def test_declared_screen_reaches_windows_and_comes_back(self):
+        spec={"x":25,"y":50,"width":1920,"height":1080,"age":0}
+        claim={"number":2,"layout":[[-1920,0,0,1080,96],[0,0,1920,1080,96]]}
+        with patch.object(native,"perform",return_value=native.Placed("Capa activa.",claim)) as act:
+            status,body=self.call("/action",{"id":"named-1234","kind":"mark","value":"X","approve":True,"point":spec,"screen":"pointer"})
+            self.assertEqual(status,200)
+            self.assertEqual(json.loads(body),{"message":"Capa activa.","cancelled":False,"screen":claim})
+            self.assertEqual(act.call_args.kwargs,{"point":spec,"screen":"pointer"})
+        with patch.object(native,"perform",return_value="Capa activa."):
+            status,body=self.call("/action",{"id":"plain-1234","kind":"mark","value":"X","approve":True})
+            self.assertEqual(json.loads(body),{"message":"Capa activa.","cancelled":False})
+
+    def test_screens_route_lists_bounds_and_scale_only(self):
+        desk=[(0,0,1920,1080,96),(-1920,0,0,1080,120)]
+        with patch.object(airpilot.screens,"monitors",return_value=desk) as read:
+            status,body=self.call("/screens")
+            self.assertEqual(status,200)
+            self.assertEqual(json.loads(body),{"screens":[list(m) for m in desk]})
+            read.assert_called_once_with()
+        with patch.object(airpilot.screens,"monitors",side_effect=layer.Uncertain("screens")):
+            status,body=self.call("/screens")
+            self.assertEqual(status,400)
+            self.assertEqual(json.loads(body),{"error":layer.REASONS["screens"],"manual":True,"code":"screens"})
+        self.assertEqual(self.call("/screens",method="GET")[0],404)
+        self.assertEqual(self.call("/screens",headers={"X-AirPilot":"otro"})[0],403)
 
     def test_no_shell_commands(self):
         for kind,value in [("cmd",""),("paint","/etc"),("write","\r"),("write","test\n"),("mark","a"*92),([],None)]:
@@ -236,14 +262,16 @@ class PrivateWindowsFixture(unittest.TestCase):
 class DemoMode(unittest.TestCase):
     def test_demo_isolation(self):
         with airpilot.Pilot(demo=True) as server, patch.object(native,"perform") as act, \
-                patch.object(brain,"request") as req, patch.object(hands,"install") as get:
+                patch.object(brain,"request") as req, patch.object(hands,"install") as get, \
+                patch.object(airpilot.screens,"monitors",return_value=[(0,0,1920,1080,96)]) as read:
             self.assertTrue(server.dispatch("/ping", {})["ok"])
-            for path in ("/action","/ask","/setup-hands","/ready","/models"):
+            for path in ("/action","/ask","/setup-hands","/ready","/models","/screens"):
                 with self.assertRaises(ValueError):
                     server.dispatch(path,{"id":"mock-123","kind":"paint","approve":True})
             act.assert_not_called()
             req.assert_not_called()
             get.assert_not_called()
+            read.assert_not_called()
 
     def test_demo_browser_permissions(self):
         with airpilot.Pilot(demo=True) as server:

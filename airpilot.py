@@ -12,7 +12,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from desktop import brain, hands, native, subscriptions
+from desktop import brain, hands, native, screens, subscriptions
 from desktop.layer import Uncertain
 
 UI = Path(__file__).resolve().parent / "ui"
@@ -68,6 +68,9 @@ class Pilot(ThreadingHTTPServer):
             return {"models": brain.models(data.get("provider", "ollama"))}
         if path == "/ready":
             return {"hands": hands.ready(), "windows": sys.platform == "win32"}
+        if path == "/screens":
+            # Bounds and scale only, so the page can number the screens. No pixels are read.
+            return {"screens": [list(m) for m in screens.monitors()]}
         if path not in {"/action", "/ask", "/setup-hands", "/check-client"}:
             raise ValueError("Ruta desconocida.")
         rid = data.get("id")
@@ -91,8 +94,9 @@ class Pilot(ThreadingHTTPServer):
                 hands.install(signal)
                 return {"hands": hands.ready()}
             args = (data.get("kind"), data.get("value", ""), signal)
-            message = native.perform(*args, point=data["point"]) if "point" in data else native.perform(*args)
-            return {"message":message, "cancelled":signal.is_set() or message.startswith(("Cancelado", "Anotación cancelada"))}
+            message = native.perform(*args, **{key: data[key] for key in ("point", "screen") if key in data})
+            placed = {"screen": message.screen} if isinstance(message, native.Placed) else {}
+            return {"message":message, "cancelled":signal.is_set() or message.startswith(("Cancelado", "Anotación cancelada")), **placed}
         finally:
             with self.lock:
                 self.pending = None
@@ -155,7 +159,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error":"Formato no válido."})
         except ValueError as exc:
             # "manual" tells the page that nothing was drawn and manual placement is still available.
-            return self.reply(400, {"error":str(exc)[:220], **({"manual":True} if isinstance(exc, Uncertain) else {})})
+            doubt = {"manual":True, "code":exc.code} if isinstance(exc, Uncertain) else {}
+            return self.reply(400, {"error":str(exc)[:220], **doubt})
         except Exception:
             return self.reply(500, {"error":"No se pudo completar la operación. Comprueba Windows y vuelve a intentar."})
         self.reply(200, result)

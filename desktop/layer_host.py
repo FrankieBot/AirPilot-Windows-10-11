@@ -5,7 +5,7 @@ import queue
 import subprocess
 import sys
 import threading
-from .layer import REASONS, TOOLS, Uncertain, label_text, layout, point_spec
+from .layer import REASONS, TOOLS, Uncertain, label_text, layout, point_spec, screen_spec
 
 
 def _receive(proc, inbox):
@@ -32,7 +32,7 @@ class LayerHost:
         self.inbox = queue.Queue()
         threading.Thread(target=_receive, args=(proc, self.inbox), daemon=True).start()
 
-    def send(self, kind, text, x, y, stop, point=None, armed=None):
+    def send(self, kind, text, x, y, stop, point=None, armed=None, claim=None):
         if kind not in (*TOOLS, "layer"):
             raise ValueError("Herramienta desconocida.")
         if kind == "mark":
@@ -42,9 +42,12 @@ class LayerHost:
                 raise ValueError("Una ubicación estimada requiere la disposición de los monitores.")
             if armed is not None:
                 armed = [list(m) for m in layout(armed)]
-        elif text or point is not None or armed is not None:
+            claim = screen_spec(claim)
+            if claim is not None and point is None:
+                raise ValueError("Indica la pantalla solo para una ubicación estimada.")
+        elif text or point is not None or armed is not None or claim is not None:
             raise ValueError("Solo las etiquetas aceptan texto y posición.")
-        packet = {"kind":kind, "text":text, "x":int(x), "y":int(y), "point":point, "armed":armed}
+        packet = {"kind":kind, "text":text, "x":int(x), "y":int(y), "point":point, "armed":armed, "claim":claim}
         with self.lock:
             if stop.is_set():
                 return "Anotación cancelada."

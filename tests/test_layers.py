@@ -63,14 +63,14 @@ class Targets(unittest.TestCase):
         self.assertEqual(caught.exception.code, code)
         self.assertEqual(str(caught.exception), FIXTURE["native"][code])
 
-    def mark(self, monitors, cursor, point, armed=None):
+    def mark(self, monitors, cursor, point, armed=None, claim=None):
         """Run the overlay worker's own decision with stand-ins for Tk and Win32."""
         fake = Mock()
         fake.surfaces, fake.color = {}, 0
         fake.root.winfo_reqwidth.return_value, fake.root.winfo_reqheight.return_value = 420, 96
         fake.win.bounds.side_effect = lambda x, y: next(m[:4] for m in monitors if m[0] <= x < m[2] and m[1] <= y < m[3])
         packet = {"kind":"mark","text":"Transcripción","x":cursor[0],"y":cursor[1],"point":point,
-                  "armed":point and [list(m) for m in (armed or monitors)]}
+                  "armed":point and [list(m) for m in (armed or monitors)], "claim":claim}
         with patch.object(overlay,"monitors",return_value=list(monitors)) as seen, patch.object(overlay,"Surface") as surface:
             try:
                 return overlay.Palette.command(fake, packet)
@@ -106,11 +106,13 @@ class Targets(unittest.TestCase):
         self.assertEqual(layer.REASONS, FIXTURE["native"])
         for case in FIXTURE["cases"]:
             with self.subTest(case["name"]):
-                args = (case["monitors"], case["cursor"], case["point"], case.get("armed"))
+                args = (case["monitors"], case["cursor"], case["point"], case.get("armed"), case.get("claim"))
                 if "refuse" in case:
                     self.refused(case["refuse"], layer.aim, *args)
                 else:
                     self.assertEqual(layer.aim(*args), (tuple(case["bounds"]), tuple(case["at"])))
+                    if "number" in case:
+                        self.assertEqual(layer.number(case["monitors"], case["bounds"]), case["number"])
 
     def test_untrusted_layout_fails_closed(self):
         one = [0,0,1920,1080,96]
@@ -174,12 +176,97 @@ class Targets(unittest.TestCase):
             launch.assert_not_called()
 
 
+class Declared(unittest.TestCase):
+    """The person says which of several equal screens is shared, by its number or by pointing at it."""
+    LEFT, MAIN, WIDE = Targets.LEFT, Targets.MAIN, Targets.WIDE
+    TWINS, THREE = (LEFT, MAIN), (LEFT, MAIN, (1920,0,4480,1440,96))
+    refused, mark = Targets.refused, Targets.mark
+
+    def named(self, number, desk=TWINS):
+        return {"number":number, "layout":[list(m) for m in desk]}
+
+    def test_a_named_screen_gets_the_mark_between_twins(self):
+        for number, cursor, bounds in ((1,(-90,130),self.LEFT), (2,(300,400),self.MAIN)):
+            self.mark(self.TWINS, cursor, SPEC, claim=self.named(number))
+            self.assertEqual(self.drawn, [(480,540)])
+            self.surface.assert_called_once_with(self.fake, bounds[:4])
+
+    def test_pointing_at_a_twin_declares_it(self):
+        for cursor, bounds in (((-90,130),self.LEFT), ((300,400),self.MAIN)):
+            self.mark(self.TWINS, cursor, SPEC, claim=layer.POINTER)
+            self.assertEqual(self.drawn, [(480,540)])
+            self.surface.assert_called_once_with(self.fake, bounds[:4])
+
+    def test_cursor_off_the_named_screen_draws_nothing(self):
+        self.refused("aim", self.mark, self.TWINS, (-90,130), SPEC, claim=self.named(2))
+        self.assertEqual(self.drawn, [])
+        self.surface.assert_not_called()
+        self.fake.root.deiconify.assert_not_called()
+
+    def test_named_or_pointed_screen_must_fit_the_frame(self):
+        self.refused("claim", self.mark, self.THREE, (2000,10), SPEC, claim=self.named(3, self.THREE))
+        self.assertEqual(self.drawn, [])
+        self.refused("aim", self.mark, self.THREE, (2000,10), SPEC, claim=layer.POINTER)
+        self.assertEqual(self.drawn, [])
+
+    def test_a_layout_change_voids_what_was_named(self):
+        self.refused("layout", self.mark, self.TWINS, (-90,130), SPEC, claim=self.named(1, self.THREE))
+        self.assertEqual(self.drawn, [])
+        self.refused("layout", self.mark, (self.LEFT,), (-90,130), SPEC, armed=self.TWINS, claim=layer.POINTER)
+        self.assertEqual(self.drawn, [])
+
+    def test_untrusted_declarations_are_rejected(self):
+        one = [0,0,1920,1080,96]
+        for bad in (0, 1, "3", "POINTER", True, [], {}, {"number":1}, {"layout":[one]}, {"number":0,"layout":[one]},
+                    {"number":2,"layout":[one]}, {"number":True,"layout":[one]}, {"number":1.0,"layout":[one]},
+                    {"number":1,"layout":[one],"name":"x"}, {"number":1,"layout":[]}, {"number":1,"layout":[one[:4]]},
+                    {"number":1,"layout":"monitores"}):
+            for call, args in ((layer.screen_spec, (bad,)), (layer.aim, ([one], (5,5), SPEC, None, bad))):
+                with self.assertRaises(ValueError) as caught:
+                    call(*args)
+                self.assertNotIsInstance(caught.exception, layer.Uncertain, bad)
+        self.assertIsNone(layer.screen_spec(None))
+        self.assertEqual(layer.screen_spec("pointer"), layer.POINTER)
+        self.assertEqual(layer.screen_spec({"number":1,"layout":[tuple(one)]}), {"number":1,"layout":[one]})
+
+    def test_screens_are_numbered_in_reading_order(self):
+        for case in FIXTURE["orders"]:
+            with self.subTest(case["name"]):
+                want = [tuple(m) for m in case["order"]]
+                self.assertEqual(layer.order(case["monitors"]), want)
+                self.assertEqual([layer.number(case["monitors"], m[:4]) for m in want], list(range(1, len(want)+1)))
+        self.refused("screens", layer.order, [[0,0,0,0,96]])
+
+    def test_host_forwards_what_the_person_declared(self):
+        host = LayerHost()
+        host.proc = Mock()
+        host.proc.poll.return_value = None
+        host.inbox = Mock()
+        host.inbox.get.return_value = {"message":"ok"}
+        for claim in (self.named(2), layer.POINTER):
+            self.assertEqual(host.send("mark","Nota",10,12,threading.Event(),SPEC,list(self.TWINS),claim), "ok")
+            self.assertEqual(json.loads(host.proc.stdin.write.call_args.args[0])["claim"], claim)
+        host.send("mark","Nota",10,12,threading.Event())
+        self.assertIsNone(json.loads(host.proc.stdin.write.call_args.args[0])["claim"])
+
+    def test_host_rejects_a_declaration_it_cannot_use(self):
+        host, go = LayerHost(), threading.Event()
+        with patch.object(host,"_launch") as launch:
+            for args in (("mark","Nota",1,2,go,None,None,layer.POINTER),
+                         ("mark","Nota",1,2,go,SPEC,[self.MAIN],{"number":2,"layout":[list(self.MAIN)]}),
+                         ("mark","Nota",1,2,go,SPEC,[self.MAIN],"todas"),
+                         ("draw","",1,2,go,None,None,layer.POINTER)):
+                with self.assertRaises(ValueError):
+                    host.send(*args)
+            launch.assert_not_called()
+
+
 class Confirmation(unittest.TestCase):
     """The F8 step with stand-ins. No hotkey is registered and no cursor or display is read."""
     LEFT, MAIN, WIDE = Targets.LEFT, Targets.MAIN, Targets.WIDE
     refused = Targets.refused
 
-    def annotate(self, monitors, point=SPEC, key=True, kind="mark", stop=None, clock=None):
+    def annotate(self, monitors, point=SPEC, key=True, kind="mark", stop=None, clock=None, screen=None):
         self.stop = stop or threading.Event()
         with patch.object(native,"monitors",side_effect=lambda: list(monitors)) as seen, \
                 patch.object(native,"await_target",side_effect=key if callable(key) else lambda stop: key) as f8, \
@@ -187,6 +274,8 @@ class Confirmation(unittest.TestCase):
                 patch.object(native.layer_host,"send",return_value="ok") as send:
             self.seen, self.f8, self.send = seen, f8, send
             extra = {"clock":clock} if clock else {}
+            if screen is not None:
+                extra["screen"] = screen
             return native.annotate(kind, "Transcripción" if kind == "mark" else "", self.stop, point, **extra)
 
     def test_twins_are_refused_before_f8(self):
@@ -231,6 +320,62 @@ class Confirmation(unittest.TestCase):
         stop.set()
         self.assertTrue(self.annotate((self.LEFT,self.WIDE), stop=stop).startswith("Cancelado"))
         self.send.assert_not_called()
+
+    def test_named_twin_waits_for_f8_and_comes_back_with_its_number(self):
+        claim = {"number":1,"layout":[list(self.LEFT),list(self.MAIN)]}
+        ticks = iter((100.0, 101.0))
+        done = self.annotate((self.LEFT,self.MAIN), screen=claim, clock=lambda: next(ticks))
+        self.assertEqual(done, "ok")
+        self.assertEqual(done.screen, claim)
+        self.f8.assert_called_once_with(self.stop)
+        self.send.assert_called_once_with("mark","Transcripción",-90,130,self.stop,{**SPEC,"age":1000},
+                                          [self.LEFT,self.MAIN],claim=claim)
+
+    def test_pointing_at_a_twin_reports_which_screen_it_was(self):
+        done = self.annotate((self.MAIN,self.LEFT), screen=layer.POINTER)
+        self.assertEqual(done, "ok")
+        self.assertEqual(done.screen, {"number":1,"layout":[list(self.MAIN),list(self.LEFT)]})
+        self.assertEqual(self.send.call_args.kwargs, {"claim":layer.POINTER})
+
+    def test_a_drawn_mark_is_never_reported_as_refused(self):
+        # The worker has the last word. If it drew, a disagreement about which screen it was only loses the note.
+        done = self.annotate((self.MAIN, (-2560,0,0,1440,96)), screen=layer.POINTER)
+        self.assertEqual(done, "ok")
+        self.assertFalse(hasattr(done, "screen"))
+        self.send.assert_called_once()
+
+    def test_a_wrong_declaration_is_refused_before_f8(self):
+        three = (self.LEFT, self.MAIN, (1920,0,4480,1440,96))
+        listed = [list(m) for m in three]
+        for code, desk, screen in (("claim", three, {"number":3,"layout":listed}),
+                                   ("layout", (self.LEFT,self.MAIN), {"number":1,"layout":listed}),
+                                   ("shape", ((0,0,100,200,96),), layer.POINTER)):
+            self.refused(code, self.annotate, desk, screen=screen)
+            self.f8.assert_not_called()
+            self.send.assert_not_called()
+
+    def test_a_cancelled_declaration_reports_no_screen(self):
+        self.assertFalse(hasattr(self.annotate((self.LEFT,self.MAIN), screen=layer.POINTER, key=False), "screen"))
+        self.send.assert_not_called()
+        stop = threading.Event()
+        with patch.object(native,"monitors",return_value=[self.LEFT,self.MAIN]), \
+                patch.object(native,"await_target",return_value=True), \
+                patch.object(native,"cursor",return_value=Mock(x=-90,y=130)), \
+                patch.object(native.layer_host,"send",side_effect=lambda *a, **k: stop.set() or "Anotación cancelada."):
+            done = native.annotate("mark","Nota",stop,SPEC,screen=layer.POINTER)
+        self.assertEqual(done, "Anotación cancelada.")
+        self.assertFalse(hasattr(done, "screen"))
+
+    def test_perform_passes_the_declared_screen_only_with_a_point(self):
+        stop = threading.Event()
+        with patch.object(native.sys,"platform","win32"), patch.object(native,"annotate",return_value="ok") as annotate:
+            self.assertEqual(native.perform("mark","Nota",stop,point=SPEC,screen=layer.POINTER), "ok")
+            annotate.assert_called_once_with("mark","Nota",stop,SPEC,screen=layer.POINTER)
+            for extra in ({"screen":layer.POINTER}, {"point":SPEC,"screen":{"number":0,"layout":[]}},
+                          {"point":SPEC,"screen":"todas"}):
+                with self.assertRaises(ValueError):
+                    native.perform("mark","Nota",stop,**extra)
+            annotate.assert_called_once()
 
     def test_perform_keeps_the_point_for_labels_only(self):
         stop = threading.Event()
@@ -429,6 +574,11 @@ class Portable(unittest.TestCase):
     def test_demo_rehearses_ambiguous_targets(self):
         text=offline_demo.build()
         for term in ("Destino de ensayo","Monitor A","Monitor B","Ventana movida","F8 ocupado","Marcar a mano","Repetir la consulta"):
+            self.assertTrue(term in text,term)
+
+    def test_demo_rehearses_naming_the_shared_screen(self):
+        text=offline_demo.build()
+        for term in ("Cuatro pantallas iguales","Pulsa la que compartiste","La recordaré mientras sigas compartiéndola"):
             self.assertTrue(term in text,term)
 
     def test_no_network_or_device_apis(self):

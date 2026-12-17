@@ -250,7 +250,7 @@ class Palette:
             px,py = position(bounds,(x,y))
         else:
             # Decide again right before drawing. A target in doubt never gets an automatic mark.
-            bounds,(px,py) = aim(monitors(),(x,y),packet["point"],packet["armed"])
+            bounds,(px,py) = aim(monitors(),(x,y),packet["point"],packet["armed"],packet["claim"])
         left,top,right,bottom = bounds
         if bounds not in self.surfaces:
             self.surfaces[bounds] = Surface(self,bounds)
