@@ -14,7 +14,9 @@ los nombres y los mensajes de commit van en inglés.*
   verified, and [ROADMAP.md](ROADMAP.md) lists what comes next.
 - **Open an issue first** for anything larger than a small fix, so the approach
   can be agreed before you spend time on it.
-- **Licensing is not final.** See [Licensing of contributions](#licensing-of-contributions).
+- **Read the license terms.** AirPilot is source-available under a
+  noncommercial license, and contributions carry an extra grant to the
+  maintainer. See [Licensing of contributions](#licensing-of-contributions).
 - Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 - Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
 
@@ -104,9 +106,23 @@ use one:
 
 ## Licensing of contributions
 
-AirPilot does not have a published license yet. Until a `LICENSE` file exists in
-this repository, all rights are reserved by the author: you may read the code
-and fork it on GitHub, but you have not been granted the right to use, modify
-or redistribute it elsewhere, and pull requests from outside contributors
-cannot be merged. This section will be replaced with the contribution terms
-when the license is published.
+AirPilot is licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE). You may use, change and share
+it for noncommercial purposes. Any commercial use needs a separate written
+license from the copyright holder named in [NOTICE](NOTICE). This makes AirPilot
+source-available; it is not open source as the Open Source Initiative defines
+the term.
+
+By opening a pull request you confirm that:
+
+1. You wrote the contribution, or you have the right to submit it, and it does
+   not include material whose license conflicts with the project license.
+2. You license your contribution to everyone under the project license.
+3. You also grant the maintainer (FrankieBot) a perpetual, worldwide,
+   non-exclusive, royalty-free, irrevocable license to use, change, sublicense
+   and relicense your contribution under any terms, including commercial ones.
+
+You keep the copyright to your work. The third point is what lets the project
+offer commercial licenses and change its license later without asking every
+past contributor again. If you cannot agree to these terms, open an issue or a
+discussion instead of a pull request.

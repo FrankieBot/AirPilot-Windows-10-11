@@ -14,6 +14,8 @@ published as a release.
 - Issue forms, a pull request template and a code owners file.
 - Semgrep static analysis and dependency review on pull requests.
 - Dependabot updates for the GitHub Actions and tooling the repository uses.
+- A license: PolyForm Noncommercial 1.0.0, with the terms contributions are
+  accepted under.
 
 ## 0.3 · 2026-12-16 · [ce493d9](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d)
 

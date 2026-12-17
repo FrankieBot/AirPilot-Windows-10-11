@@ -21,6 +21,7 @@ Say what you could not verify. A result on Linux or in the demo is not proof of 
 - [ ] The documentation my change affects is updated.
 - [ ] No credentials, tokens, real screenshots, personal paths or other private data are included.
 - [ ] The work is my own, or I list third-party material and its license below.
+- [ ] I agree to the terms in [Licensing of contributions](https://github.com/FrankieBot/AirPilot-Windows-10-11/blob/main/CONTRIBUTING.md#licensing-of-contributions).
 
 ## AI assistance
 
