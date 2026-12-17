@@ -1,0 +1,56 @@
+name: "Documentation improvement"
+description: "Correct or improve instructions, translations and technical documentation."
+labels:
+  - "documentation"
+body:
+  -
+    type: "markdown"
+    attributes:
+      value: "English or Spanish welcome. Use synthetic data only. Do not include real screenshots, credentials, account details, private paths or personal data. For vulnerabilities or consent bypasses, use the [private security reporting route](https://github.com/FrankieBot/AirPilot-Windows-10-11/security/advisories/new), not an issue."
+  -
+    type: "input"
+    id: "location"
+    attributes:
+      label: "Document and section"
+      description: "Repository-relative path, section or link; include revision when known."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "problem"
+    attributes:
+      label: "Problem"
+      description: "What is missing, unclear, stale or incorrect?"
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "proposal"
+    attributes:
+      label: "Proposed correction"
+      description: "Provide proposed wording or evidence from the code. Distinguish verified behavior from plans."
+    validations:
+      required: true
+  -
+    type: "input"
+    id: "language"
+    attributes:
+      label: "Language or translation"
+      description: "Which language is affected? Preserve Spanish UI labels when applicable."
+    validations:
+      required: false
+  -
+    type: "checkboxes"
+    id: "confirmation"
+    attributes:
+      label: "Before submitting"
+      options:
+        -
+          label: "I searched existing issues and pull requests."
+          required: true
+        -
+          label: "This report contains no private data or security vulnerability details."
+          required: true
+        -
+          label: "Proposed tests use synthetic data and simulated clients only."
+          required: true

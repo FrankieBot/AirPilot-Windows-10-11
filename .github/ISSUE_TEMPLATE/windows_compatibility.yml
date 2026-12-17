@@ -1,0 +1,71 @@
+name: "Windows compatibility"
+description: "Report Windows version, monitor, DPI, focus or native-layer compatibility."
+labels:
+  - "bug"
+  - "windows-native"
+body:
+  -
+    type: "markdown"
+    attributes:
+      value: "English or Spanish welcome. Use synthetic data only. Do not include real screenshots, credentials, account details, private paths or personal data. For vulnerabilities or consent bypasses, use the [private security reporting route](https://github.com/FrankieBot/AirPilot-Windows-10-11/security/advisories/new), not an issue."
+  -
+    type: "dropdown"
+    id: "mode"
+    attributes:
+      label: "Execution mode"
+      options:
+        - "Offline demo"
+        - "Local server --demo"
+        - "Preview --preview"
+        - "Experimental mode (previous observation only)"
+        - "Automated tests"
+        - "Not applicable"
+    validations:
+      required: true
+  -
+    type: "input"
+    id: "revision"
+    attributes:
+      label: "Commit and OS build"
+      description: "Commit SHA, Windows 10/11 build, architecture and Python version."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "display"
+    attributes:
+      label: "Display configuration"
+      description: "Synthetic monitor dimensions, arrangement, scaling and DPI; avoid screenshots of your desktop."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "reproduction"
+    attributes:
+      label: "Steps and expected versus observed behavior"
+      description: "Use the demo or own test windows; identify whether drawing or app control is involved."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "scope"
+    attributes:
+      label: "Scope and reproducibility"
+      description: "Single/multiple monitors, focus, scaling, permissions or window type; distinguish measured from assumed."
+    validations:
+      required: true
+  -
+    type: "checkboxes"
+    id: "confirmation"
+    attributes:
+      label: "Before submitting"
+      options:
+        -
+          label: "I searched existing issues and pull requests."
+          required: true
+        -
+          label: "This report contains no private data or security vulnerability details."
+          required: true
+        -
+          label: "Proposed tests use synthetic data and simulated clients only."
+          required: true

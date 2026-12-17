@@ -1,0 +1,56 @@
+name: "Refactoring and technical debt"
+description: "Propose a scoped maintainability improvement without unrelated behavior changes."
+labels:
+  - "enhancement"
+body:
+  -
+    type: "markdown"
+    attributes:
+      value: "English or Spanish welcome. Use synthetic data only. Do not include real screenshots, credentials, account details, private paths or personal data. For vulnerabilities or consent bypasses, use the [private security reporting route](https://github.com/FrankieBot/AirPilot-Windows-10-11/security/advisories/new), not an issue."
+  -
+    type: "input"
+    id: "component"
+    attributes:
+      label: "Component and revision"
+      description: "Repository-relative paths and commit SHA."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "debt"
+    attributes:
+      label: "Technical problem"
+      description: "Explain measurable complexity, duplication, reliability or maintenance impact."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "approach"
+    attributes:
+      label: "Proposed approach and non-goals"
+      description: "Keep the change small; identify interfaces and behavior to preserve."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "verification"
+    attributes:
+      label: "Regression tests and rollback"
+      description: "List expected test coverage, demo regeneration if relevant and safe rollback."
+    validations:
+      required: true
+  -
+    type: "checkboxes"
+    id: "confirmation"
+    attributes:
+      label: "Before submitting"
+      options:
+        -
+          label: "I searched existing issues and pull requests."
+          required: true
+        -
+          label: "This report contains no private data or security vulnerability details."
+          required: true
+        -
+          label: "Proposed tests use synthetic data and simulated clients only."
+          required: true

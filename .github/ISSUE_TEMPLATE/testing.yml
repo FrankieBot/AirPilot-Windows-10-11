@@ -1,0 +1,69 @@
+name: "Testing and QA"
+description: "Propose simulated test coverage or report a reproducible regression."
+labels:
+  - "help wanted"
+body:
+  -
+    type: "markdown"
+    attributes:
+      value: "English or Spanish welcome. Use synthetic data only. Do not include real screenshots, credentials, account details, private paths or personal data. For vulnerabilities or consent bypasses, use the [private security reporting route](https://github.com/FrankieBot/AirPilot-Windows-10-11/security/advisories/new), not an issue."
+  -
+    type: "dropdown"
+    id: "kind"
+    attributes:
+      label: "Type"
+      options:
+        - "Regression"
+        - "Missing coverage"
+        - "Test reliability"
+        - "Demo reproducibility"
+        - "Test documentation"
+    validations:
+      required: true
+  -
+    type: "input"
+    id: "target"
+    attributes:
+      label: "Commit and component"
+      description: "Commit SHA and component under test."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "cases"
+    attributes:
+      label: "Test cases"
+      description: "Inputs, expected output, edge cases and failure conditions; use fake clients and synthetic fixtures."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "commands"
+    attributes:
+      label: "Commands and evidence"
+      description: "Exact commands, platform, pass/fail/skip results if already run, and limitations."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "criteria"
+    attributes:
+      label: "Acceptance criteria"
+      description: "What must pass before this task can be closed?"
+    validations:
+      required: true
+  -
+    type: "checkboxes"
+    id: "confirmation"
+    attributes:
+      label: "Before submitting"
+      options:
+        -
+          label: "I searched existing issues and pull requests."
+          required: true
+        -
+          label: "This report contains no private data or security vulnerability details."
+          required: true
+        -
+          label: "Proposed tests use synthetic data and simulated clients only."
+          required: true
