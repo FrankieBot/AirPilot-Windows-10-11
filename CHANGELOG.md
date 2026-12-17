@@ -28,10 +28,10 @@ published as a release.
   Hindi, Brazilian Portuguese, Russian, Japanese, German, French, Korean and
   Arabic. They are machine translations and the Spanish README stays the
   reference.
-- A 28-second concept animation at the top of the README, looping and silent,
-  linked to the full video in `assets/readme`. It shows the project's goal with
-  made-up applications and says on screen that it is not an available feature
-  yet.
+- A concept animation at the top of the README, looping and silent: 28 seconds
+  in English, then the same 28 seconds in Spanish. It links to the full video
+  in each language in `assets/readme`. It shows the project's goal with made-up
+  applications and says on screen that it is not an available feature yet.
 
 ## 0.3 · 2026-12-16 · [ce493d9](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d)
 

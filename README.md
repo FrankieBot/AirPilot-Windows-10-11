@@ -44,11 +44,13 @@
 </p>
 
 <p align="center">
-  <a href="assets/readme/airpilot-comercial.mp4"><img src="assets/readme/airpilot-comercial.webp" width="880" alt="Animación conceptual de AirPilot. Una persona pregunta en voz alta dónde están los subtítulos automáticos y AirPilot se lo señala encima de un editor de video ficticio. Después traduce una reunión, corrige una orden a mitad de tarea y mueve un tablero con las manos."></a>
+  <a href="assets/readme/airpilot-comercial-en.mp4"><img src="assets/readme/airpilot-comercial.webp" width="880" alt="Animación conceptual de AirPilot, primero en inglés y después en español. Una persona pregunta en voz alta dónde están los subtítulos automáticos y AirPilot se lo señala encima de un editor de video ficticio. Después traduce una reunión, corrige una orden a mitad de tarea y mueve un tablero con las manos."></a>
 </p>
 
 <p align="center">
-  <sub><strong>Visión del proyecto.</strong> Animación conceptual con aplicaciones ficticias: enseña hacia dónde va AirPilot, no lo que hace hoy. Lo que ya está comprobado se explica en el estado del proyecto, más abajo. <a href="assets/readme/airpilot-comercial.mp4">Ver el video completo</a>.</sub>
+  <sub><strong>Visión del proyecto.</strong> Animación conceptual con aplicaciones ficticias: enseña hacia dónde va AirPilot, no lo que hace hoy. Lo que ya está comprobado se explica en el estado del proyecto, más abajo.<br>
+  <strong>Project vision.</strong> A concept animation with made-up apps: it shows where AirPilot is heading, not what it does today.<br>
+  Video completo · Full video: <a href="assets/readme/airpilot-comercial-en.mp4">English</a> · <a href="assets/readme/airpilot-comercial-es.mp4">Español</a></sub>
 </p>
 
 <p align="center">
