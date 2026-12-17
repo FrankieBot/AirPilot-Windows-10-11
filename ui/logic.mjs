@@ -14,11 +14,15 @@ const commands = {
   'open calculator':'calculator','open notepad':'notepad','draw':'draw','reset':'reset',
   'scroll up':'up','scroll down':'down','click':'click','help':'help'
 };
+const counts = {uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9};
 export function parse(text) {
   text = text.trim();
   let key = text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
     .replace(/[.!?]+$/, '').replace(/\s+/g,' ');
   if (Object.hasOwn(commands,key)) return {kind:commands[key],value:''};
+  // «pantalla 3» says which screen is shared. It never opens, captures or changes anything.
+  const shared = key.match(/^(?:es |comparti |comparto |estoy compartiendo )?(?:la |el )?(?:pantalla|monitor) (?:numero )?(principal|[1-9]|1[0-6]|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)$/);
+  if (shared) return {kind:'pick',value:shared[1]==='principal'?'main':String(counts[shared[1]]||shared[1])};
   const pair = text.match(/^(escribe en pantalla|texto en pantalla|escribe|señala|senala|marca|nota|anota|note|type|mark|pregunta|ask)(?:\s*:\s*|\s+)(.+)$/iu);
   if (pair) return {kind:({'escribe en pantalla':'mark','texto en pantalla':'mark',escribe:'write',type:'write','señala':'mark',senala:'mark',
     marca:'mark',mark:'mark',nota:'note',note:'note',anota:'note',pregunta:'ask',ask:'ask'})[pair[1].toLowerCase()], value:pair[2]};

@@ -11,6 +11,10 @@ test('distingue escribir en pantalla de insertar texto en Windows',()=>{
   assert.equal(parse('anotar pantalla').kind,'layer');
   assert.equal(parse('escribe en pantalla').kind,'layer');
 });
+test('indicar la pantalla no se admite dentro de una secuencia',()=>{
+  assert.throws(()=>lines('pantalla 3; nota Revisar'),/Revisa el paso 1/);
+  assert.throws(()=>lines('nota Revisar; pantalla principal'),/Revisa el paso 2/);
+});
 test('la capa queda inactiva hasta armar un trazo',()=>{
   const layer=new InkPad();layer.start(10,10);layer.end(70,60);
   assert.equal(layer.history.length,0);

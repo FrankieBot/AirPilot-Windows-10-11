@@ -9,9 +9,11 @@ import threading
 import tkinter as tk
 
 if __package__:
-    from .layer import COLORS, Ink, label_corner, position
+    from .layer import COLORS, Ink, Uncertain, aim, label_corner, position
+    from .screens import monitors
 else:
-    from layer import COLORS, Ink, label_corner, position
+    from layer import COLORS, Ink, Uncertain, aim, label_corner, position
+    from screens import monitors
 
 KEY = "#070819"
 NAVY = "#111b2b"
@@ -243,9 +245,13 @@ class Palette:
     def command(self, packet):
         self.release()
         x,y,kind = packet["x"],packet["y"],packet["kind"]
-        bounds = self.win.bounds(x,y)
+        if packet["point"] is None:
+            bounds = self.win.bounds(x,y)
+            px,py = position(bounds,(x,y))
+        else:
+            # Decide again right before drawing. A target in doubt never gets an automatic mark.
+            bounds,(px,py) = aim(monitors(),(x,y),packet["point"],packet["armed"],packet["claim"])
         left,top,right,bottom = bounds
-        px,py = position(bounds,(x,y),packet["point"])
         if bounds not in self.surfaces:
             self.surfaces[bounds] = Surface(self,bounds)
         self.active = surf = self.surfaces[bounds]
@@ -278,6 +284,8 @@ class Palette:
             except Exception as e:
                 self.release()
                 response = {"error":str(e) if isinstance(e,ValueError) else "Windows no pudo abrir la capa."}
+                if isinstance(e,Uncertain):
+                    response["code"] = e.code
             print(json.dumps(response),flush=True)
         self.root.after(40,self.poll)
 

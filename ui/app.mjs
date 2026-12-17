@@ -3,13 +3,14 @@ import {taskUI,transform} from './tasks.mjs';
 import {Board,$,icon,el} from './board.mjs';
 import {parse,actions} from './logic.mjs';
 import {Hands,describe,makeTracker} from './gesture.mjs';
+import {POINTER,pointFor,rehearse,scenes,reasons,order,fitting,keep,choose,declare,desktop} from './target.mjs';
 
 const offline=location.protocol==='file:'||document.documentElement.hasAttribute('data-offline');
 const token=offline?null:location.hash.slice(1)||sessionStorage.getItem('pilot');
 const demo=offline||location.pathname==='/demo'||!token;
 if(!offline&&location.hash){history.replaceState({},'',location.pathname);sessionStorage.setItem('pilot',token)}
 let timed=null,epoch=0,busy=false,guide=false,model='',prefs='',language='es-PR',voice=null;
-let feed=null,screenCard=null,cam=null,tracker=null,camId='',camEpoch=0,sharing=0;
+let feed=null,screenCard=null,cam=null,tracker=null,camId='',camEpoch=0,sharing=0,scene='solo',claim=null;
 const camera=$('webcam'),input=$('input'),modal=$('modal'),body=$('body');
 let demoTimer=0;
 let provider=demo?'demo':'ollama',remember=false,conversation=[];
@@ -53,7 +54,7 @@ async function post(path,data={}){
   const res=await fetch('/'+path,{method:'POST',headers:{'X-AirPilot':token,'Content-Type':'application/json'},
     body:JSON.stringify({id:crypto.randomUUID(),...data}),keepalive:path==='stop'||path==='exit'});
   const value=await res.json();
-  if(!res.ok)throw new Error(value.error||'No se pudo procesar la orden.');
+  if(!res.ok)throw Object.assign(new Error(value.error||'No se pudo procesar la orden.'),{manual:value.manual===true,code:value.code});
   return value;
 }
 const errorText=e=>e.name==='NotAllowedError'?'Permiso denegado o selección cancelada.':
@@ -156,6 +157,7 @@ function help(){
     p('Anotar pantalla mantiene las marcas al cambiar de ventana. Elige Texto y pulsa sobre el lugar deseado. Usa flechas, recuadros o lápiz. Al soltar puedes volver a trabajar debajo de las marcas.');
     p('Tareas permite preparar hasta ocho pasos. Puedes pausar y editar los pendientes. Prueba «abre el Bloc de notas y escribe Hola».');
     p('Control reconoce órdenes como «nota revisar propuesta», «abre calculadora», «escribe hola», «sube», «clic», «señala Prueba» y «dibuja». Antes de actuar en otra ventana te pide confirmación.');
+    p('Si tienes varias pantallas iguales, di o escribe «pantalla 2» o «pantalla principal» para indicar cuál compartes. También puedes elegirla en el mapa o señalarla con el cursor al confirmar con F8. AirPilot la recuerda mientras sigas compartiéndola.');
     p('En Cuentas IA, elige un servicio local, ChatGPT con Codex o Claude con Claude Code. Cada consulta externa requiere tu aprobación. La simulación funciona sin conexión.');
     p('Arrastra archivos MD, TXT, PNG, JPG, WebP, OBJ o GLB. Con el ratón puedes arrastrar, ampliar con la rueda y girar con Mayús. Con el teclado usa Tab, flechas, +, − y R.');
     p('Gestos experimentales. Junta índice y pulgar sobre una tarjeta para moverla. Mantén la pinza quieta un segundo y gira la muñeca. Usa dos pinzas para ampliar. Suelta con velocidad para ocultar.');
@@ -170,6 +172,8 @@ function mode(isGuide) {
   $('modeInfo').textContent=guide?((displayModel(provider,model)||'Elegir modelo')+(remember?' · '+conversation.length+'/3':'')):'Órdenes directas';
   $('configModel').hidden=!guide;
   $('tip').textContent=guide?(clients[provider]?(demo?'Simulación sin conexión · No se usará tu cuenta.':'Revisa el envío a '+clients[provider].app+' antes de confirmar.'):feed?'Verás una captura antes de consultar.':(remember?'La guía puede usar los últimos tres turnos de texto.':'La guía recibe una pregunta por turno.')):'Arrastra para mover   ·   Rueda para ampliar   ·   Mayús + arrastre para girar';
+  const told=keep(claim,seen());
+  if(told)$('tip').textContent+='   ·   Compartes la pantalla '+told.number;
   input.placeholder=guide?(feed?'¿Dónde está el control que necesito?':'Escribe una pregunta para '+(clients[provider]?.app||'tu IA local')):'Prueba «nota llamar al cliente» o «abre calculadora»';
   input.focus();
 }
@@ -266,29 +270,80 @@ async function settings(enterGuide=false){
 $('accounts').onclick=()=>settings(true);
 $('control').onclick=()=>mode(false);$('advise').onclick=()=>{mode(true);if(!model)settings()};
 $('settings').onclick=$('configModel').onclick=()=>settings();
-async function action(kind,value='',point=null,target=null) {
+/* `aim` decides, each time it is called, whether a point taken from a capture may still be placed.
+   A refusal draws nothing and comes back as {refused} so the caller can offer manual placement. */
+async function action(kind,value='',aim=null,target=null) {
   if(busy){say('Termina o detén la orden anterior.');return}
   if(kind==='mark'&&(value.length>90||!value.trim()||/[\u0000-\u001f]/.test(value)))throw new Error('Usa una etiqueta de 1 a 90 caracteres.');
+  const found=aim?aim():null;
+  if(found&&!found.point)return {refused:reasons[found.reason]};
+  // Between equal screens the person's word decides: the screen they named, or the one they point at with F8.
+  const revision=epoch,was=found?seen():null,monitors=found?await desk(found.point):null;
+  if(revision!==epoch)return;
+  const said=monitors?choose(monitors,found.point,keep(claim,was)):null;
+  const settle=screen=>{
+    if(!screen||!was)return;
+    claim=keep({share:was.share,width:was.width,height:was.height,number:screen.number,layout:screen.layout},seen());
+    mode(guide);
+  };
+  const forget=code=>{if(code==='layout'||code==='claim'){claim=null;mode(guide)}};
   if(demo&&(layerTools.includes(kind)||kind==='layer')){
+    if(found){
+      let spot;
+      try{spot=rehearse(scene,found.point,said)}
+      catch(e){if(e.manual){forget(e.code);return {refused:e.message}}throw e}
+      settle(spot.screen);
+      say('Ensayo · '+scenes.find(([key])=>key===scene)[1]+(spot.screen?' · pantalla '+spot.screen.number+' recordada':'')+' · punto '+spot.at.join(', ')+
+        ' de '+(spot.bounds[2]-spot.bounds[0])+' × '+(spot.bounds[3]-spot.bounds[1])+' px.',7400);
+    }
     mockAction(kind,value,target);
     return 'Capa de prueba';
   }
   const [title,detail]=actions[kind], targeted=!['notepad','calculator','paint'].includes(kind);
-  const revision=epoch;
   if(!await show(title,demo?'Simular':targeted?'Preparar F8':'Abrir',p=>{
-    p(demo?'Es un ensayo. La orden no saldrá del tablero.':point?
-      'Apunta al mismo monitor compartido y pulsa F8. La posición se estima a partir del fotograma. Confirma que la vista no haya cambiado.':detail);
+    p(demo?'Es un ensayo. La orden no saldrá del tablero.':!aim?detail:
+      said===POINTER?'Hay más de una pantalla igual a la que compartiste. Lleva el cursor a la que compartiste y pulsa F8. AirPilot la recordará mientras sigas compartiéndola. La posición es aproximada.':
+      said?'Lleva el cursor a la pantalla '+said.number+', la que indicaste, y pulsa F8. La posición es aproximada.':
+      'Apunta al monitor que compartiste y pulsa F8. AirPilot dibuja solo si ese es el único monitor que coincide con el fotograma. La posición es aproximada.');
     if(value)body.append(el('pre','',value));
     if(targeted&&!demo)p('Tienes 16 segundos para confirmar en la ventana de destino. Esc cancela.');
   })||revision!==epoch)return;
-  return job(targeted?'Activa el destino y pulsa F8. Esc cancela.':'Abriendo…',async live=>{
-    const result=await post('action',{kind,value,approve:true,...(point?{point}:{})});
+  let refused;
+  const done=await job(targeted?'Activa el destino y pulsa F8. Esc cancela.':'Abriendo…',async live=>{
+    // The capture can end or change while the confirmation is open, so the point is decided again here.
+    const now=aim?aim():null;
+    let result;
+    if(now&&!now.point)refused=reasons[now.reason];
+    else try{result=await post('action',{kind,value,approve:true,...(now?{point:now.point}:{}),...(now&&said?{screen:said}:{})})}
+    catch(e){if(!e.manual||!live())throw e;forget(e.code);refused=e.message}
+    if(refused){say('No se dibujó nada.',3000);return}
     if(!live())return;
     if(demo)mockAction(kind,value,target);
-    say(result.message);
+    settle(result.screen);
+    say(result.message+(said===POINTER&&result.screen?' Recordaré que compartes la pantalla '+result.screen.number+'.':''));
     if(result.cancelled)return;
     return demo?'Simulado':'Enviado · comprueba el resultado';
   });
+  return refused?{refused}:done;
+}
+/* Nothing was drawn. The person places the label by hand or asks again with a new capture. */
+async function fallback(why,tag,question){
+  let again=false;
+  const manual=await show('No se dibujó nada','Marcar a mano',p=>{
+    p(why);
+    const told=keep(claim,seen());
+    if(told)p('Recordé que compartes la pantalla '+told.number+'. Si es otra, dímelo, por ejemplo «pantalla 2», o elígela al mostrar la marca.');
+    p('Puedes colocar la etiqueta con el ratón o repetir la consulta con una captura nueva.');
+    const retry=el('button','','Repetir la consulta');
+    retry.onclick=()=>{again=true;modal.close('no')};
+    body.append(retry);
+  });
+  if(again){
+    mode(true);input.value=question;
+    say(feed?'Revisa la pregunta y pulsa Enviar. Verás la captura nueva antes de consultar.':'Comparte la pantalla otra vez y pulsa Enviar para repetir la consulta.',6500);
+    return;
+  }
+  if(manual)await action('mark',tag);
 }
 $('draw').onclick=()=>action('draw');$('mark').onclick=()=>{mode(false);input.value='señala ';input.focus()};
 $('actions').onclick=async()=>{
@@ -306,11 +361,63 @@ $('actions').onclick=async()=>{
   else action(chosen);
 };
 function endScreen(){
-  sharing++;
+  sharing++;claim=null;
   feed?.srcObject?.getTracks().forEach(t=>t.stop());
   if(screenCard)board.remove(screenCard);
   screenCard=null;feed=null;
   label('screen',demo?'Pantalla de ejemplo':'Compartir pantalla');$('screen').classList.remove('live');mode(guide);
+}
+/* The attached screens as [left, top, right, bottom, dpi]: bounds and scale, never pixels. Null when unknown. */
+async function desk(size){
+  try{return demo?desktop(scene,size).monitors:(await post('screens')).screens}
+  catch{return null}
+}
+/* «pantalla 3». The person says which screen is shared. It stands while that same screen stays shared. */
+async function pick(value){
+  const now=seen();
+  if(now?.surface!=='monitor'){say('Comparte primero una pantalla completa. Después dime cuál es, por ejemplo «pantalla 2».',6500);return}
+  const monitors=await desk(now);
+  if(!monitors){say(reasons.screens);return}
+  claim=keep(declare(monitors,value,now),seen());
+  mode(guide);
+  say(claim?'Entendido. Compartes la pantalla '+claim.number+'. La recordaré mientras sigas compartiéndola.':'La pantalla compartida cambió. Indícala otra vez.',6500);
+}
+/* A small map of the attached screens, numbered in reading order. Only those that fit the frame can be picked. */
+function screenMap(size){
+  const node=el('div','screens'),note=el('p'),map=el('div','map');
+  let monitors=null,picked=0;
+  node.append(note,map);
+  const tell=()=>{
+    note.textContent=picked?'Pantalla '+picked+'. Lleva el cursor a ella al confirmar con F8. Pulsa otra si no es esa.':
+      'Hay varias pantallas iguales. Pulsa la que compartiste, o continúa y señálala con el cursor al confirmar con F8.';
+    [...map.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(picked===i+1)));
+  };
+  const draw=list=>{
+    const state=list?choose(list,size,keep(claim,seen())):null;
+    monitors=list;picked=state&&state!==POINTER?state.number:0;node.hidden=!state;map.replaceChildren();
+    if(!state)return;
+    const left=Math.min(...list.map(m=>m[0])),top=Math.min(...list.map(m=>m[1]));
+    const wide=Math.max(...list.map(m=>m[2]))-left,high=Math.max(...list.map(m=>m[3]))-top,fit=fitting(list,size);
+    map.style.width='min(100%,'+Math.round(Math.min(300,150*wide/high))+'px)';map.style.aspectRatio=wide+' / '+high;
+    order(list).forEach((m,i)=>{
+      const b=el('button','',String(i+1));
+      Object.assign(b.style,{left:(m[0]-left)/wide*100+'%',top:(m[1]-top)/high*100+'%',width:(m[2]-m[0])/wide*100+'%',height:(m[3]-m[1])/high*100+'%'});
+      b.disabled=!fit.includes(m);
+      b.title=b.disabled?'No coincide con el fotograma':'Pantalla '+(i+1)+(m[0]===0&&m[1]===0?' · principal':'');
+      b.onclick=()=>{picked=picked===i+1?0:i+1;tell()};
+      map.append(b);
+    });
+    tell();
+  };
+  return {node,draw,picked:()=>picked,monitors:()=>monitors};
+}
+/* What is shared right now. A point from an earlier capture is placed only while this still matches it. */
+function seen(){
+  if(!feed)return null;
+  if(demo)return {share:sharing,surface:scene==='moved'?'window':'monitor',width:feed.width,height:feed.height};
+  const track=feed.srcObject?.getVideoTracks()[0];
+  if(track?.readyState!=='live')return null;
+  return {share:sharing,surface:track.getSettings().displaySurface||'unknown',width:feed.videoWidth,height:feed.videoHeight};
 }
 async function screen() {
   if(feed){endScreen();return}
@@ -376,8 +483,7 @@ async function ask(text){
   if(board.items.length+(feed?2:1)>24){say('Libera espacio en el tablero antes de consultar.');return}
   let snapshot=feed?capture():null;
   const surface=feed;
-  const fullMonitor=!demo&&feed?.srcObject?.getVideoTracks()[0]?.getSettings()?.displaySurface==='monitor';
-  const ratio=fullMonitor?feed.videoWidth/feed.videoHeight:null;
+  const shot=snapshot?{...seen(),at:performance.now()}:null;
   const queryEpoch=epoch;
   const request={text,model,provider,prefs,remember,history:remember?conversation:[]};
   if(clients[provider]){
@@ -403,16 +509,40 @@ async function ask(text){
       const frame=el('div','frame'),img=el('img'),pin=el('div','pin');
       img.src=snapshot;img.alt='Fotograma consultado';pin.style.left=result.x+'%';pin.style.top=result.y+'%';
       frame.append(img,pin);
-      const holder=el('div'),quick=el('div','quick'),place=el('button','',demo||fullMonitor?'Mostrar en la capa':'Marcar a mano');
+      // Simulator: the same synthetic frame is replayed as the kind of capture the rehearsal picks.
+      const verdict=()=>{
+        const now=seen();
+        return pointFor(demo&&now?{...shot,surface:now.surface}:shot,now,result.x,result.y,performance.now());
+      };
+      const standing=demo?null:verdict().reason;
+      const holder=el('div'),quick=el('div','quick'),place=el('button','',standing?'Marcar a mano':'Mostrar en la capa');
       place.onclick=async()=>{
-        let field;
-        if(!await show('Texto sobre la pantalla','Continuar',p=>{
-          field=entry('Etiqueta','input',result.answer.slice(0,90).replace(/\s+/g,' '),90);
-          p(demo?'La etiqueta quedará visible en el tablero de prueba.':fullMonitor?'Usa el monitor original. Las coordenadas son aproximadas.':'Elige el punto con el ratón y confirma con F8.');
-        }))return;
-        if(!field.value.trim())return;
-        const position=fullMonitor&&feed===surface?{x:result.x,y:result.y,ratio}:null;
-        await action('mark',field.value.trim(),position,pin);
+        try{
+          let field,where;
+          const map=standing?null:screenMap(shot),first=map&&await desk(shot);
+          if(!await show('Texto sobre la pantalla','Continuar',p=>{
+            field=entry('Etiqueta','input',result.answer.slice(0,90).replace(/\s+/g,' '),90);
+            if(demo)where=select('Destino de ensayo',scenes,scene);
+            p(demo?'Ensayo con el mismo fotograma ficticio. Si el destino es dudoso no se dibuja nada y puedes marcar a mano.':
+              standing?reasons[standing]+' Elige el punto con el ratón y confirma con F8.':
+              'AirPilot coloca la marca si un único monitor coincide con el fotograma, o en la pantalla que indiques cuando hay varias iguales, y solo mientras la captura siga vigente. Las coordenadas son aproximadas.');
+            if(map){
+              body.append(map.node);map.draw(first);
+              if(where)where.onchange=()=>map.draw(desktop(where.value,shot).monitors);
+            }
+          }))return;
+          const tag=field.value.trim();
+          if(!tag)return;
+          if(where)scene=where.value;
+          // The map, when shown, is the person's word: the screen they pressed, or none to point at it with F8.
+          // If the share ended or changed meanwhile, nothing is remembered and the point is refused just below.
+          if(map&&!map.node.hidden){
+            try{claim=map.picked()?declare(map.monitors(),String(map.picked()),seen()):null}catch{claim=null}
+            mode(guide);
+          }
+          const done=standing?await action('mark',tag):await action('mark',tag,verdict,pin);
+          if(done?.refused)await fallback(done.refused,tag,text);
+        }catch(e){say(errorText(e))}
       };
       quick.append(place);holder.append(frame,quick);
       const still=board.add('capture','Ubicación estimada',holder);
@@ -430,6 +560,7 @@ async function submit(){
   if(!guide&&kind==='tasks'){tasks.show();return}
   if(tasks.active()){tasks.pause();say('Tarea pausada. Revisa la nueva orden antes de enviarla.');return}
   if(busy){say('Hay una tarea pendiente. Puedes detenerla.');return}
+  if(kind==='pick'){input.value='';await pick(value);return}
   if(guide){await ask(raw);return}
   if(/;|\s+y luego\s+|^abre (?:el )?bloc de notas\s+y\s+escribe\s+/iu.test(raw)){
     tasks.prepare(raw);input.value='';return;
@@ -551,7 +682,7 @@ $('mic').onclick=async()=>{
       endVoice();$('notice').hidden=true;
       const kind=parse(input.value).kind;
       if(kind==='stop'){stop();return}
-      if(guide||kind==='ask'){say('Revisa el dictado y pulsa Enviar.');return}
+      if(kind!=='pick'&&(guide||kind==='ask')){say('Revisa el dictado y pulsa Enviar.');return}
       submit().catch(e=>say(errorText(e)));
     }
   };

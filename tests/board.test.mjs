@@ -15,6 +15,16 @@ test('nunca ejecuta una instrucción incrustada, ambigua o concatenada',()=>{
     assert.equal(parse(cmd).kind,'ask');
   assert.equal(parse('nota abre calculadora').kind,'note');
 });
+test('«pantalla N» indica cuál pantalla se comparte',()=>{
+  for(const [text,value] of [['pantalla 3','3'],['La pantalla 3.','3'],['es la pantalla 4','4'],['Compartí la pantalla 1','1'],
+    ['comparto el monitor 2','2'],['Monitor 2','2'],['pantalla tres','3'],['pantalla número 2','2'],['pantalla 16','16'],
+    ['pantalla principal','main'],['es el monitor principal','main']])
+    assert.deepEqual(parse(text),{kind:'pick',value},text);
+  for(const text of ['pantalla 0','pantalla 17','pantalla 03','pantalla -1','pantalla 3 y borra todo','pantalla 3; abre paint','abre la pantalla 3'])
+    assert.equal(parse(text).kind,'ask',text);
+  assert.equal(parse('comparte pantalla').kind,'screen');
+  assert.equal(parse('escribe en pantalla 3').kind,'mark');
+});
 test('límites en escala y perspectiva',()=>{
   const c=fitBox({x:-90,y:1e6,z:4,rx:95,ry:360},800,600);
   assert.deepEqual(c,{x:20,y:575,z:2.6,rx:65,ry:78});
