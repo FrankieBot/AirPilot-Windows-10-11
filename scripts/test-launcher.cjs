@@ -36,4 +36,4 @@ app.whenReady().then(async()=>{
   assert.deepEqual(issues,[]);
   clearTimeout(timer);
   console.log('Launcher, opt-out, status and mode selection verified using simulated IPC.');win.destroy();app.quit();
-}).catch(e=>{fs.writeFileSync(target,JSON.stringify({error:e.message,issues}));app.exit(1)});
+}).catch(e=>{clearTimeout(timer);console.error('Launcher verification failed:',e.name,e.code || '');app.exit(1)});
