@@ -1,77 +1,67 @@
 # AirPilot para Windows
 
-**Versión 0.3 · 16 de diciembre de 2026**
+**Versión 1.0 · 19 de diciembre de 2026 · 3AiS Co.**
 
-AirPilot es un asistente independiente de escritorio. Tiene una capa para escribir y dibujar sobre aplicaciones, tareas por pasos, guía visual opcional y un tablero con gestos. No incluye el motor de Skydive, una cuenta de ChatGPT ni código de Friday.
+AirPilot es un asistente independiente de escritorio para **Windows 10/11**. Esta versión es una aplicación nativa de escritorio (Electron) que conversa contigo usando **tu suscripción de ChatGPT (Codex)** o **tu suscripción de Claude (Claude Code)**, sin necesidad de API key. No incluye el motor de Skydive, una cuenta de ChatGPT ni código de Friday.
 
-## Cuentas IA
+## Cuentas IA (sin API)
 
-En **Cuentas IA** puedes elegir ChatGPT con Codex o Claude con Claude Code. Los modelos solicitados son GPT-6.3 Astra y Fable 5.2 con razonamiento Max. También puedes elegir Opus 5.5. La simulación permite ensayar ambas opciones sin consultar ninguna cuenta.
+En **⚙ Ajustes** eliges el proveedor:
 
-- Para probarlo abre **Probar.cmd → Cuentas IA**, elige ChatGPT o Claude y pulsa **Guardar → Pantalla de ejemplo → Enviar**. Marca la imagen y la aprobación ficticia antes de simular la consulta.
-- En el modo experimental de Windows, cada programa gestiona su propia sesión. Una consulta real puede consumir cuota o créditos de pago. AirPilot pide autorización para cada consulta externa y deja la imagen desmarcada. El acceso real y la facturación de tus cuentas están pendientes de validación.
-- Consulta [Suscripciones.md](docs/Suscripciones.md) para conocer los pasos, el límite de Fable, los controles de privacidad y las fuentes oficiales.
-
-## Prueba la capa en un minuto
-
-Descarga [AirPilot-Demo.html](./AirPilot-Demo.html) con el botón de descarga de GitHub o extrae el [ZIP completo](https://github.com/FrankieBot/AirPilot-Windows/archive/refs/heads/main.zip). Abre el archivo HTML en Chrome o Edge. También puedes usar **Probar.cmd** en la carpeta extraída.
-
-1. Pulsa **Anotar pantalla**. Aparece un editor ficticio con una marca sobre la transcripción.
-2. Escribe «Revisar el corte», pulsa **Texto** y haz clic en la línea de tiempo. Usa **Flecha**, **Marco** o **Lápiz** y arrastra para dibujar.
-3. Cambia a **Notas** en la barra. Pulsa **Insertar ejemplo** o escribe. Puedes seguir trabajando debajo de las marcas. Arrastra la barra desde la palabra Capa para moverla.
-4. Prueba **Deshacer**, **Limpiar** y **Usar apps**. La X de la barra quita la capa. **Detener** también cancela las tareas.
-5. Pulsa **Tareas → Girar modelo → Revisar pasos → Iniciar**. Pausa, edita los pasos pendientes y continúa. También puedes ensayar «abre el Bloc de notas y escribe Revisar el viernes» en **Control**.
-6. Para ensayar una indicación visual, usa **Pantalla de ejemplo → Enviar → Consultar en local → Mostrar en la capa**. Revisa y edita el texto antes de confirmar.
-
-La demo funciona dentro de la página, sin instalar Python ni conectarse a internet. Los ejemplos de dictado y respuestas se generan a partir de plantillas. El archivo HTML excluye los adaptadores de dispositivos y red. El tablero admite archivos que selecciones manualmente. Guarda las notas que quieras conservar antes de salir.
-
-## Capa nativa de Windows
-
-**Iniciar.cmd** abre el modo experimental de Windows con Python 3.10 o superior, Tk y un navegador reciente. La cámara, la voz y la captura de pantalla empiezan apagadas. Este modo sigue pendiente de validación sobre aplicaciones reales.
-
-- Pulsa **Anotar pantalla**, revisa el aviso, apunta al monitor elegido y presiona **F8**. La capa transparente se sitúa sobre las aplicaciones del escritorio normal. No requiere grabar la pantalla.
-- Desde Control puedes usar «escribe en pantalla Revisar la fecha», «dibuja una flecha» o «dibuja un marco». Confirma con F8 antes de 16 segundos. El límite desde Control es de 90 caracteres por etiqueta y desde la barra es de 160.
-- Cada gesto usa una superficie temporal de entrada. Al soltar el ratón vuelve a poder usarse la aplicación inferior. **Esc**, clic derecho, **Usar apps** o 25 segundos sin terminar cancelan el trazo. La barra ocupa el área donde está situada. Arrástrala desde AirPilot si tapa un control.
-- Las marcas permanecen al cambiar de aplicación. Están ancladas al monitor y no siguen automáticamente al contenido al mover o desplazar una ventana. Repite la activación en otro monitor para cambiar el destino. Se guardan hasta 96 marcas por monitor. **Limpiar** afecta el monitor activo y **Cerrar** retira todas las capas.
-- En **Guía IA** puedes consultar un fotograma aprobado y llevar una sugerencia a la pantalla. Si compartiste todo el monitor se calcula la posición proporcionalmente. Comprueba que sea el mismo monitor y que el contenido no haya cambiado. En una ventana o pestaña indica manualmente el punto. Un cambio de proporción superior al 2 % bloquea la proyección automática.
-- La capa podría no verse en escritorios seguros, ventanas privilegiadas, pantalla completa exclusiva u otras ventanas que se fuercen al frente. El paso de clics, el orden de las ventanas y el uso de monitores con escalas DPI distintas aún deben comprobarse en condiciones reales.
-
-## Tareas y guía
-
-**Tareas** acepta de 1 a 8 órdenes. Usa una por línea, un punto y coma o «y luego». El plan se revisa antes de empezar. Cada acción sobre Windows conserva su propia confirmación. Los clics, las consultas a la IA y la activación de sensores están fuera de las secuencias. Puedes pausar, cambiar lo pendiente u omitir un paso. Una acción ya enviada puede terminar aunque pauses. Cerrar el panel pausa la tarea.
-
-Para usar un modelo local con el modo de Windows, abre **Cuentas IA → Local**, elige el servicio, pulsa **Detectar modelos**, selecciona uno y guarda. Si lo autorizas, la guía reutiliza los últimos tres turnos de texto, con un máximo de 1,200 caracteres por intervención y sin imágenes anteriores. Al cambiar de modelo, desactivar el contexto, pulsar **Olvidar conversación** o **Detener** se elimina este historial. Las tarjetas creadas siguen disponibles hasta retirarlas o cerrar la sesión.
-
-| Función | Cómo usarla | Límite actual |
+| Proveedor | Cómo se conecta | Requisito |
 | --- | --- | --- |
-| Tablero | Arrastra MD, TXT, PNG, JPG, WebP, OBJ o GLB. También puedes usar Importar. | 24 tarjetas por sesión, 8 MB por archivo y 150 kB por nota. GLB usa la primera geometría triangular sin compresión, sin texturas ni animación. |
-| Notas | Escribe «nota Llamar al cliente». Edita con el lápiz y guarda una copia Markdown. | La X oculta. Reunir recupera las ocultas. La papelera quita una tarjeta de la sesión tras confirmar. El archivo original queda intacto. |
-| Control | Prueba «abre calculadora», «abre Paint» o «abre el Bloc de notas». | Se pide confirmación. El servicio no admite comandos de consola ni rutas arbitrarias. |
-| Escribir | Escribe «escribe Buenos días». Confirma, activa el Bloc de notas, coloca el cursor en el editor y pulsa F8. | Una línea de hasta 500 caracteres. Se rechaza una selección activa. Prueba primero con un documento vacío. |
-| Clic y desplazamiento | En Control usa «clic», «sube» o «baja». Activa el destino, apunta con el ratón y pulsa F8. | Clic en Bloc de notas, Paint o Calculadora. Desplazamiento también en Word, Excel, Chrome, Edge, Firefox, Acrobat Reader y LibreOffice. Algunas apps pueden ignorar el mensaje. |
-| Anotación | Escribe «señala Revisar aquí» o «dibuja». Confirma, elige el monitor con el puntero y pulsa F8. | Las marcas persisten hasta retirarlas o cerrar la capa. |
-| Voz | Activa el micrófono tras leer el aviso o dicta en el cuadro con Windows + H. El idioma inicial es español de Puerto Rico. | Una frase por turno. El reconocimiento del navegador puede procesar el audio en línea. Las preguntas se revisan antes de enviar. |
-| Guía IA con suscripción | Elige Codex o Claude Code en **Cuentas IA**. Revisa la sesión en el cliente oficial y el contenido de cada envío. | Uso personal experimental. Puede consumir créditos. Ningún cliente se activa en la demo. |
-| Guía IA local | Elige Ollama en 11434 o un servidor local compatible con Chat Completions en 1234 o 8080. | El modelo aconseja. Su respuesta no activa órdenes. El historial es opcional. No se inicia Ollama ni se descargan modelos de lenguaje automáticamente. |
-| Visión | Elige **Compartir pantalla** y selecciona una ventana de prueba. Prueba Señalar, Traducir, Revisar o CapCut. Revisa la imagen antes de enviarla a un modelo con visión. | Solo un fotograma por consulta. El punto aparece en la copia y puede trasladarse a la capa bajo confirmación. El programa no escucha el audio del sistema ni edita videos. |
-| Manos | Usa **Activar gestos**. La primera vez, autoriza la descarga del motor y permite la cámara. La tecla C fuera de un campo de texto cambia de cámara. | El seguimiento opera dentro del tablero. Hace falta calibrar los umbrales con cámara real. El ratón funciona sin descargas ni cámara. |
+| **ChatGPT (Codex)** | Ejecuta `codex exec` con la sesión local del cliente oficial | `codex login status` debe indicar «Logged in using ChatGPT» |
+| **Claude (Claude Code)** | Ejecuta `claude -p` con la sesión local del cliente oficial | `claude auth status --json` debe indicar `claude.ai` |
+| **API compatible (OpenAI)** | Llama a `/chat/completions` con URL base y clave | Opcional; no es necesario para las suscripciones |
 
-## Gestos y ratón
+- El botón **Comprobar sesión** verifica el cliente elegido sin pedir una inferencia.
+- El **razonamiento** (Bajo, Medio, Alto, Max) y el **modelo** se eligen en Ajustes. En Codex, deja el modelo vacío para usar el predeterminado del cliente (los modelos disponibles dependen del plan; la app avisa si la cuenta no admite el elegido). En Claude se ofrecen Opus 5.5 y Fable 5.2 (requiere plan Max/Ultra; Fable se bloquea si el cliente no identifica un plan Max o Ultra).
+- Cada consulta puede consumir cuota o créditos de tu suscripción. AirPilot no lee credenciales ni almacena tokens: la sesión vive en Codex y en Claude Code. No hay reintentos automáticos ni cambio de proveedor en silencio.
+- Mientras AirPilot responde, el botón de envío se convierte en **■ Detener** para cancelar la consulta en curso.
 
-- **Mover**. Junta índice y pulgar sobre la tarjeta o arrástrala con el ratón.
-- **Girar**. Sostén la pinza casi quieta un segundo y gira la muñeca. Con ratón usa Mayús mientras arrastras.
-- **Ampliar**. Separa ambas pinzas o usa la rueda. Para girar con el teclado, selecciona con Tab y pulsa R.
-- **Apartar**. Suelta la pinza con velocidad. Con ratón, arrastra y suelta rápido cerca del borde.
-- **Reunir**. Acerca rápidamente las palmas abiertas tras separarlas o escribe «ordena».
-- **Atraer**. Apunta a una tarjeta medio segundo con el índice y el pulgar separados, luego cierra el puño.
+Consulta [docs/Suscripciones.md](docs/Suscripciones.md) para el detalle de los clientes, permisos, privacidad y límites.
+
+## Instalar y usar
+
+1. Ejecuta **AirPilot-Setup-1.0.0.exe** (instalador NSIS) y sigue el asistente.
+2. Abre **AirPilot** desde el escritorio o el menú Inicio.
+3. Entra en **⚙ Ajustes**, elige ChatGPT (Codex) o Claude (Claude Code) y pulsa **Comprobar sesión**.
+4. Guarda y escribe tu mensaje en el cuadro inferior. El historial de chats se conserva en el equipo.
+
+La ventana muestra la marca **AirPilot — 3AiS Co.** y el proveedor activo.
+
+## Estructura del proyecto
+
+| Archivo | Función |
+| --- | --- |
+| `main.js` | Proceso principal de Electron: ventana, configuración (`config.json` en los datos de usuario) e IPC. |
+| `preload.js` | Puente seguro (`contextIsolation`) para la interfaz. |
+| `index.html`, `styles.css`, `renderer.js` | Interfaz de chat en español: sesiones, Ajustes, comprobación de sesión, Detener. |
+| `lib/subscriptions.js` | Adaptadores de Codex y Claude Code: búsqueda del ejecutable, entorno limitado, ejecución sin consola, lectura de eventos JSON y traducción de errores. |
+| `lib/api.js` | Proveedor alternativo compatible con OpenAI. |
+| `assets/icon.ico`, `assets/icon.png` | Icono de AirPilot. |
+| `tests/electron-subscriptions.test.mjs` | Pruebas de análisis de respuestas, errores, rutas y entorno. |
+
+### Compilar e instalar desde el código
+
+```powershell
+npm install
+npm run dist        # genera release\AirPilot-Setup-1.0.0.exe (instalador NSIS)
+npm run pack        # genera solo la carpeta release\win-unpacked
+npm start           # abre la app en desarrollo
+node --test tests/electron-subscriptions.test.mjs
+```
+
+La app está pensada para Windows 10/11 x64. El instalador permite elegir carpeta, crea accesos directos en el escritorio y el menú Inicio y se instala por usuario (no requiere administrador).
+
+## Prototipo anterior (Python / navegador)
+
+Los archivos de la versión 0.3 siguen en el repositorio como referencia: `airpilot.py`, `desktop/`, `ui/`, `AirPilot-Demo.html`, `Iniciar.cmd`, `Probar.cmd`, `tests/*.py`, `CLAUDE.md`, [docs/Verificacion.md](docs/Verificacion.md), [docs/Referencias.md](docs/Referencias.md). Ese prototipo incluía capa de anotación, tareas por pasos, tablero y gestos; no es necesario para usar la app de escritorio.
 
 ## Privacidad y parada
 
-Solo el modo con Python necesita un servidor. Este escucha en 127.0.0.1, en un puerto aleatorio. No compartas la dirección de inicio. El tablero conserva las tarjetas en memoria hasta cerrar o recargar. AirPilot no sincroniza el tablero. Las consultas a Codex y Claude Code que apruebes se procesan en la nube. Para enviar una imagen a Codex se crea un JPEG temporal. Los programas externos y el navegador tienen sus propias políticas.
-
-- **Detener** o dos pulsaciones de Esc en un segundo, con el tablero activo, apagan los sensores y cancelan órdenes pendientes. Mientras el control de Windows espera F8, un Esc o 16 segundos sin confirmar cancelan la acción.
-- Detener cierra las capas y descarta la respuesta pendiente. El servicio de IA puede terminar una inferencia ya iniciada. Deshacer una edición realizada corresponde a la aplicación de destino. Nunca pruebes un clic sobre una operación sensible.
-- Para salir usa el botón de encendido. Si cierras la ventana sin salir, el servidor se apaga tras unos tres minutos sin actividad. También puedes cerrar la consola con Ctrl+C. No se crea un servicio de inicio automático.
-- Los componentes de gestos se guardan localmente en `vendor/hands-0.10.14` y quedan excluidos de Git. Para retirarlos, cierra AirPilot y quita esa carpeta. Haz una copia de tus notas antes de actualizar o sustituir la carpeta del proyecto.
-
-[Comparativa, reseñas y escenarios](docs/Referencias.md) · [Arquitectura, pruebas y límites](docs/Verificacion.md)
+- AirPilot no lee archivos de credenciales ni almacena tokens. El texto de la conversación se envía únicamente al cliente que elijas (Codex o Claude Code) y este lo procesa con las políticas de tu cuenta.
+- Los procesos de los clientes se ejecutan en una carpeta temporal que se borra al terminar, sin shell, con un entorno de variables limitado y sin heredar claves de API.
+- **Detener** (■) cancela la consulta local; el proveedor podría completar el procesamiento de una solicitud ya recibida.
+- Los chats se guardan solo en este equipo (almacenamiento local de la ventana); la configuración se guarda en `%APPDATA%\AirPilot\config.json`.
+- AirPilot es para uso personal en el equipo de su titular. Antes de distribuirlo o alojarlo, revisa los términos de OpenAI y Anthropic.
