@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>AirPilot — 3AiS Co.</title>
+  <style>
+    :root { --bg:#0b0d12; --panel:#151923; --border:#1f2633; --text:#e6eaf2; --muted:#8b95a7; --accent:#38bdf8; }
+    * { box-sizing:border-box; }
+    body { margin:0; height:100vh; font-family:"Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; padding:26px 28px; gap:16px; }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .logo { width:42px; height:42px; border-radius:11px; background:linear-gradient(135deg,#38bdf8,#2563eb); display:flex; align-items:center; justify-content:center; font-weight:800; color:#06121f; font-size:22px; }
+    h1 { margin:0; font-size:19px; }
+    p.sub { margin:2px 0 0; font-size:12px; color:var(--muted); }
+    .cards { display:flex; gap:14px; flex:1; }
+    button.card { flex:1; text-align:left; background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:16px; color:var(--text); cursor:pointer; display:flex; flex-direction:column; gap:6px; font-family:inherit; }
+    button.card:hover { border-color:var(--accent); }
+    .card b { font-size:15px; }
+    .card span { font-size:12px; color:var(--muted); line-height:1.45; }
+    .tag { align-self:flex-start; font-size:10px; color:var(--accent); border:1px solid rgba(56,189,248,.35); background:rgba(56,189,248,.08); border-radius:999px; padding:2px 8px; }
+    footer { font-size:11px; color:var(--muted); display:flex; justify-content:space-between; }
+  </style>
+</head>
+<body>
+  <div class="brand">
+    <div class="logo">A</div>
+    <div>
+      <h1>AirPilot</h1>
+      <p class="sub">Asistente de escritorio · 3AiS Co.</p>
+    </div>
+  </div>
+  <div class="cards">
+    <button class="card" onclick="window.airpilot.choose('live')">
+      <span class="tag">NUEVO</span>
+      <b>AirPilot Live</b>
+      <span>Visión continua de la pantalla, acciones de ratón y teclado en tiempo real, anotaciones sobre la pantalla, voz y parada instantánea con Esc.</span>
+    </button>
+    <button class="card" onclick="window.airpilot.choose('original')">
+      <b>AirPilot Clásico</b>
+      <span>La app original: Mi tablero, capa para anotar con F8, tareas, control, guía IA con tus suscripciones, gestos y voz.</span>
+    </button>
+  </div>
+  <footer><span>AirPilot · 3AiS Co.</span><span id="ver"></span></footer>
+</body>
+</html>

@@ -4,6 +4,24 @@
 
 AirPilot es el asistente de escritorio original para **Windows 10/11**: capa para anotar y dibujar sobre las aplicaciones, tareas por pasos, guía visual con IA, tablero con gestos y voz. Esta entrega lo empaqueta como aplicación de Windows con instalador (`AirPilot-Setup-1.1.0.exe`) y sin modo demo: la interfaz y el servidor local son los originales (`airpilot.py`, `desktop/`, `ui/`) y el entorno Python con Tk viaja incluido en el instalador.
 
+
+## AirPilot Live (v2.0)
+
+Al abrir AirPilot puedes elegir entre dos modos: **AirPilot Live** y **AirPilot Clásico** (la app original descrita más abajo).
+
+AirPilot Live añade las capacidades del Skydive de Codex que faltaban:
+
+- **Visión continua de la pantalla**: en cada paso captura la pantalla completa y la envía al modelo como imagen, en bucle hasta terminar (máx. 8 pasos).
+- **Acciones en tiempo real**: clic, doble clic, clic derecho, movimiento, arrastre por rueda, teclado (`ctrl+s`, teclas especiales) y texto Unicode por SendInput, sin confirmación por acción.
+- **Anotaciones gráficas interactivas**: el modelo dibuja cajas, círculos, líneas, flechas y textos sobre una capa transparente siempre encima, sin robar el ratón; la capa se oculta al capturar para no ensuciar la imagen.
+- **Voz y acciones simultáneas**: el botón 🎤 dicta con Windows Speech (reconocedor en-US) y lanza la instrucción; puedes escribir o dictar otra mientras trabaja.
+- **Interrupción y redirección instantánea**: **Esc** o ■ detienen en el acto (se mata la consulta en curso); enviar una instrucción nueva redirige al instante.
+- **Proveedor**: Claude Code (`claude-opus-5-5`, o `claude-fable-5-2` con plan Max/Ultra) o ChatGPT Codex (modelo predeterminado del cliente), usando la suscripción local sin API key. La sesión se comprueba una vez al inicio de cada instrucción (no en cada paso) para bajar la latencia.
+
+Ejemplo: `abre el Bloc de notas y escribe hola` · `busca en Google "clima San Juan"` · `dibuja un círculo alrededor del botón Guardar`.
+
+Límites conocidos: no usa el canal WebRTC reservado de OpenAI (`chatgpt.com/realtime/sd`); cada paso es una consulta al CLI (≈5–15 s según modelo). El dictado de Windows Speech está en inglés; escribe en español si lo prefieres. El overlay solo cubre la pantalla principal.
+
 ## Qué hace
 
 - **Anotar pantalla**: capa transparente sobre las aplicaciones; texto, flecha, marco, lápiz y barra flotante; se confirma con **F8** en el monitor elegido.

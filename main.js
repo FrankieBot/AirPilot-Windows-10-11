@@ -1,17 +1,18 @@
 'use strict';
 /**
  * AirPilot — 3AiS Co. (Windows 10/11)
- * Envoltorio de escritorio: inicia el servidor local de AirPilot (airpilot.py)
- * y abre la interfaz original (tablero, capa, tareas, guía IA) en una ventana de app.
+ * Lanzador: AirPilot Live (nuevo, visión continua + acciones) o AirPilot Clásico (app original).
  */
-const { app, dialog } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const rtc = require('./lib/rtc');
+const live = require('./live_main');
 
 let backend = null;
 let quitting = false;
+let launcher = null;
 
 function backendDir() {
   const roots = [];
@@ -29,6 +30,16 @@ function pythonExe(dir) {
   return 'python';
 }
 
+function backendEnv(dir) {
+  const env = { ...process.env };
+  const tcl = path.join(dir, 'runtime', 'python', 'tcl');
+  if (fs.existsSync(tcl)) {
+    env.TCL_LIBRARY = path.join(tcl, 'tcl8.6');
+    env.TK_LIBRARY = path.join(tcl, 'tk8.6');
+  }
+  return env;
+}
+
 function logPath() {
   return path.join(app.getPath('userData'), 'backend.log');
 }
@@ -41,12 +52,6 @@ function startBackend() {
     return;
   }
   const py = pythonExe(dir);
-  const env = { ...process.env };
-  const tcl = path.join(dir, 'runtime', 'python', 'tcl');
-  if (fs.existsSync(tcl)) {
-    env.TCL_LIBRARY = path.join(tcl, 'tcl8.6');
-    env.TK_LIBRARY = path.join(tcl, 'tk8.6');
-  }
   let out = '';
   try {
     const info = rtc.info();
@@ -54,7 +59,7 @@ function startBackend() {
   } catch { /* sin log */ }
   backend = spawn(py, ['-B', 'airpilot.py'], {
     cwd: dir,
-    env,
+    env: backendEnv(dir),
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -80,16 +85,69 @@ function startBackend() {
   });
 }
 
+function createLauncher() {
+  launcher = new BrowserWindow({
+    width: 600,
+    height: 420,
+    resizable: false,
+    maximizable: false,
+    title: 'AirPilot — 3AiS Co.',
+    icon: path.join(__dirname, 'assets', 'icon.ico'),
+    backgroundColor: '#0b0d12',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  launcher.loadFile(path.join(__dirname, 'launcher.html'));
+  launcher.on('closed', () => {
+    launcher = null;
+    if (!backend && !live.isOpen()) app.quit();
+  });
+}
+
+function liveContext() {
+  return { backendDir: backendDir, pythonExe: pythonExe, backendEnv: backendEnv };
+}
+
+ipcMain.handle('launcher:choose', (_event, mode) => {
+  if (launcher) {
+    const win = launcher;
+    launcher = null;
+    win.destroy();
+  }
+  if (mode === 'original') {
+    startBackend();
+  } else if (mode === 'live') {
+    live.open(liveContext());
+  }
+  return { ok: true };
+});
+
 app.on('before-quit', () => {
   quitting = true;
+  live.close();
   if (backend && backend.exitCode === null) {
     try { backend.kill(); } catch { /* ya salió */ }
   }
 });
 
+app.on('window-all-closed', () => { /* seguir vivo mientras corre el backend original o Live */ });
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => { /* ya está abierta */ });
-  app.whenReady().then(startBackend);
+  app.whenReady().then(() => {
+    const args = process.argv.slice(1);
+    if (args.includes('--live')) {
+      live.open(liveContext());
+    } else if (args.includes('--classic')) {
+      startBackend();
+    } else {
+      createLauncher();
+    }
+  });
 }
