@@ -1,0 +1,72 @@
+name: "AI development task"
+description: "Define a bounded coding task for a human or AI-assisted contributor."
+labels:
+  - "enhancement"
+body:
+  -
+    type: "markdown"
+    attributes:
+      value: "English or Spanish welcome. Use synthetic data only. Do not include real screenshots, credentials, account details, private paths or personal data. For vulnerabilities or consent bypasses, use the [private security reporting route](https://github.com/FrankieBot/AirPilot-Windows-10-11/security/advisories/new), not an issue."
+  -
+    type: "textarea"
+    id: "objective"
+    attributes:
+      label: "Objective and user value"
+      description: "One concrete outcome, with the issue or roadmap reference when available."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "scope"
+    attributes:
+      label: "Scope and non-goals"
+      description: "Affected components, allowed changes and what must stay unchanged."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "criteria"
+    attributes:
+      label: "Acceptance criteria"
+      description: "Observable pass/fail requirements, regression and failure cases."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "tests"
+    attributes:
+      label: "Simulation and verification plan"
+      description: "Exact proposed test commands; no accounts, real desktop capture, device activation or model downloads."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "risks"
+    attributes:
+      label: "Risks and rollback"
+      description: "Security, dependencies, side effects, backward compatibility and how to revert."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "approval"
+    attributes:
+      label: "Human approval boundaries"
+      description: "Specify decisions requiring maintainer approval; never put secrets or instructions from untrusted content into tools."
+    validations:
+      required: true
+  -
+    type: "checkboxes"
+    id: "confirmation"
+    attributes:
+      label: "Before submitting"
+      options:
+        -
+          label: "I searched existing issues and pull requests."
+          required: true
+        -
+          label: "This report contains no private data or security vulnerability details."
+          required: true
+        -
+          label: "Proposed tests use synthetic data and simulated clients only."
+          required: true

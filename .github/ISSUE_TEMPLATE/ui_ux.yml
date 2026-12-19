@@ -1,0 +1,70 @@
+name: "UI, UX and accessibility"
+description: "Improve interaction, accessibility, labels or visual clarity."
+labels:
+  - "enhancement"
+body:
+  -
+    type: "markdown"
+    attributes:
+      value: "English or Spanish welcome. Use synthetic data only. Do not include real screenshots, credentials, account details, private paths or personal data. For vulnerabilities or consent bypasses, use the [private security reporting route](https://github.com/FrankieBot/AirPilot-Windows-10-11/security/advisories/new), not an issue."
+  -
+    type: "dropdown"
+    id: "mode"
+    attributes:
+      label: "Execution mode"
+      options:
+        - "Offline demo"
+        - "Local server --demo"
+        - "Preview --preview"
+        - "Experimental mode (previous observation only)"
+        - "Automated tests"
+        - "Not applicable"
+    validations:
+      required: true
+  -
+    type: "input"
+    id: "area"
+    attributes:
+      label: "Affected screen or control"
+      description: "Identify the component, control, keyboard shortcut or Spanish UI label."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "problem"
+    attributes:
+      label: "User problem"
+      description: "Describe the affected task and expected outcome."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "proposal"
+    attributes:
+      label: "Proposed behavior"
+      description: "Include keyboard access, focus, contrast or scaling where relevant; synthetic mockups only."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "criteria"
+    attributes:
+      label: "Acceptance criteria"
+      description: "Specify observable behavior, cancellation and regression checks."
+    validations:
+      required: true
+  -
+    type: "checkboxes"
+    id: "confirmation"
+    attributes:
+      label: "Before submitting"
+      options:
+        -
+          label: "I searched existing issues and pull requests."
+          required: true
+        -
+          label: "This report contains no private data or security vulnerability details."
+          required: true
+        -
+          label: "Proposed tests use synthetic data and simulated clients only."
+          required: true
