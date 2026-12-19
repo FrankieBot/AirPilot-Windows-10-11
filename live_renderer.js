@@ -5,6 +5,8 @@ const logEl = $('#log');
 const frameEl = $('#frame');
 const input = $('#instruction');
 let busy = false;
+let question = null; // pregunta de permiso que está en pantalla
+let countdown = null;
 
 function addLine(kind, text) {
   const div = document.createElement('div');
@@ -20,12 +22,36 @@ function setBusy(value) {
   statusEl.classList.toggle('on', value);
 }
 
-function describeAction(a) {
-  if (a.text) return a.t + ' "' + a.text + '"';
-  if (a.keys) return a.t + ' ' + a.keys;
-  if (a.t === 'click' || a.t === 'move') return a.t + ' (' + a.x + ',' + a.y + ')';
-  if (a.t === 'scroll') return 'scroll ' + a.dy;
-  return a.t;
+function showUsage(usage) {
+  if (!usage || !usage.hour || !usage.day) return;
+  $('#usage').textContent = 'Consultas: ' + usage.hour.used + '/' + usage.hour.limit + ' esta hora · ' + usage.day.used + '/' + usage.day.limit + ' en 24 h';
+}
+
+/** Muestra la pregunta de permiso, o la retira con null. El texto llega del modelo: siempre va como texto. */
+function showQuestion(view) {
+  clearInterval(countdown);
+  countdown = null;
+  question = view || null;
+  $('#confirm').hidden = !question;
+  if (!question) return;
+  $('#confirmTitle').textContent = question.title;
+  $('#confirmReason').textContent = question.reason;
+  $('#confirmDetail').textContent = question.detail || '';
+  $('#confirmDetail').hidden = !question.detail;
+  $('#allow').textContent = question.key ? 'Permitir (F8)' : 'Permitir';
+  let left = question.seconds;
+  const tick = () => {
+    $('#confirmHint').textContent = (question.key ? 'F8 permite desde cualquier ventana. ' : 'F8 está ocupada por otro programa: contesta con estos botones. ') +
+      'Si no contestas, no se hace. Quedan ' + left + ' s.';
+  };
+  tick();
+  countdown = setInterval(() => { left = Math.max(0, left - 1); tick(); }, 1000);
+  // La pregunta, ya con su texto, encoge el registro: que siga mostrando lo último que hizo AirPilot.
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function answer(allow) {
+  if (question) window.liveApi.confirm({ id: question.id, allow: allow });
 }
 
 window.liveApi.onEvent((ev) => {
@@ -33,12 +59,15 @@ window.liveApi.onEvent((ev) => {
   if (ev.type === 'status') { statusEl.textContent = ev.text || ''; }
   else if (ev.type === 'say') { addLine('say', ev.text); }
   else if (ev.type === 'error') { addLine('error', ev.text); }
+  else if (ev.type === 'notice') { addLine('info', ev.text); }
   else if (ev.type === 'frame') { frameEl.src = 'data:image/jpeg;base64,' + ev.frame; }
-  else if (ev.type === 'actions') {
+  else if (ev.type === 'action') {
     setBusy(true);
     statusEl.textContent = 'Ejecutando…';
-    addLine('act', '▶ ' + ev.actions.map(describeAction).join(' · '));
-  } else if (ev.type === 'done') { setBusy(false); statusEl.textContent = 'Listo'; }
+    addLine('act', '▶ ' + ev.text);
+  } else if (ev.type === 'usage') { showUsage(ev); }
+  else if (ev.type === 'confirm') { showQuestion(ev.request); }
+  else if (ev.type === 'done') { setBusy(false); statusEl.textContent = 'Listo'; }
   else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; }
 });
 
@@ -52,32 +81,75 @@ async function send() {
   if (res && !res.ok) {
     addLine('error', res.error || 'No se pudo iniciar.');
     setBusy(false);
+  } else {
+    setBusy(true); // la instrucción anterior ya avisó que se detuvo; esta sigue en marcha
   }
+}
+
+async function checkMicrophone() {
+  const res = await window.liveApi.voiceCheck();
+  const box = $('#micWarning');
+  box.textContent = (res && res.warning) || '';
+  box.hidden = !box.textContent;
 }
 
 $('#send').addEventListener('click', send);
 $('#stop').addEventListener('click', () => { window.liveApi.stop(); statusEl.textContent = 'Deteniendo…'; });
 $('#clear').addEventListener('click', () => window.liveApi.clear());
+$('#allow').addEventListener('click', () => answer(true));
+$('#deny').addEventListener('click', () => answer(false));
 $('#voice').addEventListener('click', async () => {
-  statusEl.textContent = 'Escuchando… (habla en inglés)';
-  const res = await window.liveApi.voice();
-  if (res && res.ok) { input.value = res.text; send(); }
-  else { addLine('error', (res && res.error) || 'No se entendió el dictado.'); statusEl.textContent = 'Listo'; }
+  const button = $('#voice');
+  button.disabled = true;
+  try {
+    const res = await window.liveApi.voice();
+    if (res && res.ok) {
+      input.value = res.text;
+      if (res.review) {
+        statusEl.textContent = 'Revisa la frase y pulsa Enter';
+        input.focus();
+      } else {
+        send();
+      }
+    } else {
+      addLine('error', (res && res.error) || 'No se entendió el dictado.');
+      if (!busy) statusEl.textContent = 'Listo';
+    }
+  } finally {
+    button.disabled = false;
+  }
 });
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.liveApi.stop(); });
 
 async function init() {
-  const cfg = await window.liveApi.getConfig();
-  const provider = $('#provider');
-  const model = $('#model');
-  provider.value = cfg.provider || 'claude';
-  model.value = cfg.model || '';
-  $('#effort').value = cfg.effort || 'max';
-  const save = () => window.liveApi.setConfig({ provider: provider.value, model: model.value, effort: $('#effort').value });
-  provider.addEventListener('change', save);
-  model.addEventListener('change', save);
-  $('#effort').addEventListener('change', save);
-  addLine('info', 'AirPilot Live listo. Escribe o dicta una instrucción; Esc detiene y una nueva instrucción redirige al instante.');
+  const fields = {
+    provider: $('#provider'), model: $('#model'), effort: $('#effort'), mode: $('#mode'),
+    pace: $('#pace'), voiceLanguage: $('#voiceLanguage'), perHour: $('#perHour'), perDay: $('#perDay')
+  };
+  const fill = (cfg) => {
+    fields.provider.value = cfg.provider || 'claude';
+    fields.model.value = cfg.model || '';
+    fields.effort.value = cfg.effort || 'max';
+    fields.mode.value = cfg.mode || 'act';
+    fields.pace.value = String(cfg.paceMs || 400);
+    fields.voiceLanguage.value = cfg.voiceLanguage || 'es';
+    fields.perHour.value = String(cfg.limits ? cfg.limits.perHour : '');
+    fields.perDay.value = String(cfg.limits ? cfg.limits.perDay : '');
+  };
+  const save = async () => {
+    fill(await window.liveApi.setConfig({
+      provider: fields.provider.value, model: fields.model.value, effort: fields.effort.value, mode: fields.mode.value,
+      paceMs: Number(fields.pace.value), voiceLanguage: fields.voiceLanguage.value,
+      limits: { perHour: Number(fields.perHour.value), perDay: Number(fields.perDay.value) }
+    }));
+    showUsage(await window.liveApi.usage());
+  };
+  fill(await window.liveApi.getConfig());
+  for (const field of Object.values(fields)) field.addEventListener('change', save);
+  fields.voiceLanguage.addEventListener('change', checkMicrophone);
+  showUsage(await window.liveApi.usage());
+  addLine('info', 'AirPilot Live listo. Escribe o dicta una instrucción. Mientras AirPilot actúa, Esc lo detiene desde cualquier ventana; lo delicado espera tu F8.');
+  checkMicrophone();
 }
 init();
