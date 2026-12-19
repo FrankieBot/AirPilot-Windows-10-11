@@ -10,6 +10,9 @@ const { spawn } = require('node:child_process');
 const rtc = require('./lib/rtc');
 const live = require('./live_main');
 
+const { createUpdater, EVERY } = require('./lib/updates');
+const { environment } = require('./lib/subscriptions');
+let updates;
 let backend = null;
 let quitting = false;
 let launcher = null;
@@ -27,11 +30,12 @@ function backendDir() {
 function pythonExe(dir) {
   const bundled = path.join(dir, 'runtime', 'python', 'python.exe');
   if (fs.existsSync(bundled)) return bundled;
-  return 'python';
+  return app.isPackaged ? bundled : 'python';
 }
 
 function backendEnv(dir) {
-  const env = { ...process.env };
+  const env = environment();
+  env.PYTHONUTF8 = '1';
   const tcl = path.join(dir, 'runtime', 'python', 'tcl');
   if (fs.existsSync(tcl)) {
     env.TCL_LIBRARY = path.join(tcl, 'tcl8.6');
@@ -52,34 +56,25 @@ function startBackend() {
     return;
   }
   const py = pythonExe(dir);
-  let out = '';
   try {
     const info = rtc.info();
-    fs.writeFileSync(logPath(), 'AirPilot ' + app.getVersion() + ' · ' + (info.ok ? info.detail : info.error) + '\n');
+    fs.writeFileSync(logPath(), 'AirPilot ' + app.getVersion() + ' · ' + (info.ok ? 'RTC disponible' : 'RTC no disponible') + '\n');
   } catch { /* sin log */ }
   backend = spawn(py, ['-B', 'airpilot.py'], {
     cwd: dir,
     env: backendEnv(dir),
     windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe']
+    stdio: 'ignore'
   });
-  const collect = (chunk) => {
-    const text = chunk.toString('utf8');
-    out += text;
-    if (out.length > 4000) out = out.slice(-2000);
-    try { fs.appendFileSync(logPath(), text); } catch { /* sin log */ }
-  };
-  backend.stdout.on('data', collect);
-  backend.stderr.on('data', collect);
-  backend.on('error', (err) => {
-    dialog.showErrorBox('AirPilot', 'No se pudo iniciar AirPilot: ' + err.message);
+  backend.on('error', () => {
+    dialog.showErrorBox('AirPilot', 'No se pudo iniciar el componente de escritorio.');
     app.quit();
   });
   backend.on('exit', (code) => {
     backend = null;
     if (quitting) return;
     if (code) {
-      dialog.showErrorBox('AirPilot', 'AirPilot se cerró con un error (código ' + code + ').\n\n' + out.slice(-1200));
+      dialog.showErrorBox('AirPilot', 'AirPilot se cerró con un error (código ' + code + ').');
     }
     app.quit();
   });
@@ -88,7 +83,8 @@ function startBackend() {
 function createLauncher() {
   launcher = new BrowserWindow({
     width: 600,
-    height: 420,
+    height: 490,
+    useContentSize: true,
     resizable: false,
     maximizable: false,
     title: 'AirPilot — 3AiS Co.',
@@ -101,8 +97,12 @@ function createLauncher() {
       nodeIntegration: false
     }
   });
+  const win = launcher;
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', event => event.preventDefault());
   launcher.loadFile(path.join(__dirname, 'launcher.html'));
   launcher.on('closed', () => {
+    if (launcher !== win) return;
     launcher = null;
     if (!backend && !live.isOpen()) app.quit();
   });
@@ -112,7 +112,37 @@ function liveContext() {
   return { backendDir: backendDir, pythonExe: pythonExe, backendEnv: backendEnv };
 }
 
-ipcMain.handle('launcher:choose', (_event, mode) => {
+function isLauncher(event) {
+  return Boolean(launcher && !launcher.isDestroyed() && event.sender === launcher.webContents &&
+    event.senderFrame === launcher.webContents.mainFrame);
+}
+
+function startUpdates() {
+  updates = createUpdater({
+    directory: path.join(app.getPath('userData'), 'updates'),
+    version: app.getVersion(),
+    supported: app.isPackaged && process.platform === 'win32' && process.arch === 'x64',
+    changed: status => {
+      if (launcher && !launcher.isDestroyed()) launcher.webContents.send('updates:state', status);
+    }
+  });
+  ipcMain.handle('updates:status', event => isLauncher(event) ? updates.status() : null);
+  ipcMain.handle('updates:enabled', (event, enabled) => {
+    if (!isLauncher(event) || typeof enabled !== 'boolean') return null;
+    try { return updates.setEnabled(enabled); } catch { return null; }
+  });
+  ipcMain.handle('updates:check', event => isLauncher(event) ? updates.check() : null);
+  const first = setTimeout(() => void updates.check(), 4000);
+  const periodic = setInterval(() => void updates.check(), EVERY);
+  app.once('quit', (_event, code) => {
+    clearTimeout(first);
+    clearInterval(periodic);
+    updates.onQuit(code);
+  });
+}
+
+ipcMain.handle('launcher:choose', (event, mode) => {
+  if (!isLauncher(event) || !['live', 'original'].includes(mode)) return { ok: false };
   if (launcher) {
     const win = launcher;
     launcher = null;
@@ -141,6 +171,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => { /* ya está abierta */ });
   app.whenReady().then(() => {
+    startUpdates();
     const args = process.argv.slice(1);
     if (args.includes('--live')) {
       live.open(liveContext());

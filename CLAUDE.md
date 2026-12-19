@@ -1,16 +1,16 @@
 # AirPilot para Windows · Guía de continuidad para Claude Code
 
-**Frankie (FrankieBot)** · Español de Puerto Rico · 16 de diciembre de 2026
+**Referencia histórica del prototipo 0.3** · Español de Puerto Rico · 16 de diciembre de 2026
 
-**Repositorio privado** [FrankieBot/AirPilot-Windows](https://github.com/FrankieBot/AirPilot-Windows) · **Rama base** `main` · **Versión revisada** [0.3 · ce493d9](https://github.com/FrankieBot/AirPilot-Windows/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d)
+El repositorio público vigente es [FrankieBot/AirPilot-Windows-10-11](https://github.com/FrankieBot/AirPilot-Windows-10-11). Usa `package.json`, el README y el código de la versión correspondiente como referencia actual. Revisa [Actualizaciones](docs/Actualizaciones.md) antes de modificar el instalador o proponer una publicación. Excluye información privada, credenciales, capturas e inventarios de equipos de todos los commits y artefactos.
 
 ## 1. Empieza aquí
 
-Frankie quiere un asistente personal para Windows que le permita pedir ayuda en español sobre lo que ve, recibir indicaciones dibujadas **encima de las aplicaciones abiertas**, corregir una tarea mientras trabaja y aprovechar sus suscripciones de ChatGPT y Claude. El tablero espacial y los gestos toman como referencia Friday. El recorrido prioritario es encontrar un control en un editor de video, señalarlo sin alterar el proyecto y seguir usando el editor debajo de las marcas.
+El objetivo inicial era un asistente personal para Windows que le permita pedir ayuda en español sobre lo que ve, recibir indicaciones dibujadas **encima de las aplicaciones abiertas**, corregir una tarea mientras trabaja y aprovechar sus suscripciones de ChatGPT y Claude. El tablero espacial y los gestos toman como referencia Friday. El recorrido prioritario es encontrar un control en un editor de video, señalarlo sin alterar el proyecto y seguir usando el editor debajo de las marcas.
 
 **Estado real.** Hay un prototipo funcional, una demo portátil y adaptadores experimentales. Las 100 pruebas de referencia pasaron en modo aislado. La capa sobre aplicaciones reales, las cuentas conectadas, los sensores y la precisión de la guía siguen sin validación de extremo a extremo. No declares equivalencia con Skydive ni un porcentaje de avance sin mediciones.
 
-**Frankie indicó «Usa solo pruebas simuladas por ahora».** Desarrolla con imágenes sintéticas, clientes falsos y ventanas propias de prueba. Esta instrucción cubre las pruebas de AirPilot. No lances desde la app otro Claude Code, Codex, Ollama o Qwen, ni consultes sesiones reales, actives cámara o micrófono, captures el escritorio, descargues modelos o consumas cuota sin autorización posterior. No se han autorizado compras, publicación pública ni cambios en cuentas.
+**Usa pruebas simuladas.** Desarrolla con imágenes sintéticas, clientes falsos y ventanas propias de prueba. Esta instrucción cubre las pruebas de AirPilot. No lances desde la app otro Claude Code, Codex, Ollama o Qwen, ni consultes sesiones reales, actives cámara o micrófono, captures el escritorio, descargues modelos o consumas cuota sin autorización posterior. Solicita autorización expresa para compras, versiones públicas o cambios de cuenta.
 
 **Primer encargo recomendado.** Sigue el apartado 5 y resuelve la ambigüedad entre monitores antes de ampliar el control del escritorio. Mantén la versión anterior recuperable. Trabaja sobre el repositorio existente. Si recibes solo este archivo, busca primero una copia local del repositorio y solicita acceso únicamente si no lo tienes. Evita crear un segundo proyecto o sobrescribir archivos locales.
 
@@ -18,8 +18,8 @@ Frankie quiere un asistente personal para Windows que le permita pedir ayuda en 
 
 1. Identifica la raíz, la rama, el último commit y cambios locales. Si la versión es posterior a la indicada aquí, contrasta las diferencias y conserva el trabajo existente. Nunca restaures la rama a este commit solo para coincidir con la guía.
 2. Lee [README.md](README.md) para los flujos, [Verificacion.md](docs/Verificacion.md) para los límites comprobados, [Suscripciones.md](docs/Suscripciones.md) para las cuentas y [Referencias.md](docs/Referencias.md) para la investigación. Si una explicación y el código difieren, reproduce la diferencia y corrige la documentación.
-3. Ejecuta la línea base antes de cambiar código. Aísla el trabajo en una rama pequeña, por ejemplo `feat/overlay-target-validation`, si no existe una rama de trabajo acordada. Respeta los cambios ajenos, revisa el diff y conserva el repositorio privado.
-4. Sigue las instrucciones de Frankie sobre investigación. Primero revisa los documentos y la base interna disponible. Los enlaces de este archivo son referencias y pistas de investigación. Para investigación externa nueva, espera una solicitud explícita. No envíes código privado ni capturas a buscadores.
+3. Ejecuta la línea base antes de cambiar código. Aísla el trabajo en una rama pequeña, por ejemplo `feat/overlay-target-validation`, si no existe una rama de trabajo acordada. Respeta los cambios ajenos, revisa el diff y mantén los datos privados fuera del repositorio.
+4. Sigue las instrucciones del mantenedor sobre investigación. Primero revisa los documentos y la base interna disponible. Los enlaces de este archivo son referencias y pistas de investigación. Para investigación externa nueva, espera una solicitud explícita. No envíes código privado ni capturas a buscadores.
 
 ## 2. Arranque y pruebas reproducibles
 
@@ -49,9 +49,9 @@ En Windows, con Python 3.14.0 y Node 24.12.0, se repitieron **72 pruebas Python 
 
 | Versión | Entrega acumulada |
 | --- | --- |
-| [0.1 · d91d45f](https://github.com/FrankieBot/AirPilot-Windows/commit/d91d45f3909c5a0b7c226202485275eb1b13bd8e) | Tablero, importación de archivos, gestos, órdenes, guía local, simulación y primeras pruebas. |
-| [0.2 · 759b7f9](https://github.com/FrankieBot/AirPilot-Windows/commit/759b7f9850b244df4f1deba68b75dcd5c9d5b8af) | Capa persistente para Windows, tareas editables, contexto de texto opcional y demo HTML independiente. |
-| [0.3 · ce493d9](https://github.com/FrankieBot/AirPilot-Windows/commit/ce493d92bf59a79bf17a41485a028edf7b6a7b5d) | Cuentas IA, clientes locales oficiales, revisión del envío, consentimiento por imagen y casos de error simulados. |
+| 0.1 | Tablero, importación de archivos, gestos, órdenes, guía local, simulación y primeras pruebas. |
+| 0.2 | Capa persistente para Windows, tareas editables, contexto de texto opcional y demo HTML independiente. |
+| 0.3 | Cuentas IA, clientes locales oficiales, revisión del envío, consentimiento por imagen y casos de error simulados. |
 
 | Componente | Archivos y contrato actual |
 | --- | --- |
@@ -74,7 +74,7 @@ En Windows, con Python 3.14.0 y Node 24.12.0, se repitieron **72 pruebas Python 
 
 ## 4. Cuentas personales y coste
 
-Frankie quiere elegir el modelo de mayor capacidad disponible en cada suscripción. Conserva la elección explícita y los servicios locales como opción. **Max en el selector indica razonamiento. Claude Max también es el nombre de un plan.** La disponibilidad, los precios y los formatos pueden variar. Los nombres siguientes describen la configuración de 0.3 y no acreditan acceso efectivo.
+El diseño permite elegir el modelo de mayor capacidad disponible en cada suscripción. Conserva la elección explícita y los servicios locales como opción. **Max en el selector indica razonamiento. Claude Max también es el nombre de un plan.** La disponibilidad, los precios y los formatos pueden variar. Los nombres siguientes describen la configuración de 0.3 y no acreditan acceso efectivo.
 
 | Ruta | Qué solicita 0.3 | Qué falta comprobar con permiso |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ Frankie quiere elegir el modelo de mayor capacidad disponible en cada suscripci�
 - El diagnóstico manual usa `/check-client` con aprobación. `/ask` vuelve a comprobar la sesión antes de invocar el modelo. Se requieren `approve` y `acceptUsage` y, para enviar un JPEG, `approveImage`. La casilla para adjuntar la imagen empieza desmarcada en cada consulta externa. El texto de la pregunta viaja por entrada estándar. Codex recibe un JPEG temporal cuando se aprueba. Claude recibe la imagen en el mensaje.
 - El estado tiene un plazo de 15 segundos y la consulta de 180. No reintentes automáticamente, no cambies de proveedor en silencio y no muestres diagnósticos de autenticación sin filtrar. Cambiar de modelo o proveedor borra los turnos previos. Las preferencias, las tarjetas y el borrador pueden permanecer visibles.
 - La documentación consultada indica que Fable puede consumir hasta el 50 % de la cuota semanal compartida en Max y Ultra. En Pro suele requerir créditos de uso. En modo programático puede gastar créditos sin un aviso adicional. AirPilot solicita confirmación, pero no mide saldos ni garantiza coste cero. Si el plan o coste es incierto, conserva el bloqueo y continúa en simulación.
-- El objetivo actual es uso personal en el equipo de Frankie. Antes de distribuir o alojar el producto, revisar por separado los términos de ambos proveedores y las licencias. No ofrecer acceso de clientes mediante las credenciales personales del propietario.
+- Cada persona utiliza su propia sesión local. Nunca empaquetes ni compartas credenciales del mantenedor.
 
 ## 5. Primera tarea propuesta para 0.4 · Colocar la marca en el monitor correcto
 
@@ -105,7 +105,7 @@ Frankie quiere elegir el modelo de mayor capacidad disponible en cada suscripci�
 
 ## 6. Plan de trabajo hasta una versión validada
 
-Las prioridades y las metas numéricas son propuestas para revisar con Frankie. La columna de cierre describe evidencia que falta. No implica que esas funciones ya estén aprobadas para ejecución real.
+Las prioridades y las metas numéricas son propuestas para revisar con el mantenedor. La columna de cierre describe evidencia que falta. No implica que esas funciones ya estén aprobadas para ejecución real.
 
 | Orden | Trabajo pendiente | Evidencia para cerrar |
 | --- | --- | --- |
@@ -119,7 +119,7 @@ Las prioridades y las metas numéricas son propuestas para revisar con Frankie. 
 
 **Capacidades todavía abiertas.** La vista previa de pantalla es local y la guía analiza un fotograma aprobado por turno. Faltan conversación audiovisual continua de baja latencia, seguimiento de objetos al desplazar una ventana, traducción de audio, detección de interlocutores y actuación general entre aplicaciones. No enciendas el envío continuo para imitar un video. Primero diseña consentimiento visible, parada inmediata, coste máximo y procesamiento local cuando sea posible.
 
-**Alcance por decidir.** Clasifica con Frankie cuáles de esos comportamientos son imprescindibles para la primera versión. La edición autónoma de proyectos de CapCut o Excalidraw, la organización de ventanas del sistema, la exploración de carpetas completas de Friday y las integraciones con correo o calendarios no están implementadas. Son candidatos, no compromisos. La guía visual para CapCut no modifica la línea de tiempo.
+**Alcance por decidir.** Clasifica con el mantenedor cuáles de esos comportamientos son imprescindibles para la primera versión. La edición autónoma de proyectos de CapCut o Excalidraw, la organización de ventanas del sistema, la exploración de carpetas completas de Friday y las integraciones con correo o calendarios no están implementadas. Son candidatos, no compromisos. La guía visual para CapCut no modifica la línea de tiempo.
 
 ### Comprobaciones de regresión que deben sobrevivir
 
@@ -130,7 +130,7 @@ Las prioridades y las metas numéricas son propuestas para revisar con Frankie. 
 
 ## 7. Fuentes utilizadas y calidad de la evidencia
 
-El punto de partida es la petición de Frankie, el código y las pruebas del repositorio. La base interna ClaudeGPT-KB tenía copias del 16 de diciembre de 2026 de Skydive, Codex Manual y documentación de Claude Code. Si esa base no está disponible, los enlaces y notas siguientes permiten retomar el análisis. Esta guía resume la revisión de 0.3. Revalida información cambiante cuando se autorice investigación externa.
+Referencias históricas de la revisión de 0.3. Verifica la información cambiante antes de tomar decisiones y respeta el alcance autorizado.
 
 ### Documentación de producto y clientes
 
@@ -152,7 +152,7 @@ Se consultaron transcripciones automáticas de Alex Finn, Adam Stewart y Dot CSV
 | Referencia | Escenario que conviene reproducir |
 | --- | --- |
 | [Alex Finn · 02:32](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=152s) y [05:03](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=303s) | Corregir una instrucción en Excalidraw, separar traducción de texto visible de traducción de audio y conteo por interlocutor. |
-| [Alex Finn · 12:14](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=734s), [19:00](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=1140s) y [21:26](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=1286s) | Revisar una interfaz, encontrar transcripción en CapCut y anotar sobre un video. Priorizar estas tres pruebas para Frankie. |
+| [Alex Finn · 12:14](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=734s), [19:00](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=1140s) y [21:26](https://www.youtube.com/watch?v=8V-f9Eka0rM&t=1286s) | Revisar una interfaz, encontrar transcripción en CapCut y anotar sobre un video. Priorizar estas tres pruebas para el mantenedor. |
 | [Adam Stewart · 07:29](https://www.youtube.com/watch?v=u3q9B4JcaSg&t=449s) y [09:39](https://www.youtube.com/watch?v=u3q9B4JcaSg&t=579s) | Separar reconocimiento de manos y guía visual de Blender. |
 | [Dot CSV Lab · 02:11](https://www.youtube.com/watch?v=bdr2ttnrrq8&t=131s) y [10:05](https://www.youtube.com/watch?v=bdr2ttnrrq8&t=605s) | Rectificar una orden y comparar clics con controles accesibles. No borrar archivos en la prueba. |
 | [Arsh Goyal · 02:40](https://www.youtube.com/watch?v=cUJUVNi-yb8&t=160s) y [Chaen · 02:34](https://www.youtube.com/watch?v=ADOM9jRE2Xg&t=154s) | Evaluar organización de ventanas y guía en PowerPoint, calendario y borradores de correo con contenido ficticio. |
@@ -174,9 +174,9 @@ Estas son **pistas de trabajo aún sin evaluar para AirPilot**. No son dependenc
 ## 9. Cómo dar por terminado un cambio
 
 1. Deja una prueba reproducible por cada fallo corregido. Registra versión, entorno, pasos, resultado esperado y observado, sin datos personales. Distingue prueba unitaria, simulación de navegador, prueba de hardware y observación en Mac.
-2. Repite las suites, inspecciona la demo, actualiza los documentos afectados y revisa el diff. Si hay una regresión, conserva el trabajo de Frankie y revierte solo el cambio propio en la rama correspondiente. La demo es la vía de uso mientras se investiga.
-3. Informa en español breve qué cambió, cómo probarlo, qué pasó, qué queda pendiente y qué decisión necesita Frankie. Adjunta el commit si se guardó en GitHub. No llames «completo» a un comportamiento que solo se haya visto en una plantilla.
-4. Para declarar lista la primera versión, acuerda con Frankie el alcance, confirma la matriz de Windows soportada, documenta resultados reales autorizados de cada función esencial y demuestra instalación, parada, limpieza y recuperación. Mantén las demás funciones como experimentales o pendientes.
+2. Repite las suites, inspecciona la demo, actualiza los documentos afectados y revisa el diff. Si hay una regresión, conserva el trabajo del mantenedor y revierte solo el cambio propio en la rama correspondiente. La demo es la vía de uso mientras se investiga.
+3. Informa en español breve qué cambió, cómo probarlo, qué pasó, qué queda pendiente y qué decisión necesita el mantenedor. Adjunta el commit si se guardó en GitHub. No llames «completo» a un comportamiento que solo se haya visto en una plantilla.
+4. Para declarar lista la primera versión, acuerda con el mantenedor el alcance, confirma la matriz de Windows soportada, documenta resultados reales autorizados de cada función esencial y demuestra instalación, parada, limpieza y recuperación. Mantén las demás funciones como experimentales o pendientes.
 
 **Mensaje sugerido para iniciar el trabajo con Claude Code**
 

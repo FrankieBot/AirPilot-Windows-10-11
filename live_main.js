@@ -289,7 +289,7 @@ function registerIpc() {
     const file = candidates.find((f) => fs.existsSync(f));
     if (!file) return { ok: false, error: 'Falta el dictado (listen.ps1).' };
     return new Promise((resolve) => {
-      const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, env: subs.environment(), stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '', err = '';
       const timer = setTimeout(() => { try { child.kill(); } catch { /* fin */ } resolve({ ok: false, error: 'Tiempo agotado escuchando.' }); }, 15000);
       child.stdout.on('data', (d) => { out += d.toString('utf8'); });
@@ -334,7 +334,7 @@ function open(context) {
     app.quit();
   });
   createOverlay();
-  const auto = (process.env.AIRPILOT_LIVE_TEST || '').trim();
+  const auto = app.isPackaged ? '' : (process.env.AIRPILOT_LIVE_TEST || '').trim();
   if (auto) liveWin.webContents.once('did-finish-load', () => setTimeout(() => startLoop(auto), 1200));
 }
 
