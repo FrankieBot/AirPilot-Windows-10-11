@@ -1,0 +1,78 @@
+name: "Performance issue"
+description: "Report reproducible resource use, latency or responsiveness problems."
+labels:
+  - "bug"
+body:
+  -
+    type: "markdown"
+    attributes:
+      value: "English or Spanish welcome. Use synthetic data only. Do not include real screenshots, credentials, account details, private paths or personal data. For vulnerabilities or consent bypasses, use the [private security reporting route](https://github.com/FrankieBot/AirPilot-Windows-10-11/security/advisories/new), not an issue."
+  -
+    type: "dropdown"
+    id: "mode"
+    attributes:
+      label: "Execution mode"
+      options:
+        - "Offline demo"
+        - "Local server --demo"
+        - "Preview --preview"
+        - "Experimental mode (previous observation only)"
+        - "Automated tests"
+        - "Not applicable"
+    validations:
+      required: true
+  -
+    type: "input"
+    id: "revision"
+    attributes:
+      label: "Commit and environment"
+      description: "Commit SHA, Windows version, Python/Node/browser versions and relevant hardware."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "scenario"
+    attributes:
+      label: "Reproduction"
+      description: "Describe the smallest synthetic workload and the steps to reproduce."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "metrics"
+    attributes:
+      label: "Measurements"
+      description: "Include units, sample size, observed latency, CPU/RAM or frame rate and expected baseline; do not guess."
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "frequency"
+    attributes:
+      label: "Frequency and impact"
+      description: "How often does this occur and which operation is affected?"
+    validations:
+      required: true
+  -
+    type: "textarea"
+    id: "evidence"
+    attributes:
+      label: "Sanitized test output"
+      description: "Optional: synthetic measurements or redacted output."
+    validations:
+      required: false
+  -
+    type: "checkboxes"
+    id: "confirmation"
+    attributes:
+      label: "Before submitting"
+      options:
+        -
+          label: "I searched existing issues and pull requests."
+          required: true
+        -
+          label: "This report contains no private data or security vulnerability details."
+          required: true
+        -
+          label: "Proposed tests use synthetic data and simulated clients only."
+          required: true
