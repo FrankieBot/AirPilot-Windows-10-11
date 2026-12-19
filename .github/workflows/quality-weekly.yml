@@ -1,0 +1,91 @@
+# Once a week, runs both test suites on a fresh Windows Server and Ubuntu
+# machine and measures how much of the code the tests execute.
+#
+# Why weekly and not on every pull request: pull requests already run the
+# suites. This run is for what changes while nobody touches the code (a new
+# runner image, a new Python or Node patch release) and for the coverage
+# figure, which is information and not a gate. No minimum is enforced.
+#
+# These are simulated tests only, the same commands CLAUDE.md gives. Nothing
+# here captures a screen, opens a microphone or camera, or contacts an AI
+# provider. A pass on windows-latest is a pass on Windows Server, not proof
+# that AirPilot works on Windows 10 or 11.
+#
+# It only reads the repository: no secrets, no write access. On a pull request
+# it runs only when this file or its tool list changes.
+name: Weekly quality
+
+on:
+  schedule:
+    - cron: "17 10 * * 1" # Mondays 10:17 UTC (06:17 in Puerto Rico)
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/quality-weekly.yml"
+      - ".github/quality/**"
+
+permissions: {}
+
+concurrency:
+  group: quality-weekly-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    name: Suites with coverage (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Get Coverage.py, checked against its published hash
+        run: >
+          python -m pip install --disable-pip-version-check --quiet --no-deps
+          --only-binary :all: --require-hashes -r .github/quality/requirements.txt
+
+      - name: Python suite with coverage
+        run: |
+          python -B -m coverage run --branch --source=. --omit="tests/*,.github/*" -m unittest discover -s tests
+          {
+            echo "## Python coverage on ${RUNNER_OS} (information only, no minimum)"
+            echo
+            python -m coverage report --format=markdown
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report | tail -n 1
+
+      - name: JavaScript suite with coverage
+        run: |
+          node --test --experimental-test-coverage --test-reporter=spec tests/*.test.mjs | tee "$RUNNER_TEMP/js-suite.txt"
+          {
+            echo "## JavaScript coverage on ${RUNNER_OS} (information only, no minimum)"
+            echo
+            echo '```text'
+            sed -n '/start of coverage report/,/end of coverage report/p' "$RUNNER_TEMP/js-suite.txt"
+            echo '```'
+            echo
+            echo "A pass on ${RUNNER_OS} here is a pass on a GitHub-hosted server image. It is not a test on Windows 10 or 11."
+          } >> "$GITHUB_STEP_SUMMARY"

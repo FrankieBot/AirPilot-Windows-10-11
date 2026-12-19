@@ -1,0 +1,5 @@
+# Coverage.py for the weekly quality run, fixed to one release and to the
+# SHA-256 PyPI publishes for its pure-Python wheel (the same file on Windows
+# and Linux). To update, change the version and the hash together.
+coverage==7.18.0 \
+    --hash=sha256:b4f867fe47373534b6caed43cbe3882a0f14766aa272e448a1cfc78595538185
