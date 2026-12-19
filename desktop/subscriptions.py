@@ -130,8 +130,9 @@ def validate(data):
 
 
 def _codex(exe, model, folder, prompt, frame):
+    # La cuenta ChatGPT usa el modelo predeterminado configurado en Codex CLI.
     args = [exe, "exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
-            "--sandbox", "read-only", "--model", model, "--color", "never"]
+            "--sandbox", "read-only", "--color", "never"]
     for config in ('model_reasoning_effort="max"', 'approval_policy="never"', 'web_search="disabled"',
                    'features.shell_tool=false', 'features.unified_exec=false', 'features.apps=false',
                    'features.multi_agent=false', 'project_doc_max_bytes=0', 'mcp_servers={}'):
