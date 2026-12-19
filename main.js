@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const subscriptions = require('./lib/subscriptions');
 const api = require('./lib/api');
+const rtc = require('./lib/rtc');
 
 const DEFAULT_CONFIG = {
   provider: 'codex',
@@ -113,7 +114,8 @@ app.on('window-all-closed', () => {
 ipcMain.handle('app:info', () => ({
   name: 'AirPilot',
   company: '3AiS Co.',
-  version: app.getVersion()
+  version: app.getVersion(),
+  rtc: rtc.info()
 }));
 
 ipcMain.handle('config:get', () => loadConfig());

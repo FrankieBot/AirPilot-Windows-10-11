@@ -1,6 +1,6 @@
 # AirPilot para Windows
 
-**Versión 1.0 · 19 de diciembre de 2026 · 3AiS Co.**
+**Versión 1.0.1 · 19 de diciembre de 2026 · 3AiS Co.**
 
 AirPilot es un asistente independiente de escritorio para **Windows 10/11**. Esta versión es una aplicación nativa de escritorio (Electron) que conversa contigo usando **tu suscripción de ChatGPT (Codex)** o **tu suscripción de Claude (Claude Code)**, sin necesidad de API key. No incluye el motor de Skydive, una cuenta de ChatGPT ni código de Friday.
 
@@ -39,6 +39,7 @@ La ventana muestra la marca **AirPilot — 3AiS Co.** y el proveedor activo.
 | `index.html`, `styles.css`, `renderer.js` | Interfaz de chat en español: sesiones, Ajustes, comprobación de sesión, Detener. |
 | `lib/subscriptions.js` | Adaptadores de Codex y Claude Code: búsqueda del ejecutable, entorno limitado, ejecución sin consola, lectura de eventos JSON y traducción de errores. |
 | `lib/api.js` | Proveedor alternativo compatible con OpenAI. |
+| `lib/rtc.js` + `build/AirPilotRTC.dll` | Componente nativo **AirPilotRTC 1.0.0** (C, fuente en `native/airpilotrtc/`). La app lo carga con koffi y muestra su versión en el pie (`v1.0.1 · RTC 1.0.0`). |
 | `assets/icon.ico`, `assets/icon.png` | Icono de AirPilot. |
 | `tests/electron-subscriptions.test.mjs` | Pruebas de análisis de respuestas, errores, rutas y entorno. |
 
@@ -46,11 +47,14 @@ La ventana muestra la marca **AirPilot — 3AiS Co.** y el proveedor activo.
 
 ```powershell
 npm install
-npm run dist        # genera release\AirPilot-Setup-1.0.0.exe (instalador NSIS)
-npm run pack        # genera solo la carpeta release\win-unpacked
-npm start           # abre la app en desarrollo
-node --test tests/electron-subscriptions.test.mjs
+scripts\build-rtc.cmd   # compila build\AirPilotRTC.dll con los Build Tools de Visual Studio (lo hacen npm run pack/dist automáticamente)
+npm run dist          # genera release\AirPilot-Setup-1.0.1.exe (instalador NSIS)
+npm run pack          # genera solo la carpeta release\win-unpacked
+npm start             # abre la app en desarrollo
+npm run test:node     # pruebas JS (suscripciones, RTC, tablero, tareas)
 ```
+
+El paquete instalado queda así: `AirPilot.exe`, `resources\AirPilotRTC.dll`, `resources\app.asar` y los binarios de Electron. El instalador crea accesos directos y se puede firmar después con un certificado de firma de código real de 3AiS Co.
 
 La app está pensada para Windows 10/11 x64. El instalador permite elegir carpeta, crea accesos directos en el escritorio y el menú Inicio y se instala por usuario (no requiere administrador).
 

@@ -24,3 +24,6 @@ node_modules/
 release/
 dist/
 !assets/icon.png
+
+node_modules/
+build/
