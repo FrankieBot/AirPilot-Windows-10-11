@@ -1,7 +1,7 @@
 {
   "name": "airpilot",
   "productName": "AirPilot",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "AirPilot — asistente de escritorio de 3AiS Co. para Windows 10/11: AirPilot Live (visión continua, acciones, anotaciones, voz) y AirPilot Clásico (app original).",
   "author": "3AiS Co.",
   "license": "UNLICENSED",
@@ -12,7 +12,7 @@
     "build:backend": "python scripts/build-backend.py",
     "pack": "node scripts/build-rtc.mjs && python scripts/build-backend.py && electron-builder --win dir",
     "dist": "node scripts/build-rtc.mjs && python scripts/build-backend.py && electron-builder --win nsis",
-    "test:node": "node --test tests/electron-rtc.test.mjs tests/board.test.mjs tests/tasks.test.mjs"
+    "test:node": "node --test tests/electron-rtc.test.mjs tests/board.test.mjs tests/tasks.test.mjs tests/updates.test.mjs"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -27,8 +27,9 @@
     },
     "files": [
       "main.js",
-      "lib/**",
-      "assets/**",
+      "launcher.js",
+      "lib/*.js",
+      "assets/icon.ico",
       "package.json",
       "live_main.js",
       "live_preload.js",
@@ -40,7 +41,8 @@
       "overlay_preload.js"
     ],
     "asarUnpack": [
-      "node_modules/koffi/**"
+      "node_modules/koffi/**",
+      "node_modules/@koromix/koffi-win32-x64/**"
     ],
     "extraResources": [
       {
@@ -53,11 +55,20 @@
       },
       {
         "from": "desktop",
-        "to": "backend/desktop"
+        "to": "backend/desktop",
+        "filter": [
+          "**/*.py"
+        ]
       },
       {
         "from": "ui",
-        "to": "backend/ui"
+        "to": "backend/ui",
+        "filter": [
+          "**/*.mjs",
+          "**/*.html",
+          "**/*.css",
+          "**/*.svg"
+        ]
       },
       {
         "from": "build/runtime/python",

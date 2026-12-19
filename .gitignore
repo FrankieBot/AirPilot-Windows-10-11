@@ -27,3 +27,16 @@ dist/
 
 node_modules/
 build/
+
+# Local profiles, signing material and private reports
+*.pfx
+*.p12
+*.cer
+*.kdbx
+*.secrets
+*.session
+*.token
+*.credentials.json
+live-config.json
+AirPilot-Skydive/
+updates/

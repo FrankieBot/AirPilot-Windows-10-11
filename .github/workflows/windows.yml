@@ -55,6 +55,12 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
           "sha256=$hash" >> $env:GITHUB_OUTPUT
           "$hash  $($file.Name)" | Set-Content -Encoding ascii "release/SHA256SUMS.txt"
+      - name: Check package privacy and test an in-place update
+        shell: pwsh
+        run: |
+          node scripts/verify-package.cjs --migration
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/test-upgrade.ps1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: windows-installer
