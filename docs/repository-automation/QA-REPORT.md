@@ -84,7 +84,7 @@ The policy gate, the health report, zizmor, Ruff, the weekly reports and the dra
 
 | Test | Command or method | Result | Label |
 | --- | --- | --- | --- |
-| All script tests | `python3 -B -m unittest discover -s .github/scripts -p "test_*.py"` | 117 run, 117 passed: 50 link checker, 30 policy gate, 37 health report | Local, simulated |
+| All script tests | `python3 -B -m unittest discover -s .github/scripts -p "test_*.py"` | 119 run, 119 passed: 50 link checker, 30 policy gate, 39 health report | Local, simulated |
 | Policy gate on this pull request's 6 workflows | `python3 -B .github/scripts/workflow_policy.py` | 0 violations | Local |
 | Policy gate on the workflows of PR 1 and PR 2 | Same, pointed at each branch's files | PR 1: 0. PR 2: 1, `cla.yml` starts on `pull_request_target` (rule WP001), **by design** | Local |
 | Policy gate on all 11 workflows together, with the exception file | Same, in a scratch copy | 0 violations; the one exception is used and carries its reason | Local |
@@ -130,8 +130,22 @@ report script writes to that file instead of printing. One test expected printed
 local run and failed on the first real one. Worse, the tests were writing a made-up report into the real summary
 of the job. Reproduced locally by setting the variable; fixed by passing the environment into the script as a
 parameter; three tests added (the report goes to the summary file when asked, the tests never touch the real
-one, the repository name comes from the environment). The script now has 37 cases. A local pass was not
+one, the repository name comes from the environment). The script then had 37 cases. A local pass was not
 evidence for the runner: the same caution applies to everything else marked "Local" in this file.
+
+**Second run, commit `f6235de`, 00:59 UTC.** Every check passed, `Health report` in 13 seconds with its 37 cases.
+It wrote its first real report from inside GitHub Actions, and that report differs from the local one:
+
+- **RED.** Three open code scanning alerts, all of high severity. The workflow's token (`security-events: read`)
+  can read that list; an agent session cannot. This was unknown until the run.
+- The Dependabot and secret scanning lists answered 403 to the workflow's token as well: "ACCESS REQUIRED".
+- The repository's security settings are not returned to the workflow's token, so inside Actions the report
+  cannot tell whether push protection is on. It says "ACCESS REQUIRED" instead of raising or clearing that item.
+- 58 runs in 30 days, 29.2 wall-clock minutes; six open pull requests, all drafts, the oldest two days old.
+
+Because of that result two cases were added (39 now): the code scanning count is also split by tool and by
+branch, and the rule, the file and the line of an alert never appear in the report. The run summary of a public
+repository can be read by anyone, so it carries counts only.
 
 The release workflow's last job (attestation and draft release) starts only for a real release: a manual run from
 `main` that names a version, or a pushed version tag. It has **not** run:
@@ -148,11 +162,12 @@ exceptions: one with a reason waives one rule in one file, one without a reason 
 check, one that matches nothing is reported, one for a file that has not arrived yet is left alone · annotation
 text that tries to inject a workflow command · this repository's own workflows.
 
-### What the health report's 37 cases cover
+### What the health report's 39 cases cover
 
 A healthy repository is GREEN · the latest run on the default branch failing is RED, an older failure followed by
 a pass is not, and failures on pull requests are not · a low pass rate is AMBER only with enough runs, and
-cancelled runs do not count · old pull requests and branches · open serious alerts · a workflow that should stay
+cancelled runs do not count · old pull requests and branches · open serious alerts, with code scanning split
+by tool and by branch and no rule, file or line of any alert in the output · a workflow that should stay
 off, and one GitHub switched off for inactivity · a default branch without rules, push protection off, a
 required-checks rule with an empty list · **what the token cannot read is reported as "ACCESS REQUIRED", never as
 zero** · paging, and an error on a later page marks the list incomplete · the optional comparison with an upstream

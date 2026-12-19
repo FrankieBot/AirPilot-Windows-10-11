@@ -4,10 +4,12 @@ State of the repository's automation on 19 December 2026. One page; details are 
 
 ## Bottom line
 
-**Status: AMBER.** The repository is protected against the worst accidents today (no direct push to `main`, no
-history rewrite, secret scanning and CodeQL on). Everything else that makes it maintainable by one person is
-written and tested but sits in **six draft pull requests that have not been merged**. Until they are, `main` has
-no tests, no dependency updates and no scheduled reports of its own.
+**Status: RED.** The health report's first run on GitHub (19 December 2026, 00:59 UTC) counted **three open
+code scanning alerts of high severity**. An agent session cannot read them: the maintainer has to open the
+Security tab and decide. Apart from that, the repository is protected against the worst accidents today (no
+direct push to `main`, no history rewrite, secret scanning and CodeQL on). Everything else that makes it
+maintainable by one person is written and tested but sits in **six draft pull requests that have not been
+merged**. Until they are, `main` has no tests, no dependency updates and no scheduled reports of its own.
 
 Nothing here costs money, and nothing was merged, published or changed in settings.
 
@@ -27,20 +29,24 @@ Full classification: [AUDIT.md](AUDIT.md). What was tested: [QA-REPORT.md](QA-RE
 
 ## Problems that need attention
 
-1. **Push protection is off.** A credential pasted by mistake would be accepted and only reported afterwards.
+1. **Three open code scanning alerts of high severity.** Counted by the health report; their rule, file and
+   branch are visible only in the [Security tab](https://github.com/FrankieBot/AirPilot-Windows-10-11/security/code-scanning).
+   Each one is either a defect to fix or a false alarm to dismiss with a reason. Until then the report stays RED.
+2. **Push protection is off.** A credential pasted by mistake would be accepted and only reported afterwards.
    Free, one switch.
-2. **Nothing is required before a merge.** The rule exists with an empty list. It can only be filled after the
+3. **Nothing is required before a merge.** The rule exists with an empty list. It can only be filled after the
    pull requests are merged and their checks have run from `main`.
-3. **A possible charge nobody has checked.** "AI Scan for pull requests" is on and is documented by GitHub as
+4. **A possible charge nobody has checked.** "AI Scan for pull requests" is on and is documented by GitHub as
    billed through AI credits. Only the Billing page shows whether it costs anything.
-4. **A rule that cannot work.** The ruleset asks for an automatic Copilot review, which needs a paid plan. It has
+5. **A rule that cannot work.** The ruleset asks for an automatic Copilot review, which needs a paid plan. It has
    never produced one.
-5. **Overlapping pull requests.** PR 3 and PR 4 carry the same forms and conflict with PR 2.
+6. **Overlapping pull requests.** PR 3 and PR 4 carry the same forms and conflict with PR 2.
 
 ## Decisions for the maintainer
 
 | Decision | Recommendation | If nothing is done |
 | --- | --- | --- |
+| Review the three high code scanning alerts | Today: fix or dismiss each with a reason | An exploitable defect may stay in a public repository |
 | Turn push protection on | Yes, now | A leaked credential is caught after the fact |
 | Check Billing for the AI scan | Look once; switch it off if it bills | An unknown charge may continue |
 | Remove the Copilot review rule | Yes | Harmless but misleading |
@@ -54,7 +60,7 @@ Exact clicks: [MAINTAINER-GUIDE.md](MAINTAINER-GUIDE.md). Order and reasons:
 ## Cost
 
 $0 for everything added: public repository, free runners, open-source tools, no service account, no AI call.
-About 15 more job-minutes a month from the scheduled runs. The one unknown is item 3 above.
+About 15 more job-minutes a month from the scheduled runs. The one unknown is item 4 above.
 [COST-OPTIMIZATION.md](COST-OPTIMIZATION.md)
 
 ## After the merges: what the routine looks like
@@ -67,7 +73,8 @@ Publish. [MAINTENANCE-SCHEDULE.md](MAINTENANCE-SCHEDULE.md)
 
 - **Nothing here validates AirPilot on Windows 10 or 11.** The Windows jobs run on a Windows Server image, and
   every test is simulated.
-- Alert lists, Billing, installed apps and Actions settings are visible only to the maintainer.
+- Billing, installed apps, Actions settings and the content of every alert are visible only to the maintainer.
+  The health report shows how many code scanning alerts are open, never what they are.
 - Scheduled runs, the contributor agreement bot, Dependabot and the release draft have not run from `main`.
 
 The complete list, with how to close each item: [UNVERIFIED-ITEMS.md](UNVERIFIED-ITEMS.md).

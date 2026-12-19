@@ -137,13 +137,15 @@ eyes; none needs a change to check.
 
 ### 11. Alert counts
 
-- **Status:** UNKNOWN: open code scanning, Dependabot and secret scanning alerts.
-- **Why:** The API answers 403.
-- **Impact:** An open alert may be waiting unseen.
+- **Status:** Code scanning: **3 open alerts, all of high severity** (counted by the health report on GitHub,
+  19 December 2026, 00:59 UTC). What they are: ACCESS REQUIRED. Dependabot and secret scanning alerts: ACCESS
+  REQUIRED.
+- **Why:** The API answers 403 to an agent session for all three lists, and to the workflow's token for two.
+- **Impact:** Three serious findings are waiting for a decision. Others may be waiting unseen.
 - **Verify:** The [Security tab](https://github.com/FrankieBot/AirPilot-Windows-10-11/security).
 - **Needs:** The maintainer.
 - **Next:** Record the three numbers as the baseline in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md).
-- **Blocks readiness:** Yes, if any alert is high or critical.
+- **Blocks readiness:** Yes. Three high alerts are open.
 
 ### 12. Saved replies and Projects
 
@@ -214,10 +216,12 @@ eyes; none needs a change to check.
 
 ### 19. Which alerts the health report may read inside Actions
 
-- **Status:** CONFIGURED BUT NOT VERIFIED. From an agent session all three alert lists answer 403.
-- **Why:** The workflow's own token has `security-events: read`, which may or may not open each list.
-- **Impact:** None on safety: an unreadable list is printed as "ACCESS REQUIRED", never as zero.
-- **Verify:** Read the "Alerts" lines of the first run's summary on the pull request.
+- **Status:** ACTIVE AND VERIFIED on GitHub, 19 December 2026. With `security-events: read` the workflow's token
+  reads the code scanning list. The Dependabot and secret scanning lists answer 403, and the repository's
+  security settings are not returned to it.
+- **Impact:** None on safety: an unreadable list is printed as "ACCESS REQUIRED", never as zero. Inside Actions
+  the report cannot check push protection; the maintainer's monthly look at the settings page covers it.
+- **Verify:** The "Security" section of any run's summary.
 - **Blocks readiness:** No.
 
 ### 20. Coverage figures on Windows Server

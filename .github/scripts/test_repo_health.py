@@ -133,6 +133,30 @@ class Status(unittest.TestCase):
         secret = collect(FakeApi(secret_scanning__alerts=(200, [{"number": 1}])))
         self.assertEqual(codes(secret), ["R2"])
 
+    def test_code_scanning_alerts_are_split_by_tool_and_branch_without_their_details(self):
+        alerts = [
+            {"number": 7, "rule": {"id": "py/command-line-injection", "security_severity_level": "high"}, "tool": {"name": "CodeQL"},
+             "most_recent_instance": {"ref": "refs/heads/main", "location": {"path": "desktop/native.py", "start_line": 41}}},
+            {"number": 8, "rule": {"id": "js/xss", "security_severity_level": "high"}, "tool": {"name": "CodeQL"},
+             "most_recent_instance": {"ref": "refs/pull/6/merge", "location": {"path": "ui/app.mjs", "start_line": 9}}},
+            {"number": 9, "rule": {"security_severity_level": "low"}, "tool": {"name": "x|<b>@team"}},
+        ]
+        report = collect(FakeApi(code_scanning__alerts=(200, alerts)))
+        found = report["alerts"]["code_scanning"]
+        self.assertEqual(found["by_tool"], {"CodeQL": 2, "x|<b>@team": 1})
+        self.assertEqual(found["by_ref"], {"refs/heads/main": 1, "refs/pull/6/merge": 1, "unknown": 1})
+        text = rh.render(report)
+        self.assertIn("  - By tool: 2 CodeQL, 1 x\\|\\<b\\>\\@team.", text)
+        self.assertIn("  - Last seen on: 1 refs/heads/main, 1 refs/pull/6/merge, 1 unknown.", text)
+        for private in ("py/command-line-injection", "js/xss", "native.py", "app.mjs", "start_line"):
+            self.assertNotIn(private, text)
+            self.assertNotIn(private, json.dumps(report))
+
+    def test_other_alert_kinds_have_no_tool_or_branch_split(self):
+        report = collect(FakeApi(dependabot__alerts=(200, [{"security_advisory": {"severity": "medium"}}])))
+        self.assertEqual(report["alerts"]["dependabot"], {"open": 1, "by_severity": {"medium": 1}, "complete": True})
+        self.assertNotIn("By tool", rh.render(report))
+
     def test_workflow_that_must_stay_disabled(self):
         api = FakeApi(actions__workflows=(200, {"workflows": [{"name": "CLA", "state": "active"}]}))
         self.assertEqual(codes(collect(api, {"expect_disabled_workflows": ["CLA"]})), ["R3"])

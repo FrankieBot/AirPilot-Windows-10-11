@@ -6,6 +6,19 @@ decides.** Nothing merges, closes, labels, releases or changes a setting by itse
 Agent sessions cannot change repository settings; every item under "Settings" is a click only the maintainer can
 make. Setting names are written as GitHub shows them.
 
+## 0. First: the three open code scanning alerts
+
+The health report's first run on GitHub (19 December 2026) counted three open code scanning alerts of high
+severity. Only the maintainer can read them.
+
+1. Open [Security, Code scanning](https://github.com/FrankieBot/AirPilot-Windows-10-11/security/code-scanning).
+2. For each alert, read the file and line it points to. Note the tool and the branch shown on the alert.
+3. A real defect: ask for a fix in a pull request, naming the alert. A false alarm or test code: **Dismiss
+   alert**, choose the reason, write one line.
+4. The next health report turns from RED when none of high or critical severity is left open.
+
+Do not paste an alert's details into a public issue or pull request while it is open.
+
 ## 1. Settings, once (about 10 minutes)
 
 | # | What | Where | Why |

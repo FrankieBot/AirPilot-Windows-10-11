@@ -69,6 +69,10 @@ reaching a shell command. It runs offline.
 - No workflow calls an AI service. See [AI-AGENTS.md](AI-AGENTS.md).
 - Names and text that come back from the GitHub API are escaped before they are printed in a report, so a branch
   name cannot mention a person or break a table.
+- The health report prints how many alerts are open, by severity, tool and branch. It never prints the rule, the
+  file or the line: the run summary of a public repository is public, and the details belong in the Security tab.
+  To keep even the count private, remove `security-events: read` from `repo-health.yml`; the report then says
+  "ACCESS REQUIRED" for alerts.
 
 ## What only the maintainer can do
 
@@ -79,7 +83,7 @@ Settings cannot be changed by automation or by an agent session, on purpose. The
 2. Remove the Copilot review rule from the ruleset (it needs a paid plan).
 3. Check Billing for the AI scan, and decide.
 4. Add the required checks after the merges ([QUALITY-GATES.md](QUALITY-GATES.md)).
-5. Read the alert lists in the Security tab.
+5. Read the alert lists in the Security tab, starting with the three open high code scanning alerts.
 
 ## Limits
 

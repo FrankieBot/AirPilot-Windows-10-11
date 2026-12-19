@@ -149,7 +149,7 @@ ACCESS REQUIRED means the token could not read it. It never means the thing is a
 | Changelog, roadmap, README translations | PENDING PULL REQUEST | PR 2 |
 | Internal link validation | PENDING PULL REQUEST | `links.yml`, this pull request |
 | Release validation, checksums, SBOM, build provenance | PENDING PULL REQUEST | `release.yml`, this pull request. It stops at a draft. The job that creates the draft has never run: [UNVERIFIED-ITEMS.md](UNVERIFIED-ITEMS.md) |
-| Weekly repository health report | PENDING PULL REQUEST | `repo-health.yml` and `repo_health.py`, this pull request; 37 simulated cases and one real read-only run |
+| Weekly repository health report | PENDING PULL REQUEST | `repo-health.yml` and `repo_health.py`, this pull request; 39 simulated cases, one real read-only run and two runs on GitHub |
 | Workflow rules enforced by a check | PENDING PULL REQUEST | `workflow_policy.py`, this pull request; 30 simulated cases |
 | Windows installer build and its install test | NOT APPLICABLE | AirPilot has no installer; packaging needs the maintainer's approval |
 | OpenSSF Scorecard | MISSING, by decision | Deferred: [TOOL-EVALUATION.md](TOOL-EVALUATION.md) |
@@ -208,3 +208,7 @@ Read again with the same read-only token. **No setting changed and nothing merge
   `Dependency review` passed 2 of its 10 runs (the 8 failures date from before the dependency graph was
   enabled). 42 workflow runs in 30 days, 34 passed. Code scanning, Dependabot and secret scanning alerts:
   ACCESS REQUIRED (HTTP 403 for this token).
+- The same report, run by GitHub Actions on this pull request at 00:59 UTC, could read the code scanning list.
+  Result: **RED**. Three open code scanning alerts of high severity. Their rule, file and branch are visible only
+  to the maintainer, in the Security tab. Dependabot and secret scanning alerts, and the security settings:
+  still ACCESS REQUIRED for the workflow's token.

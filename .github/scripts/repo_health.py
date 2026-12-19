@@ -296,10 +296,22 @@ def _alerts(api, repo, finding, missed):
             missed(f"{kind.replace('_', ' ')} alerts", status)
             continue
         counts: dict[str, int] = {}
+        tools: dict[str, int] = {}
+        refs: dict[str, int] = {}
         for alert in alerts:
             level = str(severity(alert) or "unknown").lower()
             counts[level] = counts.get(level, 0) + 1
+            if kind == "code_scanning":
+                tool = str((alert.get("tool") or {}).get("name") or "unknown")
+                ref = str((alert.get("most_recent_instance") or {}).get("ref") or "unknown")
+                tools[tool] = tools.get(tool, 0) + 1
+                refs[ref] = refs.get(ref, 0) + 1
         result[kind] = {"open": len(alerts), "by_severity": dict(sorted(counts.items())), "complete": complete}
+        if kind == "code_scanning":
+            # Counts only. The rule, the file and the line of an alert stay in
+            # the Security tab: this report can be read by anyone who can read
+            # the repository's workflow runs.
+            result[kind].update({"by_tool": dict(sorted(tools.items())), "by_ref": dict(sorted(refs.items()))})
         serious = counts.get("critical", 0) + counts.get("high", 0) + counts.get("secret", 0)
         if serious:
             finding("RED", "R2", f"{serious} open {kind.replace('_', ' ')} alert(s) of high or critical severity.")
@@ -419,6 +431,10 @@ def render(report: dict) -> str:
         else:
             detail = ", ".join(f"{count} {cell(level)}" for level, count in data["by_severity"].items())
             out.append(f"- {label} alerts open: {data['open']}" + (f" ({detail})." if detail else "."))
+            for title, key in (("By tool", "by_tool"), ("Last seen on", "by_ref")):
+                split = ", ".join(f"{count} {cell(name)}" for name, count in (data.get(key) or {}).items())
+                if split:
+                    out.append(f"  - {title}: {split}.")
     out.append("")
 
     branches = report.get("branches")
