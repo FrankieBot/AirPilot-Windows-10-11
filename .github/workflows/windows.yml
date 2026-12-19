@@ -1,0 +1,101 @@
+name: AirPilot Windows
+on:
+  push:
+    branches: ['feat/windows-updates-*', 'release/v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate version and select Python
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid version' }
+          if ($env:GITHUB_REF_NAME -like 'release/v*' -and $env:GITHUB_REF_NAME -cne "release/v$version") { throw 'Version mismatch' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          $python = Get-ChildItem "$env:RUNNER_TOOL_CACHE\Python\3.12.*\x64\python.exe" | Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+          if (!$python) { throw 'Python 3.12 x64 is required' }
+          $python.Directory.FullName >> $env:GITHUB_PATH
+      - name: Install pinned dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run simulated tests
+        shell: pwsh
+        run: |
+          python -B -m unittest discover -s tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run test:node
+      - name: Package Windows x64
+        run: npm run dist -- --publish never
+      - name: Verify package and record digest
+        id: verify
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $backend = (Resolve-Path 'release/win-unpacked/resources/backend').Path
+          & "$backend/runtime/python/python.exe" -B -c "import tkinter,desktop.native,desktop.live_actions,desktop.live_model,airpilot"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path 'release/win-unpacked/resources/AirPilotRTC.dll')) { throw 'RTC missing' }
+          $file = Get-Item "release/AirPilot-Setup-$env:VERSION.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "$hash  $($file.Name)" | Set-Content -Encoding ascii "release/SHA256SUMS.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-installer
+          path: |
+            release/AirPilot-Setup-${{ steps.version.outputs.version }}.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.repository == 'FrankieBot/AirPilot-Windows-10-11' && startsWith(github.ref, 'refs/heads/release/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-installer
+      - name: Publish verified installer only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="AirPilot-Setup-$VERSION.exe"
+          test "$GITHUB_REF_NAME" = "release/v$VERSION"
+          test "$(sha256sum "$file" | cut -d' ' -f1)" = "$SHA256"
+          printf '%s  %s\n' "$SHA256" "$file" > SHA256SUMS.txt
+          cat > notes.md <<EOF
+          AirPilot $VERSION para Windows 10 y 11 x64 · 3AiS Co.
+
+          Instala $file. Las versiones 1.x y 2.0.0 necesitan esta instalación manual una vez. Desde 2.1.0, AirPilot comprueba la versión estable en GitHub, verifica el instalador y aplica la actualización al cerrar. Puedes desactivarla en el selector de modo.
+
+          Comprueba el SHA-256 con SHA256SUMS.txt. Este instalador no incluye una firma Authenticode. Se conservan las opciones de Live y Clásico.
+          EOF
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "AirPilot $VERSION · Windows 10/11 x64" --notes-file notes.md --draft "$file" SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name==\"v$VERSION\" and .draft==true) | .assets[] | select(.name==\"$file\") | .digest")" = "sha256:$SHA256"
+          gh release edit "v$VERSION" --draft=false --latest
