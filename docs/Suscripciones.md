@@ -2,7 +2,7 @@
 
 **Versión 1.0 · 19 de diciembre de 2026 · Uso personal · 3AiS Co.**
 
-AirPilot usa las sesiones que **Codex** y **Claude Code** ya tienen iniciadas en tu PC. No necesitas API key, no pide contraseñas y no lee archivos de credenciales.
+AirPilot usa las sesiones que **Codex** y **Claude Code** ya tienen iniciadas en tu PC. No necesitas API key, no pide contraseñas y no lee archivos de credenciales. No existe modo demo: sin sesión o sin clave del proveedor API, AirPilot muestra el error y no responde con textos simulados.
 
 ## Elegir proveedor
 
