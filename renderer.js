@@ -381,6 +381,11 @@ els.settingsForm.addEventListener('submit', async (e) => {
   renderAll();
   try {
     const info = await window.airpilot.info();
-    els.versionLabel.textContent = 'v' + info.version;
+    let label = 'v' + info.version;
+    if (info.rtc && info.rtc.ok) {
+      label += ' · RTC ' + info.rtc.version;
+      els.versionLabel.title = info.rtc.detail || '';
+    }
+    els.versionLabel.textContent = label;
   } catch { /* noop */ }
 })();
