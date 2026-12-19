@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>AirPilot Live — 3AiS Co.</title>
+<style>
+  :root { --bg:#0b0d12; --panel:#151923; --border:#1f2633; --text:#e6eaf2; --muted:#8b95a7; --accent:#38bdf8; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { background:var(--bg); color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; display:flex; flex-direction:column; gap:8px; padding:12px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .brand { display:flex; align-items:center; gap:9px; }
+  .logo { width:32px; height:32px; border-radius:9px; background:linear-gradient(135deg,#38bdf8,#2563eb); display:flex; align-items:center; justify-content:center; font-weight:800; color:#06121f; }
+  .name { font-weight:700; font-size:14px; }
+  .sub { font-size:10.5px; color:var(--muted); }
+  .status { font-size:10.5px; color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:3px 9px; max-width:210px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .status.on { color:var(--accent); border-color:rgba(56,189,248,.5); }
+  .settings { display:flex; gap:6px; }
+  select, input, textarea, button { font-family:inherit; }
+  select, input[type=text], textarea { background:var(--panel); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:7px 8px; font-size:12px; outline:none; }
+  .settings select, .settings input { flex:1; min-width:0; }
+  #frame { width:100%; aspect-ratio:16/9; object-fit:contain; background:#06080c; border:1px solid var(--border); border-radius:10px; display:block; }
+  #log { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding:4px 2px; }
+  .msg { font-size:12.5px; line-height:1.45; padding:7px 10px; border-radius:10px; background:var(--panel); border:1px solid var(--border); word-break:break-word; }
+  .msg.you { background:#1d2b3f; border-color:#2a3d57; align-self:flex-end; max-width:92%; }
+  .msg.say { border-color:#25425a; }
+  .msg.act, .msg.info { color:var(--muted); font-size:11.5px; }
+  .msg.error { color:#fca5a5; border-color:#5b2626; }
+  footer { display:flex; flex-direction:column; gap:6px; }
+  textarea { resize:none; width:100%; font-size:13px; }
+  .row { display:flex; gap:6px; }
+  .row button { flex:1; padding:9px 0; border-radius:9px; border:1px solid var(--border); background:var(--panel); color:var(--text); cursor:pointer; font-size:14px; }
+  .row button:hover { border-color:var(--accent); }
+  .row button.primary { background:linear-gradient(135deg,#38bdf8,#2563eb); color:#06121f; border:none; font-weight:700; }
+  .row button.run { background:linear-gradient(135deg,#f87171,#b91c1c); color:#fff; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">A</div>
+      <div>
+        <div class="name">AirPilot Live</div>
+        <div class="sub">3AiS Co. · visión continua</div>
+      </div>
+    </div>
+    <span id="status" class="status">Listo</span>
+  </header>
+  <section class="settings">
+    <select id="provider" title="Proveedor">
+      <option value="claude">Claude (Claude Code)</option>
+      <option value="codex">ChatGPT (Codex)</option>
+    </select>
+    <input id="model" type="text" placeholder="modelo" title="Modelo" />
+    <select id="effort" title="Razonamiento">
+      <option value="max">Max</option>
+      <option value="high">Alto</option>
+      <option value="medium">Medio</option>
+      <option value="low">Bajo</option>
+    </select>
+  </section>
+  <img id="frame" alt="Última captura de pantalla" />
+  <div id="log"></div>
+  <footer>
+    <textarea id="instruction" rows="2" placeholder="Instrucción: p. ej. «abre el Bloc de notas y escribe hola» · Esc detiene"></textarea>
+    <div class="row">
+      <button id="voice" title="Dictar (Windows Speech, inglés)">🎤</button>
+      <button id="clear" title="Limpiar marcas">✕</button>
+      <button id="stop" title="Detener (Esc)">■</button>
+      <button id="send" class="primary" title="Ejecutar · enviar otra instrucción redirige al instante">➤</button>
+    </div>
+  </footer>
+  <script src="live_renderer.js"></script>
+</body>
+</html>

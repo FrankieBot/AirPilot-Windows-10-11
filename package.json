@@ -1,8 +1,8 @@
 {
   "name": "airpilot",
   "productName": "AirPilot",
-  "version": "1.1.0",
-  "description": "AirPilot — asistente de escritorio de 3AiS Co. para Windows 10/11 (app original: capa, tareas, tablero, guía IA con ChatGPT Codex y Claude Code).",
+  "version": "2.0.0",
+  "description": "AirPilot — asistente de escritorio de 3AiS Co. para Windows 10/11: AirPilot Live (visión continua, acciones, anotaciones, voz) y AirPilot Clásico (app original).",
   "author": "3AiS Co.",
   "license": "UNLICENSED",
   "main": "main.js",
@@ -29,7 +29,15 @@
       "main.js",
       "lib/**",
       "assets/**",
-      "package.json"
+      "package.json",
+      "live_main.js",
+      "live_preload.js",
+      "live.html",
+      "live_renderer.js",
+      "preload.js",
+      "launcher.html",
+      "overlay.html",
+      "overlay_preload.js"
     ],
     "asarUnpack": [
       "node_modules/koffi/**"
@@ -54,6 +62,10 @@
       {
         "from": "build/runtime/python",
         "to": "backend/runtime/python"
+      },
+      {
+        "from": "scripts/listen.ps1",
+        "to": "listen.ps1"
       }
     ],
     "win": {
