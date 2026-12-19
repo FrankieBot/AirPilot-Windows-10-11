@@ -1,7 +1,7 @@
 {
   "name": "airpilot",
   "productName": "AirPilot",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "AirPilot — asistente de escritorio de 3AiS Co. para Windows 10/11, con ChatGPT (Codex) y Claude (Claude Code) mediante suscripción.",
   "author": "3AiS Co.",
   "license": "UNLICENSED",

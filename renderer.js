@@ -39,7 +39,7 @@ const els = {
   versionLabel: $('#versionLabel')
 };
 
-const STORAGE_KEY = 'airpilot.sessions.v1';
+const STORAGE_KEY = 'airpilot.sessions.v2';
 let sessions = [];
 let activeId = null;
 let sending = false;

@@ -18,6 +18,7 @@ En **⚙ Ajustes** eliges el proveedor:
 - El **razonamiento** (Bajo, Medio, Alto, Max) y el **modelo** se eligen en Ajustes. En Codex, deja el modelo vacío para usar el predeterminado del cliente (los modelos disponibles dependen del plan; la app avisa si la cuenta no admite el elegido). En Claude se ofrecen Opus 5.5 y Fable 5.2 (requiere plan Max/Ultra; Fable se bloquea si el cliente no identifica un plan Max o Ultra).
 - Cada consulta puede consumir cuota o créditos de tu suscripción. AirPilot no lee credenciales ni almacena tokens: la sesión vive en Codex y en Claude Code. No hay reintentos automáticos ni cambio de proveedor en silencio.
 - Mientras AirPilot responde, el botón de envío se convierte en **■ Detener** para cancelar la consulta en curso.
+- No hay modo demo ni respuestas simuladas: cada respuesta viene del cliente real (Codex o Claude Code) o de tu API. Si el proveedor API no tiene clave, la app muestra un error y no inventa respuestas.
 
 Consulta [docs/Suscripciones.md](docs/Suscripciones.md) para el detalle de los clientes, permisos, privacidad y límites.
 
