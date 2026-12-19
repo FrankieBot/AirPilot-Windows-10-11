@@ -30,6 +30,34 @@ Si editas la interfaz, vuelve a generar el archivo portátil con `python -B offl
 | Tareas y capa de navegador | 14 casos | Edición y pausa, acciones no permitidas, cancelación tardía, formas, deshacer, zoom, giro y liberación del ratón. |
 | Revisión manual | Adicional | Se comprobó en navegador el tablero, la nota por texto, ocultar y reunir, el rechazo de una orden no admitida, la confirmación previa, la parada, el giro 3D, la entrada de voz ficticia y el marcador de la pantalla de ejemplo. En la versión 0.2 se mantuvieron tres marcas al cambiar del editor ficticio al bloc y se comprobó que el campo de abajo seguía aceptando texto. Se probó una pausa tras el primer paso de cuatro, se sustituyeron los tres restantes por una nota y se creó una sola vez. En 0.3 se ensayó Codex con imagen ficticia y marcador, Claude sin imagen y el cambio Fable/Opus. Se canceló y reabrió el formulario, se confirmó que ambas casillas empezaban vacías y se verificó que el contexto de Codex no aparecía al cambiar a Claude. |
 
+## AirPilot Live · frenos y dictado (19 de diciembre de 2026)
+
+Rama de trabajo sobre `main` (`7c68544`). AirPilot Live no tenía pruebas. Este cambio separa su lógica en módulos sin Electron (`lib/live_policy.js`, `lib/live_budget.js`, `lib/live_loop.js`, `lib/live_confirm.js`, `lib/live_config.js`, `lib/voice.js`) y deja `live_main.js` como cableado.
+
+```powershell
+npm run test:node
+python -B -m unittest discover -s tests
+```
+
+Resultado en un contenedor Linux con Node 22 y Python 3.13: **177 pruebas de JavaScript** (29 anteriores y 148 nuevas) y **72 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo nuevo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Reglas de acciones | 28 | Teclas del sistema, cerrar, borrar, Enter después de escribir o pegar, texto de varias líneas, marca del modelo, Esc y F8 reservadas, modo Solo guía y límites de tamaño. Lógica pura. |
+| Tope de consumo | 14 | Ventanas de una hora y de un día, mitad del tope, límites inválidos y archivo dañado. Reloj y archivo simulados. |
+| Bucle de Live | 41 | Una acción por llamada al ejecutor, corte al detener, pausa al mover el ratón, permiso concedido, negado y vencido, tope, modo guía, respuestas inválidas y tardías. Modelo, captura, ratón y ejecutor simulados. |
+| Permiso con F8 | 10 | Una pregunta a la vez, vencimiento, cancelación, F8 ocupada y respuestas viejas. Teclas y relojes simulados. |
+| Ajustes | 7 | Valores inválidos conservan el anterior; topes parciales. |
+| Dictado | 24 | Argumentos del guion, lectura de cada respuesta (frase, frase dudosa, silenciado, sin micrófono, sin reconocedor, sin señal, salida rota) y avisos. No ejecuta PowerShell. |
+| Cableado del proceso principal | 16 | `live_main.js` cargado con un Electron, un cliente de IA y un PowerShell ficticios: Esc global, F8, tope, permiso y dictado. El ejecutor es un sustituto que solo anota lo que recibe. |
+| Contrato de páginas | 8 | Cada elemento, función y canal que usa una parte existe en la otra; el texto del modelo nunca se escribe como HTML. Lee archivos; no abre un navegador. |
+
+Además se abrieron `live.html` y `overlay.html` en Chromium con un puente ficticio (36 comprobaciones con un guion aparte que no forma parte del repositorio): ajustes, medidor, aviso del micrófono, pregunta de permiso con texto hostil mostrado como texto, y la marca de destino.
+
+**Comprobado en Windows.** Solo la lectura previa del dictado (`scripts/listen.ps1 -Check`), en Windows 10 con PowerShell 5.1: compila su lector de audio, devuelve el nombre, el silencio y el volumen del micrófono predeterminado y la lista de reconocedores, sin abrir el micrófono. En el equipo de prueba solo existe el reconocedor `en-US`, así que el dictado en español responde «falta el reconocedor» hasta que se instale uno.
+
+**Sin comprobar.** La aplicación Electron real, el registro de Esc y F8 como teclas globales, la capa con la pregunta sobre aplicaciones reales, el ejecutor de acciones en Windows con el ritmo nuevo, el dictado con micrófono (en cualquier idioma), la detección de «sin señal» y cualquier consulta a un modelo. Todo eso necesita autorización y una corrida en Windows.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.

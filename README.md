@@ -12,15 +12,26 @@ Al abrir AirPilot puedes elegir entre dos modos: **AirPilot Live** y **AirPilot 
 AirPilot Live añade las capacidades del Skydive de Codex que faltaban:
 
 - **Visión continua de la pantalla**: en cada paso captura la pantalla completa y la envía al modelo como imagen, en bucle hasta terminar (máx. 8 pasos).
-- **Acciones en tiempo real**: clic, doble clic, clic derecho, movimiento, arrastre por rueda, teclado (`ctrl+s`, teclas especiales) y texto Unicode por SendInput, sin confirmación por acción.
+- **Acciones en tiempo real**: clic, doble clic, clic derecho, movimiento, arrastre por rueda, teclado (`ctrl+s`, teclas especiales) y texto Unicode por SendInput. Se ejecutan de una en una, con una marca ámbar que avisa dónde va a actuar, y lo delicado espera tu permiso (ver **Frenos de Live**).
 - **Anotaciones gráficas interactivas**: el modelo dibuja cajas, círculos, líneas, flechas y textos sobre una capa transparente siempre encima, sin robar el ratón; la capa se oculta al capturar para no ensuciar la imagen.
-- **Voz y acciones simultáneas**: el botón 🎤 dicta con Windows Speech (reconocedor en-US) y lanza la instrucción; puedes escribir o dictar otra mientras trabaja.
-- **Interrupción y redirección instantánea**: **Esc** o ■ detienen en el acto (se mata la consulta en curso); enviar una instrucción nueva redirige al instante.
+- **Voz y acciones simultáneas**: el botón 🎤 dicta una frase con Windows Speech en el idioma que elijas (español o inglés) y lanza la instrucción; puedes escribir o dictar otra mientras trabaja. Si el micrófono predeterminado de Windows está silenciado, no hay micrófono o falta el reconocedor de ese idioma, AirPilot dice la causa en vez de «silencio». Una frase poco clara se queda en la caja para que la revises antes de enviarla.
+- **Interrupción y redirección instantánea**: **Esc** detiene desde cualquier ventana mientras AirPilot trabaja, igual que ■ (se mata la consulta en curso y no se ejecuta ninguna acción más); enviar una instrucción nueva redirige al instante.
 - **Proveedor**: Claude Code (`claude-opus-5-5`, o `claude-fable-5-2` con plan Max/Ultra) o ChatGPT Codex (modelo predeterminado del cliente), usando la suscripción local sin API key. La sesión se comprueba una vez al inicio de cada instrucción (no en cada paso) para bajar la latencia.
 
 Ejemplo: `abre el Bloc de notas y escribe hola` · `busca en Google "clima San Juan"` · `dibuja un círculo alrededor del botón Guardar`.
 
-Límites conocidos: no usa el canal WebRTC reservado de OpenAI (`chatgpt.com/realtime/sd`); cada paso es una consulta al CLI (≈5–15 s según modelo). El dictado de Windows Speech está en inglés; escribe en español si lo prefieres. El overlay solo cubre la pantalla principal.
+Límites conocidos: no usa el canal WebRTC reservado de OpenAI (`chatgpt.com/realtime/sd`); cada paso es una consulta al CLI (≈5–15 s según modelo). El dictado usa los reconocedores de voz de escritorio que Windows tenga instalados: si falta el de español, AirPilot lo avisa y puedes dictar en inglés o escribir. El overlay solo cubre la pantalla principal.
+
+### Frenos de Live
+
+- **Parada desde cualquier ventana**: mientras AirPilot trabaja, **Esc** lo detiene aunque el foco esté en otra aplicación. La acción que ya empezó termina (para no dejar una tecla o un botón del ratón a medias) y no se ejecuta ninguna más. Si Windows no le entrega la tecla Esc a AirPilot, Live se niega a actuar y lo dice; en ese caso solo queda disponible **Solo guía**.
+- **Permiso antes de lo delicado**: AirPilot pregunta en su ventana y sobre la pantalla antes de pulsar atajos del sistema (cualquiera con la tecla Windows, `ctrl+esc`, `ctrl+shift+esc`, `alt+space`), cerrar (`alt+f4`, `ctrl+w`, `ctrl+f4`, `ctrl+shift+w`, `ctrl+q`), borrar (`delete`), pulsar Enter después de escribir o de pegar, escribir un texto de varias líneas, o ejecutar cualquier acción que el modelo marque como delicada. **F8** permite; si no contestas en 16 segundos, no se hace. Esc y F8 solas quedan reservadas para ti: el modelo no puede pulsarlas.
+- **Tú tienes prioridad**: si mueves el ratón mientras AirPilot actúa, se detiene y pregunta antes de seguir.
+- **Ritmo visible**: una acción a la vez, con una pausa de 150, 400 o 1000 ms y una marca ámbar en el punto donde va a actuar.
+- **Solo guía**: en este modo AirPilot no toca el ratón ni el teclado; solo explica y dibuja sobre la pantalla.
+- **Tope de consumo**: AirPilot cuenta las consultas que envía (40 por hora y 200 por día de fábrica, ajustables). Al llegar a la mitad del tope diario pregunta una vez; al llegar al tope se detiene. Es el conteo propio de AirPilot, no la cuota real de tu plan.
+
+Lo que estos frenos no cubren todavía: un clic no se puede clasificar por reglas (depende de que el modelo lo marque como delicado); la prioridad del usuario se detecta por el ratón y entre una acción y la siguiente, no por el teclado; y nada de esto se ha probado todavía con la aplicación corriendo en Windows (ver `docs/Verificacion.md`).
 
 ## Qué hace
 
