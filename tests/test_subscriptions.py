@@ -120,8 +120,9 @@ class OfflineClients(unittest.TestCase):
         self.assertFalse(Path(folder).exists())
         for item in ("exec", "--ephemeral", "--ignore-user-config", "read-only", 'approval_policy="never"',
                      'model_reasoning_effort="max"', 'web_search="disabled"', "features.shell_tool=false",
-                     'features.multi_agent=false', data["model"], "--json", "-"):
+                     'features.multi_agent=false', "--json", "-"):
             self.assertIn(item, cmd)
+        self.assertNotIn("--model", cmd)
         self.assertNotIn("--image", cmd)
         for text in (TEXT, "Antes", "Ayer", "Breve"):
             self.assertIn(text, payload.decode())

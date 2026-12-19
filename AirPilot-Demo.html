@@ -2,7 +2,7 @@
 <html lang="es" data-offline>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/mNjA2fFlfDPRNWwhcWVwZy848XtRZ/DvTanV/iIjLk='; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-zlVmepjrAbra7kG8IPiMFSZVUldAnfKRWK6RDRkF/Zk='; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>AirPilot · Mi tablero</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgNDAgNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHBhdGggZmlsbD0iIzcwZjlkMiIgZD0iTTMgMzIgMTkgNGEyIDIgMCAwIDEgMyAwbDE1IDI4LTE2LTktNiAzIDYtMTItMTAgMTV6Ii8+PHBhdGggZmlsbD0iIzc4YWNmZiIgZD0iTTE2IDMwIDIxIDI3bDYgMy02IDZ6Ii8+PC9zdmc+Cg=="><style>:root {color-scheme:dark;--ink:#f3f6ff;--sub:#a0aec3;--edge:#ffffff20;--aqua:#70f4d0;--surface:#162133;--soft:#233248;--dock:170px}
@@ -1078,7 +1078,7 @@ let demoTimer=0;
 let provider=demo?'demo':'ollama',remember=false,conversation=[];
 const backends=[['ollama','Ollama · 11434'],['studio','Compatible local · 1234'],['local','Compatible local · 8080']];
 const clients={
-  codex:{name:'ChatGPT',app:'Codex',models:[['gpt-6.3-astra','GPT-6.3 Astra']]},
+  codex:{name:'ChatGPT',app:'Codex',models:[['gpt-6.3-astra','GPT de Codex (predeterminado)']]},
   claude:{name:'Claude',app:'Claude Code',models:[['claude-fable-5-2','Fable 5.2'],['claude-opus-5-5','Opus 5.5']]}
 };
 function displayModel(service,id){

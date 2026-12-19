@@ -15,7 +15,7 @@ let demoTimer=0;
 let provider=demo?'demo':'ollama',remember=false,conversation=[];
 const backends=[['ollama','Ollama · 11434'],['studio','Compatible local · 1234'],['local','Compatible local · 8080']];
 const clients={
-  codex:{name:'ChatGPT',app:'Codex',models:[['gpt-6.3-astra','GPT-6.3 Astra']]},
+  codex:{name:'ChatGPT',app:'Codex',models:[['gpt-6.3-astra','GPT de Codex (predeterminado)']]},
   claude:{name:'Claude',app:'Claude Code',models:[['claude-fable-5-2','Fable 5.2'],['claude-opus-5-5','Opus 5.5']]}
 };
 function displayModel(service,id){

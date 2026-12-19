@@ -1,72 +1,54 @@
 # AirPilot para Windows
 
-**Versión 1.0.1 · 19 de diciembre de 2026 · 3AiS Co.**
+**Versión 1.1 · 19 de diciembre de 2026 · 3AiS Co.**
 
-AirPilot es un asistente independiente de escritorio para **Windows 10/11**. Esta versión es una aplicación nativa de escritorio (Electron) que conversa contigo usando **tu suscripción de ChatGPT (Codex)** o **tu suscripción de Claude (Claude Code)**, sin necesidad de API key. No incluye el motor de Skydive, una cuenta de ChatGPT ni código de Friday.
+AirPilot es el asistente de escritorio original para **Windows 10/11**: capa para anotar y dibujar sobre las aplicaciones, tareas por pasos, guía visual con IA, tablero con gestos y voz. Esta entrega lo empaqueta como aplicación de Windows con instalador (`AirPilot-Setup-1.1.0.exe`) y sin modo demo: la interfaz y el servidor local son los originales (`airpilot.py`, `desktop/`, `ui/`) y el entorno Python con Tk viaja incluido en el instalador.
 
-## Cuentas IA (sin API)
+## Qué hace
 
-En **⚙ Ajustes** eliges el proveedor:
+- **Anotar pantalla**: capa transparente sobre las aplicaciones; texto, flecha, marco, lápiz y barra flotante; se confirma con **F8** en el monitor elegido.
+- **Tareas**: 1 a 8 pasos por orden, con pausa, edición de pendientes y omisión.
+- **Control**: abre Bloc de notas, Calculadora o Paint; escribe texto, clic y desplazamiento sobre destinos admitidos, siempre con confirmación.
+- **Guía IA**: preguntas y fotogramas aprobados con **ChatGPT (Codex)** o **Claude (Claude Code)** usando tu suscripción (sin API key), o con un servicio local (Ollama 11434, compatible 1234/8080).
+- **Tablero**: notas, imágenes, archivos MD/TXT/PNG/JPG/WebP/OBJ/GLB y gestos de ratón/manos.
+- **Voz**: dictado con Windows + H o micrófono tras aviso.
+- **Detener** o doble Esc cierra sensores, capas y órdenes pendientes.
 
-| Proveedor | Cómo se conecta | Requisito |
-| --- | --- | --- |
-| **ChatGPT (Codex)** | Ejecuta `codex exec` con la sesión local del cliente oficial | `codex login status` debe indicar «Logged in using ChatGPT» |
-| **Claude (Claude Code)** | Ejecuta `claude -p` con la sesión local del cliente oficial | `claude auth status --json` debe indicar `claude.ai` |
-| **API compatible (OpenAI)** | Llama a `/chat/completions` con URL base y clave | Opcional; no es necesario para las suscripciones |
-
-- El botón **Comprobar sesión** verifica el cliente elegido sin pedir una inferencia.
-- El **razonamiento** (Bajo, Medio, Alto, Max) y el **modelo** se eligen en Ajustes. En Codex, deja el modelo vacío para usar el predeterminado del cliente (los modelos disponibles dependen del plan; la app avisa si la cuenta no admite el elegido). En Claude se ofrecen Opus 5.5 y Fable 5.2 (requiere plan Max/Ultra; Fable se bloquea si el cliente no identifica un plan Max o Ultra).
-- Cada consulta puede consumir cuota o créditos de tu suscripción. AirPilot no lee credenciales ni almacena tokens: la sesión vive en Codex y en Claude Code. No hay reintentos automáticos ni cambio de proveedor en silencio.
-- Mientras AirPilot responde, el botón de envío se convierte en **■ Detener** para cancelar la consulta en curso.
-- No hay modo demo ni respuestas simuladas: cada respuesta viene del cliente real (Codex o Claude Code) o de tu API. Si el proveedor API no tiene clave, la app muestra un error y no inventa respuestas.
-
-Consulta [docs/Suscripciones.md](docs/Suscripciones.md) para el detalle de los clientes, permisos, privacidad y límites.
+La guía se apoya en las sesiones locales de Codex y Claude Code (`codex login status`, `claude auth status --json`); AirPilot no lee credenciales ni guarda tokens. En Codex se usa el modelo predeterminado del cliente (el catálogo depende de tu cuenta). Consulta [docs/Suscripciones.md](docs/Suscripciones.md).
 
 ## Instalar y usar
 
-1. Ejecuta **AirPilot-Setup-1.0.0.exe** (instalador NSIS) y sigue el asistente.
-2. Abre **AirPilot** desde el escritorio o el menú Inicio.
-3. Entra en **⚙ Ajustes**, elige ChatGPT (Codex) o Claude (Claude Code) y pulsa **Comprobar sesión**.
-4. Guarda y escribe tu mensaje en el cuadro inferior. El historial de chats se conserva en el equipo.
+1. Ejecuta **AirPilot-Setup-1.1.0.exe** y sigue el asistente (instalación por usuario, sin administrador).
+2. Abre **AirPilot** desde el escritorio o el menú Inicio. Se inicia el servidor local y se abre la ventana de la app con la interfaz original (**AirPilot · Mi tablero**).
+3. Pulsa **Cuentas IA** para elegir ChatGPT (Codex) o Claude (Claude Code); revisa la sesión y guarda.
+4. Para salir pulsa el botón de encendido de la barra (o cierra la ventana; el servidor se apaga tras unos minutos sin actividad).
 
-La ventana muestra la marca **AirPilot — 3AiS Co.** y el proveedor activo.
+El ejecutable `AirPilot.exe` inicia el backend incluido (`resources\backend`, Python embebido con Tk) y abre la interfaz; incluye `resources\AirPilotRTC.dll` (componente AirPilotRTC 1.0.0).
 
-## Estructura del proyecto
+## Estructura del repositorio
 
 | Archivo | Función |
 | --- | --- |
-| `main.js` | Proceso principal de Electron: ventana, configuración (`config.json` en los datos de usuario) e IPC. |
-| `preload.js` | Puente seguro (`contextIsolation`) para la interfaz. |
-| `index.html`, `styles.css`, `renderer.js` | Interfaz de chat en español: sesiones, Ajustes, comprobación de sesión, Detener. |
-| `lib/subscriptions.js` | Adaptadores de Codex y Claude Code: búsqueda del ejecutable, entorno limitado, ejecución sin consola, lectura de eventos JSON y traducción de errores. |
-| `lib/api.js` | Proveedor alternativo compatible con OpenAI. |
-| `lib/rtc.js` + `build/AirPilotRTC.dll` | Componente nativo **AirPilotRTC 1.0.0** (C, fuente en `native/airpilotrtc/`). La app lo carga con koffi y muestra su versión en el pie (`v1.0.1 · RTC 1.0.0`). |
-| `assets/icon.ico`, `assets/icon.png` | Icono de AirPilot. |
-| `tests/electron-subscriptions.test.mjs` | Pruebas de análisis de respuestas, errores, rutas y entorno. |
+| `airpilot.py` | Servidor local original (127.0.0.1, puerto aleatorio, token por sesión) y apertura de la ventana de app. |
+| `desktop/` | Módulos originales: `native.py` (Win32), `layer.py`, `layer_host.py`, `overlay.py` (capa Tk), `brain.py`, `subscriptions.py`, `hands.py`. |
+| `ui/` | Interfaz original (`index.html`, `app.mjs`, `board.mjs`, `tasks.mjs`, `layer.mjs`, `gesture.mjs`, `mesh.mjs`, `logic.mjs`, `desk.css`). |
+| `main.js` | Envoltorio Electron: inicia `airpilot.py` con el Python embebido, registra AirPilotRTC y cierra el backend al salir. |
+| `lib/rtc.js`, `native/airpilotrtc/`, `scripts/build-rtc.cmd` | Componente nativo AirPilotRTC 1.0.0. |
+| `scripts/build-backend.py` | Prepara `build/runtime/python` (Python embebido + Tk) para el instalador. |
+| `tests/` | 72 pruebas Python originales + pruebas JS de tablero, tareas y RTC. |
 
-### Compilar e instalar desde el código
+### Compilar el instalador
 
 ```powershell
 npm install
-scripts\build-rtc.cmd   # compila build\AirPilotRTC.dll con los Build Tools de Visual Studio (lo hacen npm run pack/dist automáticamente)
-npm run dist          # genera release\AirPilot-Setup-1.0.1.exe (instalador NSIS)
-npm run pack          # genera solo la carpeta release\win-unpacked
-npm start             # abre la app en desarrollo
-npm run test:node     # pruebas JS (suscripciones, RTC, tablero, tareas)
+node scripts/build-rtc.mjs      # compila build/AirPilotRTC.dll (Visual Studio Build Tools)
+python scripts/build-backend.py # prepara build/runtime/python (Python embebido + Tk)
+npm run dist                    # release/AirPilot-Setup-1.1.0.exe
+npm start                       # desarrollo (usa el Python del sistema)
+python -B -m unittest discover -s tests
+npm run test:node
 ```
 
-El paquete instalado queda así: `AirPilot.exe`, `resources\AirPilotRTC.dll`, `resources\app.asar` y los binarios de Electron. El instalador crea accesos directos y se puede firmar después con un certificado de firma de código real de 3AiS Co.
+## Prototipo y archivos de referencia
 
-La app está pensada para Windows 10/11 x64. El instalador permite elegir carpeta, crea accesos directos en el escritorio y el menú Inicio y se instala por usuario (no requiere administrador).
-
-## Prototipo anterior (Python / navegador)
-
-Los archivos de la versión 0.3 siguen en el repositorio como referencia: `airpilot.py`, `desktop/`, `ui/`, `AirPilot-Demo.html`, `Iniciar.cmd`, `Probar.cmd`, `tests/*.py`, `CLAUDE.md`, [docs/Verificacion.md](docs/Verificacion.md), [docs/Referencias.md](docs/Referencias.md). Ese prototipo incluía capa de anotación, tareas por pasos, tablero y gestos; no es necesario para usar la app de escritorio.
-
-## Privacidad y parada
-
-- AirPilot no lee archivos de credenciales ni almacena tokens. El texto de la conversación se envía únicamente al cliente que elijas (Codex o Claude Code) y este lo procesa con las políticas de tu cuenta.
-- Los procesos de los clientes se ejecutan en una carpeta temporal que se borra al terminar, sin shell, con un entorno de variables limitado y sin heredar claves de API.
-- **Detener** (■) cancela la consulta local; el proveedor podría completar el procesamiento de una solicitud ya recibida.
-- Los chats se guardan solo en este equipo (almacenamiento local de la ventana); la configuración se guarda en `%APPDATA%\AirPilot\config.json`.
-- AirPilot es para uso personal en el equipo de su titular. Antes de distribuirlo o alojarlo, revisa los términos de OpenAI y Anthropic.
+`AirPilot-Demo.html`, `Probar.cmd`, `offline_demo.py`, `Iniciar.cmd` y `CLAUDE.md` pertenecen al prototipo 0.3 y se conservan como referencia y para las pruebas; la app instalada no los usa ni abre ningún modo demo.
