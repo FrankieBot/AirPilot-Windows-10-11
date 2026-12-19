@@ -1,0 +1,57 @@
+{
+  "name": "airpilot",
+  "productName": "AirPilot",
+  "version": "1.0.0",
+  "description": "AirPilot — asistente de escritorio de 3AiS Co. para Windows 10/11, con ChatGPT (Codex) y Claude (Claude Code) mediante suscripción.",
+  "author": "3AiS Co.",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --win dir",
+    "dist": "electron-builder --win nsis",
+    "test:node": "node --test tests/electron-subscriptions.test.mjs tests/board.test.mjs tests/tasks.test.mjs"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.3ais.airpilot",
+    "productName": "AirPilot",
+    "copyright": "© 2026 3AiS Co.",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "styles.css",
+      "renderer.js",
+      "lib/**",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AirPilot",
+      "artifactName": "AirPilot-Setup-${version}.exe"
+    }
+  }
+}

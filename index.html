@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>AirPilot — 3AiS Co.</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="brand">
+        <div class="brand-logo">A</div>
+        <div>
+          <div class="brand-name">AirPilot</div>
+          <div class="brand-sub">3AiS Co.</div>
+        </div>
+      </div>
+      <button id="newChat" class="new-chat">+ Nuevo chat</button>
+      <div id="sessionList" class="session-list"></div>
+      <div class="sidebar-footer">
+        <button id="openSettings" class="ghost-btn">⚙ Ajustes</button>
+        <div class="legal">Publicado por 3AiS Co.<br><span id="versionLabel">v1.0.0</span></div>
+      </div>
+    </aside>
+
+    <main id="main">
+      <header id="chatHeader">
+        <div>
+          <h1 id="chatTitle">Nuevo chat</h1>
+          <p class="subtitle">AirPilot · Asistente de escritorio</p>
+        </div>
+        <div class="head-badges">
+          <div id="providerBadge" class="badge">ChatGPT · Codex</div>
+          <div class="badge badge-company">3AiS Co.</div>
+        </div>
+      </header>
+      <section id="messages" aria-live="polite"></section>
+      <div id="composer">
+        <textarea id="input" rows="1" placeholder="Escribe un mensaje a AirPilot…"></textarea>
+        <button id="sendBtn" title="Enviar">➤</button>
+      </div>
+    </main>
+  </div>
+
+  <div id="settingsModal" class="modal hidden">
+    <form id="settingsForm" class="modal-card">
+      <h3>Cuenta y modelo</h3>
+      <p>Usa tu suscripción de ChatGPT (Codex) o Claude (Claude Code) sin API key, o un proveedor compatible con OpenAI.</p>
+      <div class="field">
+        <label for="provider">Proveedor</label>
+        <select id="provider">
+          <option value="codex">ChatGPT (Codex) — suscripción</option>
+          <option value="claude">Claude (Claude Code) — suscripción</option>
+          <option value="api">API compatible (OpenAI)</option>
+        </select>
+      </div>
+      <div class="field" id="modelField">
+        <label for="model">Modelo</label>
+        <input id="model" type="text" list="modelList" autocomplete="off">
+        <datalist id="modelList"></datalist>
+      </div>
+      <div class="field" id="effortField">
+        <label for="effort">Razonamiento</label>
+        <select id="effort">
+          <option value="low">Bajo</option>
+          <option value="medium">Medio</option>
+          <option value="high">Alto</option>
+          <option value="max">Max</option>
+        </select>
+      </div>
+      <div class="field" id="baseUrlField">
+        <label for="baseUrl">URL base</label>
+        <input id="baseUrl" type="text" placeholder="https://api.openai.com/v1" autocomplete="off">
+      </div>
+      <div class="field" id="apiKeyField">
+        <label for="apiKey">API key</label>
+        <input id="apiKey" type="password" placeholder="sk-…" autocomplete="off">
+      </div>
+      <div class="session-row" id="sessionRow">
+        <button id="checkSession" type="button" class="btn">Comprobar sesión</button>
+        <span id="sessionResult" class="session-result"></span>
+      </div>
+      <div class="modal-actions">
+        <button id="closeSettings" type="button" class="btn">Cancelar</button>
+        <button type="submit" class="btn primary">Guardar</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

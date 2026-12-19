@@ -20,3 +20,7 @@ vendor/
 *.webm
 *.png
 *.jpg
+node_modules/
+release/
+dist/
+!assets/icon.png
