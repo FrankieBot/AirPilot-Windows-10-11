@@ -1,0 +1,277 @@
+# Prepares a release and stops at a DRAFT. Nothing here publishes anything:
+# the maintainer reads the draft on GitHub and presses Publish, or deletes it.
+#
+# What starts it
+#   - "Run workflow" on the Actions page, from main, with a version such as
+#     0.4: prepares the draft for v0.4. The tag is created only when the
+#     maintainer publishes the draft.
+#   - Pushing a tag such as v0.4 or v1.2.0: the same, for people who use git.
+#   - "Run workflow" with the version left empty, or a pull request that
+#     changes this file: a rehearsal. It runs the suites and builds the
+#     files, and never signs or creates a release.
+#
+# What it does
+#   1. Runs both suites on Windows Server and Ubuntu (simulated tests only).
+#   2. For a real version, requires its section in CHANGELOG.md and uses it
+#      as the release notes.
+#   3. Builds the release files from that commit: the source archive and the
+#      portable demo, the dependency list GitHub keeps (SBOM, SPDX) and
+#      SHA256SUMS.
+#   4. For a real version only: signs a build provenance attestation for
+#      those files and creates the draft release.
+#
+# Only the last job can write, and it never runs for a pull request. AirPilot
+# has no installer yet, so there is no Windows build to test here; when
+# packaging is approved, its install, upgrade and removal test belongs in
+# this workflow. A pass on windows-latest is a pass on Windows Server, not
+# proof for Windows 10 or 11.
+# See docs/repository-automation/RELEASE-MANAGEMENT.md.
+name: Release (draft)
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to prepare as a draft release, for example 0.4. Leave empty for a rehearsal."
+        required: false
+        default: ""
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Release suites (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Python suite
+        run: python -B -m unittest discover -s tests
+
+      - name: JavaScript suite
+        run: node --test tests/*.test.mjs
+
+  package:
+    name: Release files
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      real: ${{ steps.version.outputs.real }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Work out the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          ASKED: ${{ inputs.version }}
+        run: |
+          real=false
+          version="0.0.0-rehearsal"
+          if [ "$EVENT" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            version="${REF_NAME#v}"
+            real=true
+          elif [ "$EVENT" = "workflow_dispatch" ] && [ -n "$ASKED" ]; then
+            if [ "$REF_TYPE" != "branch" ] || [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; then
+              echo "::error::A release is prepared from $DEFAULT_BRANCH. Choose that branch in \"Run workflow\"."
+              exit 1
+            fi
+            version="${ASKED#v}"
+            real=true
+          fi
+          # A whole-value match: a value with a line break in it cannot pass.
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+[0-9A-Za-z.-]*$ ]]; then
+            echo "::error::That does not look like a version (expected 0.4 or 1.2.0)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "real=$real" >> "$GITHUB_OUTPUT"
+          mkdir -p out/dist
+
+      - name: Take the release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REAL: ${{ steps.version.outputs.real }}
+        run: |
+          if [ "$REAL" != "true" ]; then
+            echo "Rehearsal: no release is created from this run." > out/notes.md
+            exit 0
+          fi
+          if [ ! -f CHANGELOG.md ]; then
+            echo "::error::CHANGELOG.md is missing. A release needs a section for version $VERSION."
+            exit 1
+          fi
+          # The section runs from its "## <version>" heading to the next "## " heading.
+          awk -v version="$VERSION" '
+            /^## / {
+              heading = $0; sub(/^## \[?/, "", heading)
+              inside = (index(heading, version) == 1) && (substr(heading, length(version) + 1, 1) ~ /^[] ]?$/)
+              next
+            }
+            inside { print }
+          ' CHANGELOG.md > out/notes.md
+          if ! grep -q '[^[:space:]]' out/notes.md; then
+            echo "::error::CHANGELOG.md has no section for version $VERSION. Add \"## $VERSION\" with what changed, then run this again."
+            exit 1
+          fi
+
+      - name: Build the release files from this commit
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git archive --format=zip --prefix="AirPilot-${VERSION}/" --output="out/dist/AirPilot-${VERSION}-source.zip" HEAD
+          cp AirPilot-Demo.html "out/dist/AirPilot-${VERSION}-Demo.html"
+          tracked="$(git ls-files | wc -l)"
+          packed="$(unzip -Z1 "out/dist/AirPilot-${VERSION}-source.zip" | grep -vc '/$')"
+          echo "Files tracked at this commit: $tracked. Files in the archive: $packed."
+          if [ "$tracked" != "$packed" ]; then
+            echo "::error::The source archive does not hold exactly the tracked files."
+            exit 1
+          fi
+
+      - name: Add the dependency list GitHub keeps for this repository (SBOM)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # GitHub's API works in two steps: ask for the report, then fetch it
+          # once it is ready (an empty answer means "not yet").
+          target="out/dist/AirPilot-${VERSION}.spdx.json"
+          prefix="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/dependency-graph/sbom/fetch-report/"
+          address="$(gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/sbom/generate-report" --jq .sbom_url)"
+          report="${address#"$prefix"}"
+          if [ "$address" = "$report" ] || ! [[ "$report" =~ ^[0-9A-Fa-f-]{36}$ ]]; then
+            echo "::error::GitHub did not return a report address for this repository."
+            exit 1
+          fi
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            if gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/sbom/fetch-report/${report}" > "$target" && grep -q '"spdxVersion"' "$target"; then
+              echo "SBOM ready on attempt $attempt."
+              break
+            fi
+            sleep 6
+          done
+          python3 -B - "$target" <<'PY'
+          import json, sys
+          try:
+              data = json.load(open(sys.argv[1], encoding="utf-8"))
+          except (OSError, ValueError):
+              sys.exit("GitHub did not deliver the SBOM in time. Run the workflow again.")
+          if not isinstance(data, dict) or not str(data.get("spdxVersion", "")).startswith("SPDX-"):
+              sys.exit("The SBOM GitHub returned is not an SPDX document.")
+          print(f"SBOM: {data['spdxVersion']}, {len(data.get('packages', []))} package(s).")
+          PY
+
+      - name: Write and check SHA256SUMS
+        working-directory: out/dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Hand the files to the next job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: out/
+          retention-days: 14
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    # Only for a version tag pushed here, or a manual run from the default
+    # branch that names a version. Never on a pull request or a rehearsal.
+    if: github.event_name != 'pull_request' && needs.package.outputs.real == 'true'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the draft release
+      id-token: write # sign the attestation
+      attestations: write # store the attestation
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.package.outputs.version }}
+      VERSION: ${{ needs.package.outputs.version }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - name: Stop if this version already has a release or a tag
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::A release for $TAG already exists. Delete that draft first, or choose another version."
+            exit 1
+          fi
+          if [ "$EVENT" != "push" ] && gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" > /dev/null 2>&1; then
+            echo "::error::The tag $TAG already exists. Choose another version."
+            exit 1
+          fi
+
+      - name: Get the files the previous job built
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: out
+
+      - name: Check the files again against SHA256SUMS
+        working-directory: out/dist
+        run: sha256sum --check --strict SHA256SUMS
+
+      - name: Sign a build provenance attestation for the files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/dist/*
+
+      - name: Create the draft release (publishing stays a manual step)
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            gh release create "$TAG" out/dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "AirPilot ${VERSION}" --notes-file out/notes.md
+          else
+            gh release create "$TAG" out/dist/* --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+              --title "AirPilot ${VERSION}" --notes-file out/notes.md
+          fi

@@ -1,0 +1,9 @@
+# Tools the lint workflows install, each fixed to one release and to the
+# SHA-256 PyPI publishes for its Linux x86-64 wheel. pip refuses a download
+# whose hash differs. To update one, change its version and hash together
+# (https://pypi.org/project/<name>/#files shows the hashes).
+# See docs/repository-automation/MAINTAINER-GUIDE.md.
+zizmor==1.33.1 \
+    --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151
+ruff==0.17.8 \
+    --hash=sha256:c7bd5ecaa7d7546b337e0219be60a935b1bb9ef390fa337c7879b691bc022824

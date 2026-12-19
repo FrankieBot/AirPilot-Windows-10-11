@@ -1,0 +1,72 @@
+# Writes the weekly health report of this repository: open pull requests,
+# how often each workflow passed and how long it took, alerts, branches.
+#
+# The report is made by .github/scripts/repo_health.py, a standard-library
+# script with fixed rules. No AI, no third-party service, nothing to install.
+# It only reads: the token below cannot change anything. What that token may
+# not see is listed in the report as ACCESS REQUIRED, never as zero.
+#
+# Where to read it: Actions > Repository health > the latest run > Summary.
+# The weekly run fails only when the status is RED, so a notification from
+# this workflow always means something needs attention.
+#
+# On a pull request it runs only when the script changes, to test it.
+# See docs/repository-automation/MAINTENANCE-SCHEDULE.md.
+name: Repository health
+
+on:
+  schedule:
+    - cron: "47 10 * * 1" # Mondays 10:47 UTC (06:47 in Puerto Rico)
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/scripts/repo_health.py"
+      - ".github/scripts/test_repo_health.py"
+      - ".github/workflows/repo-health.yml"
+      - ".github/repo-maintenance.json"
+
+permissions: {}
+
+concurrency:
+  group: repo-health-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: Health report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+      security-events: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the report script with canned answers
+        run: python3 -B -m unittest discover -s .github/scripts -p "test_repo_health.py"
+
+      - name: Write the report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAIL_ON: ${{ github.event_name == 'schedule' && 'red' || '' }}
+        run: |
+          args=(--repo "$GITHUB_REPOSITORY" --json "$RUNNER_TEMP/repo-health.json" --markdown "$RUNNER_TEMP/repo-health.md")
+          if [ -n "$FAIL_ON" ]; then args+=(--fail-on "$FAIL_ON"); fi
+          python3 -B .github/scripts/repo_health.py "${args[@]}"
+
+      - name: Keep the report for 30 days
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repo-health
+          path: |
+            ${{ runner.temp }}/repo-health.json
+            ${{ runner.temp }}/repo-health.md
+          retention-days: 30
+          if-no-files-found: warn

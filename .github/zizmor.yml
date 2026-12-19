@@ -1,0 +1,14 @@
+# Settings for zizmor, the security check of the workflow files
+# (.github/workflows/workflow-lint.yml runs it).
+#
+# Each entry below switches one finding off for one file, with the reason. An
+# entry is a decision that the finding was read and does not apply: remove it
+# when the workflow changes.
+rules:
+  dangerous-triggers:
+    ignore:
+      # The contributor agreement check has to comment and set a status on
+      # pull requests from forks, which only pull_request_target allows. It
+      # never checks out or runs code from the pull request and uses no
+      # secrets. The same exception is in .github/repo-maintenance.json.
+      - cla.yml
