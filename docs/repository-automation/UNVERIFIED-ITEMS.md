@@ -1,6 +1,7 @@
 # Unverified items
 
-What could not be verified on 17 December 2026, why, and exactly how to verify it. "Unknown" here never means
+What could not be verified on 17 December 2026 (items 17 to 21: on 19 December), why, and exactly how to verify
+it. "Unknown" here never means
 "missing". Verified facts are in [AUDIT.md](AUDIT.md); the maintainer's clicks are in
 [MAINTAINER-GUIDE.md](MAINTAINER-GUIDE.md).
 
@@ -11,7 +12,7 @@ nothing about the product, which has its own validation path.
 
 ### 1. The CLA bot on a real pull request
 
-- **Status:** IMPLEMENTED IN A PENDING PR (2). 35 simulated cases pass; it has never run.
+- **Status:** PENDING PULL REQUEST (2). 35 simulated cases pass; it has never run.
 - **Why:** `pull_request_target` and `issue_comment` workflows are taken from the default branch.
 - **Impact:** A fault would leave outside pull requests without the request, or without the `CLA` status.
 - **Verify:** After PR 2 merges, open the first Dependabot pull request: it must show a green `CLA` status and no
@@ -23,7 +24,7 @@ nothing about the product, which has its own validation path.
 
 ### 2. Semgrep full scan and SARIF upload
 
-- **Status:** IMPLEMENTED IN A PENDING PR (2); the job has only ever been skipped.
+- **Status:** PENDING PULL REQUEST (2); the job has only ever been skipped.
 - **Why:** It runs on pushes to `main`, on Mondays and by hand.
 - **Impact:** Findings would not reach the Security tab. The pull request scan is unaffected.
 - **Verify:** After the merge, open [Actions](https://github.com/FrankieBot/AirPilot-Windows-10-11/actions), run
@@ -34,7 +35,7 @@ nothing about the product, which has its own validation path.
 
 ### 3. Dependabot reading its configuration
 
-- **Status:** IMPLEMENTED IN A PENDING PR (2). Security updates are enabled as a setting.
+- **Status:** PENDING PULL REQUEST (2). Security updates are enabled as a setting.
 - **Why:** `dependabot.yml` is read only from the default branch.
 - **Impact:** A syntax problem would silently stop version updates.
 - **Verify:** After the merge, open
@@ -46,7 +47,7 @@ nothing about the product, which has its own validation path.
 
 ### 4. Issue forms rendering
 
-- **Status:** IMPLEMENTED IN A PENDING PR (2, 3). Structure and labels checked offline: no problem found.
+- **Status:** PENDING PULL REQUEST (2, 3). Structure and labels checked offline: no problem found.
 - **Why:** GitHub renders forms only from the default branch.
 - **Impact:** A form GitHub rejects is not offered; people would find a shorter list.
 - **Verify:** Open [New issue](https://github.com/FrankieBot/AirPilot-Windows-10-11/issues/new/choose): 9 forms
@@ -57,7 +58,7 @@ nothing about the product, which has its own validation path.
 
 ### 5. First run from `main` of every workflow
 
-- **Status:** CONFIGURED BUT NOT LIVE-VERIFIED on `main`. `Tests`, `Semgrep (new findings)`, `Dependency review`
+- **Status:** CONFIGURED BUT NOT VERIFIED on `main`. `Tests`, `Semgrep (new findings)`, `Dependency review`
   and `Script tests` have passed on their own branches; `Links` and `Workflow lint` on this pull request.
 - **Why:** Nothing has merged.
 - **Impact:** Two pull requests can pass alone and fail together.
@@ -188,6 +189,51 @@ eyes; none needs a change to check.
 - **Needs:** The maintainer's decision.
 - **Blocks readiness:** Not of the repository automation.
 
+### 17. The release workflow's last job
+
+- **Status:** PENDING PULL REQUEST (this one). The suites and the packaging steps run as a rehearsal on the pull
+  request. The last job, which signs the attestation and creates the draft release, has never run.
+- **Why:** It starts only for a real release (a manual run from `main` that names a version, or a pushed version
+  tag), and that creates a draft release in a public repository. Not authorized as a test.
+- **Impact:** A fault would show up at the first real release as a failed job. Nothing would be published, because
+  the workflow stops at a draft either way.
+- **Verify:** At the first release, follow [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md). The draft must list four
+  files; `gh attestation verify <file> --repo FrankieBot/AirPilot-Windows-10-11` must succeed for each.
+- **Needs:** `release.yml` and `CHANGELOG.md` on `main`; the maintainer starting the release.
+- **Blocks readiness:** Of the first release, yes. Of day-to-day automation, no.
+
+### 18. The scheduled runs of `Repository health` and `Weekly quality`
+
+- **Status:** PENDING PULL REQUEST (this one). Both run on the pull request; a schedule starts only from the
+  default branch.
+- **Why:** GitHub reads `schedule:` from `main` only.
+- **Impact:** Low. A fault means a missing weekly summary.
+- **Verify:** The Monday after the merge, both runs appear in Actions. GitHub pauses schedules in a public
+  repository after 60 days without activity; the health report flags that state when it sees it.
+- **Blocks readiness:** No.
+
+### 19. Which alerts the health report may read inside Actions
+
+- **Status:** CONFIGURED BUT NOT VERIFIED. From an agent session all three alert lists answer 403.
+- **Why:** The workflow's own token has `security-events: read`, which may or may not open each list.
+- **Impact:** None on safety: an unreadable list is printed as "ACCESS REQUIRED", never as zero.
+- **Verify:** Read the "Alerts" lines of the first run's summary on the pull request.
+- **Blocks readiness:** No.
+
+### 20. Coverage figures on Windows Server
+
+- **Status:** NOT VERIFIED when this file was written. The 71 % and 87.6 % baseline is from Linux.
+- **Verify:** The `Suites with coverage (windows-latest)` summary of the first run.
+- **Blocks readiness:** No. It is a pass on a server image, not on Windows 10 or 11.
+
+### 21. AirPilot on real Windows 10 and Windows 11
+
+- **Status:** NOT VERIFIED by anything in this folder, and no workflow here can verify it.
+- **Why:** GitHub's `windows-latest` runner is Windows Server, has no physical monitors, camera or microphone,
+  and the project's tests are simulated by rule.
+- **Verify:** Authorized sessions on real hardware ([Verificacion.md](../Verificacion.md)).
+- **Blocks readiness:** Of the product, yes.
+
 ## D. Waiting for the maintainer's approval
 
 Nothing below was done. Steps are in [MAINTAINER-GUIDE.md](MAINTAINER-GUIDE.md).
@@ -202,3 +248,8 @@ Nothing below was done. Steps are in [MAINTAINER-GUIDE.md](MAINTAINER-GUIDE.md).
 | Description and `open-source` topic | Reword to "source-available" |
 | Merging PRs 2, 1, 5, 3 and this one; closing PR 4 | Order in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) |
 | Required status checks | Add after the merges |
+| First release: starting `Release (draft)` with a version | When a version is ready; [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md) |
+| Browser tests of the demo (a new dependency) | Decide after the pending pull requests merge |
+| A Windows installer, and with it a build and install test | A product decision, not a tooling one |
+| OpenSSF Scorecard | Revisit after the first release |
+| AI help for triage or a weekly briefing | Keep on demand: [AI-AGENTS.md](AI-AGENTS.md) |

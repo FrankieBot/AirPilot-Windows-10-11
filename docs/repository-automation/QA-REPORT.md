@@ -1,7 +1,8 @@
 # QA report
 
-What was run for this work on 17 December 2026, with the command and the real result. Each result carries one of
-these labels, and they are not interchangeable:
+What was run for this work on 17 December 2026, and for
+[the second round](#second-round-18-and-19-december-2026) on 18 and 19 December, with the command and the real
+result. Each result carries one of these labels, and they are not interchangeable:
 
 - **Local**: run in a Linux container (Python 3.13, Node 22). Not evidence for Windows.
 - **Simulated**: made-up repositories, files and events; no network, no account.
@@ -27,7 +28,7 @@ Nothing here validates AirPilot on Windows 10 or 11. The `windows-latest` runner
 | Workflow lint finds real mistakes | 3 mistakes injected in copies | **2 of 3 reported** (a misspelled permission, an unquoted variable). A misspelled field of the event payload was **not** reported: actionlint does not know every payload field | Local |
 | The download step refuses a wrong file | The step's own commands with a wrong SHA-256 | Stops with `FAILED` | Local |
 | Security review of the 2 new workflows | `zizmor` 1.33.1, normal and pedantic | 0 findings | Local |
-| `Links` and `Workflow lint` on GitHub | First runs happen on this pull request | Recorded in the pull request, not here: this file was written before they ran | Actions |
+| `Links` and `Workflow lint` on GitHub, first round | Head `4202bb0` | `Internal links` passed in 8 s (64 links, 0 broken). `Workflow syntax`, which ran actionlint alone at the time, passed in 5 s. CodeQL passed | Actions |
 
 ### What the link checker's 50 cases cover
 
@@ -77,6 +78,57 @@ skipped on Linux.
 | Issue forms, 20 files in PRs 2, 3 and 4 | All follow GitHub's documented form structure; every label they apply exists. Rendering itself needs `main` |
 | Merge compatibility | PR 2 with 1, 5 and 3: clean. PR 2 with PR 4: conflict in 3 files |
 
+## Second round, 18 and 19 December 2026
+
+The policy gate, the health report, zizmor, Ruff, the weekly reports and the draft release workflow.
+
+| Test | Command or method | Result | Label |
+| --- | --- | --- | --- |
+| All script tests | `python3 -B -m unittest discover -s .github/scripts -p "test_*.py"` | 114 run, 114 passed: 50 link checker, 30 policy gate, 34 health report | Local, simulated |
+| Policy gate on this pull request's 6 workflows | `python3 -B .github/scripts/workflow_policy.py` | 0 violations | Local |
+| Policy gate on the workflows of PR 1 and PR 2 | Same, pointed at each branch's files | PR 1: 0. PR 2: 1, `cla.yml` starts on `pull_request_target` (rule WP001), **by design** | Local |
+| Policy gate on all 11 workflows together, with the exception file | Same, in a scratch copy | 0 violations; the one exception is used and carries its reason | Local |
+| Policy gate finds real mistakes | One made-up workflow: a `pull_request_target` trigger, an unpinned action, a write-all token, no time limit, the pull request's title inside a shell command | Exit 1, 6 violations | Local, simulated |
+| actionlint on the 6 workflows, and on the made-up one | `actionlint` 1.7.12 | 0 findings; exit 1 on the made-up one | Local |
+| zizmor on the 6 workflows | `zizmor --offline --config .github/zizmor.yml .github/workflows`, version 1.33.1 | No findings | Local |
+| zizmor on all 11 workflows together | Same, in a scratch copy | No findings; `cla.yml`'s trigger is the one configured exception | Local |
+| zizmor finds real mistakes | The same made-up workflow | Exit 14: dangerous trigger, text from the pull request in a shell command, unpinned action, credentials kept by checkout, excessive permissions | Local, simulated |
+| zizmor caught a mistake in this work | First draft of `release.yml` | `cache-poisoning`: `setup-node` turns on a package cache by default, in a workflow that produces release files. Fixed with `package-manager-cache: false` | Local |
+| Ruff, the 4 rule groups, on `main` and on the trees of PRs 1, 2 and 5 | `ruff check --config .github/lint/ruff.toml .`, version 0.17.8 | 0 findings in each | Local |
+| Ruff finds real mistakes | A made-up file that uses a name that does not exist | Exit 1, `F821` | Local, simulated |
+| The pinned tools install only from the pinned files | `pip install --require-hashes -r …` for both requirement files, in a new environment | zizmor 1.33.1, Ruff 0.17.8 and Coverage.py 7.18.0 installed | Local |
+| Every action pin is the commit of its tagged release | `git ls-remote` for each action, compared with the pin | 6 of 6 match | Local |
+| Health report against this repository | `python3 -B .github/scripts/repo_health.py --repo FrankieBot/AirPilot-Windows-10-11`, 19 December 2026, 00:18 UTC | **AMBER**, 3 findings; 42 runs read, 34 passed. The alert lists answered 403 and are shown as "ACCESS REQUIRED", not as zero | Local, real API, read-only |
+| SBOM export for the release files | One real request to this repository with the request-then-fetch API, then the workflow's own check | The first version of the step stopped too early: an unfinished report arrives as `{}`. Fixed to wait for an SPDX document; then ready on the second attempt, `SPDX-2.3`, 1 package | Local, real API, read-only |
+| Release notes and version check | The workflow's commands on a made-up changelog and made-up versions | `0.4` gets only its own section, `0.40` is not confused with it, a missing section is empty and stops the release; `0.4`, `1.2.0`, `0.4-rc.1` accepted; text with shell characters rejected | Local, simulated |
+| The workflows added in this round, on GitHub | First runs happen on this pull request | Recorded in the pull request's description, not here: this file was written before they ran | Actions |
+
+The release workflow's last job (attestation and draft release) starts only for a real release: a manual run from
+`main` that names a version, or a pushed version tag. It has **not** run:
+see [UNVERIFIED-ITEMS.md](UNVERIFIED-ITEMS.md).
+
+### What the policy gate's 30 cases cover
+
+A workflow that follows every rule · each rule broken on its own (`pull_request_target`, an unpinned action, a
+token that is not empty or read-only, a job without a time limit, `continue-on-error`, a checkout that keeps the
+token, a pull request workflow without a concurrency group, a self-hosted runner) · what stays allowed (write
+access on one job, `read-all`, local actions, images pinned by digest, a reusable workflow) · files it cannot
+read safely, which count as failures and are never skipped · text inside a script that looks like configuration ·
+exceptions: one with a reason waives one rule in one file, one without a reason or for an unknown rule stops the
+check, one that matches nothing is reported, one for a file that has not arrived yet is left alone · annotation
+text that tries to inject a workflow command · this repository's own workflows.
+
+### What the health report's 34 cases cover
+
+A healthy repository is GREEN · the latest run on the default branch failing is RED, an older failure followed by
+a pass is not, and failures on pull requests are not · a low pass rate is AMBER only with enough runs, and
+cancelled runs do not count · old pull requests and branches · open serious alerts · a workflow that should stay
+off, and one GitHub switched off for inactivity · a default branch without rules, push protection off, a
+required-checks rule with an empty list · **what the token cannot read is reported as "ACCESS REQUIRED", never as
+zero** · paging, and an error on a later page marks the list incomplete · the optional comparison with an upstream
+project, where an unreachable upstream is "unknown" and never "up to date" · names from the API cannot break the
+table or mention anyone · output files, exit codes and bad input.
+
 ## Not run
 
 | What | Why | Label |
@@ -85,7 +137,9 @@ skipped on Linux.
 | Semgrep full scan and SARIF upload | Runs only from `main` | Needs `main` |
 | Dependabot reading `dependabot.yml` | Read only from the default branch | Needs `main` |
 | Forms rendering in the "New issue" page | Same | Needs `main` |
-| Link checker's tests on GitHub | The workflow that runs them is in PR 2 | Needs `main` |
+| Tests of the link checker, the policy gate and the health report, as one check on GitHub | The workflow that runs every script test is in PR 2. Until then the policy gate's and the health report's own workflows run theirs; the link checker's run only locally | Needs `main` |
+| The release workflow's last job: attestation and draft release | It starts only for a real release, started from `main` or with a version tag, and that creates a draft in a public repository | Needs the maintainer |
+| zizmor's online audits | It runs offline on purpose: no token, no network calls to other repositories | Not executed |
 | Anything that creates a public issue, comment or notification | Not authorized, and not needed | Not executed |
 | Changing a setting to see its effect | Agent sessions cannot, by design | Needs the maintainer |
 | AirPilot on Windows 10 or 11, mixed DPI, several monitors | Outside this work | Needs a Windows 10/11 PC |
@@ -100,3 +154,10 @@ skipped on Linux.
    file. The fix is two values in one file.
 4. **Possible charges outside this change:** the Copilot review rule and the AI scan
    ([TOOL-EVALUATION.md](TOOL-EVALUATION.md)).
+5. **The policy gate reads YAML with its own small reader.** It understands the plain block style these workflows
+   use and fails on anything else (anchors, tabs, multi-line brackets), so the risk is a false failure, not a
+   missed violation. zizmor and actionlint read the same files with full parsers.
+6. **Three more pins are updated by hand** (zizmor, Ruff, Coverage.py) until `dependabot.yml` lists their
+   folders.
+7. **The health report depends on what the workflow's token may read.** Dependabot and secret scanning alerts may
+   stay "ACCESS REQUIRED" in Actions; the Security tab remains the place to read them.

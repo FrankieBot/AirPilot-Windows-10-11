@@ -44,8 +44,9 @@ pass", **Add checks**:
 - `Dependency review`
 - Optional: `Internal links`
 
-Do **not** add `Script tests` or `Workflow syntax`: they start only when certain files change, and a required
-check that never starts blocks the pull request forever. Do not add `CLA` until it has worked on a Dependabot
+Do **not** add `Script tests`, `Workflow checks`, `Python correctness`, `Health report`, or any job of
+`Weekly quality` or `Release (draft)`: they start only when certain files change, on a schedule or for a release, and
+a required check that never starts blocks the pull request forever. Do not add `CLA` until it has worked on a Dependabot
 pull request and on an outside one ([UNVERIFIED-ITEMS.md](UNVERIFIED-ITEMS.md)).
 
 ## 4. Day to day
@@ -57,6 +58,8 @@ pull request and on an outside one ([UNVERIFIED-ITEMS.md](UNVERIFIED-ITEMS.md)).
 | An issue | The form labels it and requires the basics | Answer, or follow `docs/Governance.md` (PR 3) |
 | A security report | It arrives privately as an advisory draft | Follow `SECURITY.md` (PR 2). Never discuss it in a public issue |
 | An alert email from GitHub (secret, dependency, code scanning) | — | Open the [Security tab](https://github.com/FrankieBot/AirPilot-Windows-10-11/security) |
+| Monday's `Repository health` and `Weekly quality` runs | Each writes a summary. `Repository health` turns red only for a RED finding | Open the run's summary. GREEN: nothing to do. AMBER or RED: the findings table says what and where |
+| A version is ready to publish | Nothing, until the maintainer starts `Release (draft)` | Follow [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md): the workflow stops at a draft |
 
 ### When a check is red
 
@@ -66,7 +69,11 @@ pull request and on an outside one ([UNVERIFIED-ITEMS.md](UNVERIFIED-ITEMS.md)).
 | `CodeQL`, `Semgrep (new findings)` | The change introduces a pattern the scanner flags | Read the finding; fix or justify it in the pull request |
 | `Dependency review` | The change adds a dependency with a known vulnerability | Do not merge; choose another version |
 | `Internal links` | A link points to a file or heading that is not there; the annotation shows the line | Fix the link, or the name it points to |
-| `Workflow syntax` | A workflow file has a mistake | Fix it before merging: that workflow would not run from `main`. If the file is valid and the tool is old, update the tool (below) |
+| `Workflow checks` | A workflow file breaks one of the repository's rules (the message starts with `WP` and names the rule), has a syntax mistake, or has a pattern zizmor considers unsafe | Fix it before merging: the message gives the file, the line and what to change. If the file is right and the tool is old, update the tool (below) |
+| `Python correctness` | A Python file has a syntax error or uses a name that does not exist | Do not merge; the annotation shows the line |
+| `Health report` (Mondays) | A RED finding: a workflow's latest run on `main` failed, or an open high or critical alert | Open the summary; the finding names the workflow or the alert count |
+| `Suites with coverage (…)` (Mondays) | A product test fails on that system on `main` | Same as `suites (…)` |
+| `Release suites (…)`, `Release files`, `Draft release` | The release commit fails a suite, `CHANGELOG.md` has no section for the version, or a file does not match its checksum | Nothing was published. Fix it and start the release again: [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md) |
 | `Script tests` | A change broke the CLA bot or the link checker | Do not merge |
 | `CLA` | A contributor has not accepted yet | Wait for their comment |
 
@@ -77,22 +84,38 @@ pull request and on an outside one ([UNVERIFIED-ITEMS.md](UNVERIFIED-ITEMS.md)).
   is the `linux_amd64` line of `actionlint_<version>_checksums.txt` on the
   [release page](https://github.com/rhysd/actionlint/releases). A wrong value stops the job; it cannot run an
   unverified file.
+- **zizmor, Ruff, Coverage.py:** each is one line in `.github/lint/requirements.txt` or
+  `.github/quality/requirements.txt`: the version and the SHA-256 of its file on PyPI (the "Download files" page
+  of that version shows it). Change both together. Dependabot does this by itself once `dependabot.yml` lists
+  those two folders ([IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md), Phase 3).
+- **A workflow that needs an exception to a rule:** add one entry to `.github/repo-maintenance.json` with the
+  file, the rule and the reason in a sentence. The check refuses an exception without a reason and reports one
+  that is no longer needed.
 - **A new document or a renamed file:** nothing to do; `Internal links` reports what broke.
 - **A new workflow:** follow "Rules for any new workflow" in
   [AUTOMATION-ARCHITECTURE.md](AUTOMATION-ARCHITECTURE.md) and add its row to
   [CAPABILITY-MATRIX.md](CAPABILITY-MATRIX.md) first.
-- **A release:** create it from the Releases page and press "Generate release notes". Nothing publishes by itself.
+- **A release:** [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md). In short: add the version's section to
+  `CHANGELOG.md`, open Actions, `Release (draft)`, **Run workflow** on `main` with the version (or push a tag such
+  as `v0.4`), read the draft the workflow prepares, press **Publish release**.
+  Nothing publishes by itself.
 
 ## 6. The same checks on a computer
 
 ```sh
 python -B .github/scripts/check_links.py --repo FrankieBot/AirPilot-Windows-10-11
 python -B -m unittest discover -s .github/scripts -p "test_*.py"
+python -B .github/scripts/workflow_policy.py
+python -B .github/scripts/repo_health.py --repo FrankieBot/AirPilot-Windows-10-11
 ```
+
+The last command needs the GitHub CLI (`gh`) signed in. It only reads.
 
 Product tests: the commands in [CLAUDE.md](../../CLAUDE.md), section 2.
 
 ## 7. Once a month (5 minutes)
 
-Open the Security tab (alerts), Actions (anything red on `main`), and Billing (still $0). The numbers worth
-writing down are listed in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md), "Measures".
+Open Monday's `Repository health` summary: it lists failing workflows, old pull requests and branches, and the
+alerts its token may read. Then the Security tab for the alerts it may not, and Billing (still $0). The full
+calendar is in [MAINTENANCE-SCHEDULE.md](MAINTENANCE-SCHEDULE.md); the numbers worth writing down are in
+[IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md), "Measures".

@@ -4,6 +4,10 @@ State of `FrankieBot/AirPilot-Windows-10-11` on 17 December 2026 (UTC), read thr
 token that can read the repository but cannot change settings. Nothing was changed. A workflow file that exists
 is not counted as working: each row names the evidence.
 
+Read again on 18 and 19 December 2026: see
+[Revalidation](#revalidation-on-18-and-19-december-2026). Where a row changed, the inventory below already shows
+the new state.
+
 ## Documents in this folder
 
 | File | What it answers |
@@ -18,6 +22,9 @@ is not counted as working: each row names the evidence.
 | [MAINTAINER-GUIDE.md](MAINTAINER-GUIDE.md) | What the maintainer does, and the settings only he can change |
 | [ROLLBACK.md](ROLLBACK.md) | How to turn each automation off |
 
+The documents added on 19 December 2026 (security baseline, pipeline, quality gates, schedule, costs, releases,
+backup, agents, sources) are indexed in [README.md](README.md).
+
 ## The default branch
 
 - `main` is at `987264c`: 35 files, product code and `CLAUDE.md`. It has **no `.github/` folder**, no license file,
@@ -25,7 +32,8 @@ is not counted as working: each row names the evidence.
   scores it 28 %.
 - **Effective license: none.** GitHub reports `license: null`, so the legal default applies (all rights reserved).
   The PolyForm model exists only in pull request 2.
-- 0 issues, 0 releases, 0 tags. 5 open draft pull requests, none merged or closed.
+- 0 issues, 0 releases, 0 tags. 6 open draft pull requests (5 on 17 December, plus this one), none merged or
+  closed.
 
 Everything the earlier audit listed as "existing" (Semgrep, Dependabot, the CLA bot, tests in CI, community files,
 forms, the license) is **in pending pull requests, not on `main`**.
@@ -94,8 +102,9 @@ on it.
 
 ## Capability inventory
 
-Classes: ACTIVE AND VERIFIED · CONFIGURED BUT NOT LIVE-VERIFIED · IMPLEMENTED IN A PENDING PR · PARTIALLY
-IMPLEMENTED · MISSING · REDUNDANT · INCOMPATIBLE · NOT APPLICABLE · UNKNOWN / ACCESS REQUIRED.
+Classes: ACTIVE AND VERIFIED · CONFIGURED BUT NOT VERIFIED · PARTIALLY IMPLEMENTED · PENDING PULL REQUEST ·
+MISSING · REDUNDANT · INCOMPATIBLE · BLOCKED BY SUBSCRIPTION · UNKNOWN · ACCESS REQUIRED · NOT APPLICABLE.
+ACCESS REQUIRED means the token could not read it. It never means the thing is absent.
 
 | Capability | Class | Where and evidence |
 | --- | --- | --- |
@@ -103,42 +112,48 @@ IMPLEMENTED · MISSING · REDUNDANT · INCOMPATIBLE · NOT APPLICABLE · UNKNOWN
 | Required tests before merge | PARTIALLY IMPLEMENTED | Rule on, list empty |
 | Static analysis (CodeQL) | ACTIVE AND VERIFIED | Default setup; successful runs |
 | Static analysis of workflow files by CodeQL | NOT APPLICABLE today | No workflow file on `main`; `actions` is not a configured language. Re-check after the first merge |
-| Static analysis (Semgrep, new findings on PRs) | IMPLEMENTED IN A PENDING PR | PR 2; 10 of 10 runs |
-| Semgrep full scan and SARIF upload | IMPLEMENTED IN A PENDING PR | PR 2; **never run** (it starts only from `main`) |
+| Static analysis (Semgrep, new findings on PRs) | PENDING PULL REQUEST | PR 2; 10 of 10 runs |
+| Semgrep full scan and SARIF upload | PENDING PULL REQUEST | PR 2; **never run** (it starts only from `main`) |
 | Secret scanning | ACTIVE AND VERIFIED | Setting enabled; the alert list is not readable from here |
 | Push protection | MISSING | Free for public repositories; disabled |
 | Dependency graph | ACTIVE AND VERIFIED | SBOM endpoint answers |
-| Dependabot alerts | UNKNOWN / ACCESS REQUIRED | API answers 403 |
-| Dependabot version updates | IMPLEMENTED IN A PENDING PR | `dependabot.yml` in PR 2; never parsed by GitHub on `main` |
-| Dependency review on PRs | IMPLEMENTED IN A PENDING PR | PR 2; green since the graph was enabled |
+| Dependabot alerts | ACCESS REQUIRED | API answers 403 |
+| Dependabot version updates | PENDING PULL REQUEST | `dependabot.yml` in PR 2; never parsed by GitHub on `main` |
+| Dependency review on PRs | PENDING PULL REQUEST | PR 2; green since the graph was enabled |
 | Private vulnerability reporting | ACTIVE AND VERIFIED | `enabled: true` |
-| Security policy | IMPLEMENTED IN A PENDING PR | `SECURITY.md` in PR 2 |
-| Workflow security analysis | IMPLEMENTED IN A PENDING PR | Semgrep `p/github-actions` in PR 2 |
-| Workflow syntax validation | IMPLEMENTED IN A PENDING PR | `workflow-lint.yml`, this pull request |
-| Python and JavaScript tests in CI, Windows and Linux | IMPLEMENTED IN A PENDING PR | `tests.yml` in PR 1; 4 jobs green |
+| Security policy | PENDING PULL REQUEST | `SECURITY.md` in PR 2 |
+| Workflow security analysis | PENDING PULL REQUEST | Semgrep `p/github-actions` in PR 2; zizmor and the repository's own policy gate in this pull request |
+| Workflow syntax validation | PENDING PULL REQUEST | `workflow-lint.yml`, this pull request |
+| Python and JavaScript tests in CI, Windows and Linux | PENDING PULL REQUEST | `tests.yml` in PR 1; 4 jobs green |
 | Generated demo matches its generator | ACTIVE AND VERIFIED (as a test) | `tests/test_layers.py` asserts it; it runs in CI once PR 1 merges |
-| Tests for automation scripts | IMPLEMENTED IN A PENDING PR | `repo-scripts.yml` in PR 2 |
-| Python and JavaScript linting | MISSING, by decision | Measured: no correctness finding; see [TOOL-EVALUATION.md](TOOL-EVALUATION.md) |
-| Test coverage reporting | MISSING, by decision | Baseline measured in [QA-REPORT.md](QA-REPORT.md) |
+| Tests for automation scripts | PENDING PULL REQUEST | `repo-scripts.yml` in PR 2 |
+| Python correctness lint | PENDING PULL REQUEST | `python-lint.yml`, this pull request: four Ruff rule groups, 0 findings today |
+| JavaScript linting | MISSING, by decision | Measured: no defect found; see [TOOL-EVALUATION.md](TOOL-EVALUATION.md) |
+| Test coverage reporting | PENDING PULL REQUEST | `quality-weekly.yml`, this pull request: weekly, report only, no minimum |
 | Automated review comments | REDUNDANT | Three sources already: CodeQL annotations, AI scan, ECC Tools |
-| Copilot code review rule | INCOMPATIBLE | Needs a paid Copilot plan and consumes AI credits |
-| License, notice, commercial terms | IMPLEMENTED IN A PENDING PR | PR 2 |
-| CLA acceptance bot | IMPLEMENTED IN A PENDING PR | PR 2; 35 simulated cases pass; cannot run before `main` |
-| `CODEOWNERS`, PR template, contributing guide, code of conduct, support | IMPLEMENTED IN A PENDING PR | PR 2 |
-| Issue forms: bug and feature | IMPLEMENTED IN A PENDING PR | PR 2, and again in PR 4 (REDUNDANT) |
-| Issue forms: 7 specialized | IMPLEMENTED IN A PENDING PR | PR 3, and again in PR 4 (REDUNDANT) |
+| Copilot code review rule | BLOCKED BY SUBSCRIPTION | Needs a paid Copilot plan and consumes AI credits |
+| License, notice, commercial terms | PENDING PULL REQUEST | PR 2 |
+| CLA acceptance bot | PENDING PULL REQUEST | PR 2; 35 simulated cases pass; cannot run before `main` |
+| `CODEOWNERS`, PR template, contributing guide, code of conduct, support | PENDING PULL REQUEST | PR 2 |
+| Issue forms: bug and feature | PENDING PULL REQUEST | PR 2, and again in PR 4 (REDUNDANT) |
+| Issue forms: 7 specialized | PENDING PULL REQUEST | PR 3, and again in PR 4 (REDUNDANT) |
 | Labels | ACTIVE AND VERIFIED | 14 labels; every label the forms apply exists |
-| Automatic labels on issues | IMPLEMENTED IN A PENDING PR | The forms apply them |
+| Automatic labels on issues | PENDING PULL REQUEST | The forms apply them |
 | Automatic labels on pull requests | MISSING, by decision | No traffic yet |
-| First-contributor message | IMPLEMENTED IN A PENDING PR | The CLA bot's request is the first message |
+| First-contributor message | PENDING PULL REQUEST | The CLA bot's request is the first message |
 | Duplicate detection, stale handling | NOT APPLICABLE | 0 issues, 0 outside pull requests |
 | Discussions | MISSING | Disabled, yet linked from PR 2's `config.yml` and `SUPPORT.md` |
-| Projects, saved replies | UNKNOWN / ACCESS REQUIRED | Account-level; not readable |
+| Projects, saved replies | ACCESS REQUIRED | Account-level; not readable |
 | Agent instructions | PARTIALLY IMPLEMENTED | `CLAUDE.md` on `main`; `AGENTS.md` in PR 3 |
-| Maintainer triage runbook | IMPLEMENTED IN A PENDING PR | `docs/Governance.md` in PR 3 |
-| Changelog, roadmap, README translations | IMPLEMENTED IN A PENDING PR | PR 2 |
-| Internal link validation | IMPLEMENTED IN A PENDING PR | `links.yml`, this pull request |
-| Release notes, versioning, release checks | NOT APPLICABLE | No release exists; decision recorded in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) |
+| Maintainer triage runbook | PENDING PULL REQUEST | `docs/Governance.md` in PR 3 |
+| Changelog, roadmap, README translations | PENDING PULL REQUEST | PR 2 |
+| Internal link validation | PENDING PULL REQUEST | `links.yml`, this pull request |
+| Release validation, checksums, SBOM, build provenance | PENDING PULL REQUEST | `release.yml`, this pull request. It stops at a draft. The job that creates the draft has never run: [UNVERIFIED-ITEMS.md](UNVERIFIED-ITEMS.md) |
+| Weekly repository health report | PENDING PULL REQUEST | `repo-health.yml` and `repo_health.py`, this pull request; 34 simulated cases and one real read-only run |
+| Workflow rules enforced by a check | PENDING PULL REQUEST | `workflow_policy.py`, this pull request; 30 simulated cases |
+| Windows installer build and its install test | NOT APPLICABLE | AirPilot has no installer; packaging needs the maintainer's approval |
+| OpenSSF Scorecard | MISSING, by decision | Deferred: [TOOL-EVALUATION.md](TOOL-EVALUATION.md) |
+| Browser tests of the demo | MISSING | Would add a dependency: needs the maintainer's approval |
 
 ## The earlier audit's 21 open items
 
@@ -177,3 +192,19 @@ IMPLEMENTED · MISSING · REDUNDANT · INCOMPATIBLE · NOT APPLICABLE · UNKNOWN
    it does.
 
 None of these is changed by this pull request: 1 and 5 are settings, 2 to 4 belong to other pull requests.
+
+## Revalidation on 18 and 19 December 2026
+
+Read again with the same read-only token. **No setting changed and nothing merged** since 17 December.
+
+- `main` is still `987264c`, without a `.github/` folder.
+- Six open draft pull requests, none merged: PR 1 `10176db`, PR 2 `bf7ba8c`, PR 3 `0d5e039`, PR 4 `7a0f1cc`,
+  PR 5 `8ec0807`, and this one.
+- Ruleset 29756419 is unchanged: required status checks still on with an empty list, the Copilot review rule
+  still present. Push protection is still disabled. None of the settings steps in
+  [MAINTAINER-GUIDE.md](MAINTAINER-GUIDE.md) has been done.
+- The health report added by this pull request was run against the repository on 19 December 2026 at 00:18 UTC.
+  Result: **AMBER**, three findings. Push protection is off; the ruleset asks for status checks but lists none;
+  `Dependency review` passed 2 of its 10 runs (the 8 failures date from before the dependency graph was
+  enabled). 42 workflow runs in 30 days, 34 passed. Code scanning, Dependabot and secret scanning alerts:
+  ACCESS REQUIRED (HTTP 403 for this token).

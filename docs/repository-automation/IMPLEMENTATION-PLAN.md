@@ -13,7 +13,7 @@ flowchart TD
     P5 --> P1["Merge PR 1: monitor safety and the Tests workflow"]
     P1 --> P3["Merge PR 3: specialized forms, AGENTS.md, triage runbook"]
     P3 --> P4["Close PR 4 without merging: superseded"]
-    P4 --> P6["Merge this pull request: links, workflow lint, these documents"]
+    P4 --> P6["Merge this pull request: links, workflow checks, Python lint,<br/>weekly reports, draft release, these documents"]
     P6 --> V["Phase 2: verify on main, then require the checks"]
 ```
 
@@ -45,7 +45,7 @@ AI scan, uninstall ECC Tools, decide on Discussions, correct the description and
 procedure: the first Semgrep full scan and its SARIF upload, Dependabot reading its configuration, the forms
 rendering, the CLA bot's first real run, CodeQL picking up workflow files. Only then add required checks: the
 four `suites (…)`, `Semgrep (new findings)`, `Dependency review`, and optionally `Internal links`. Never a
-path-filtered check (`Script tests`, `Workflow syntax`), and not `CLA` until it has been seen working on a
+path-filtered check (`Script tests`, `Workflow checks`, `Python correctness`), and not `CLA` until it has been seen working on a
 Dependabot pull request.
 
 **Phase 3 — small follow-ups**, each its own pull request by the thread that owns the file:
@@ -55,11 +55,15 @@ Dependabot pull request.
 - `CONTRIBUTING.md`: list all four JavaScript test files.
 - `CLAUDE.md` and `CONTRIBUTING.md`: point to `AGENTS.md` instead of repeating its rules.
 - `AGENTS.md`: one line that sends anyone who touches a workflow to `docs/repository-automation/`.
-- Optional: coverage inside `Tests` (Node's built-in flag needs no dependency).
+- `dependabot.yml`: two `pip` entries, for `/.github/lint` and `/.github/quality`, so the pinned zizmor, Ruff and
+  Coverage.py receive update proposals.
+- After PR 1 is on `main`: move the coverage step of `Weekly quality` into `Tests` and delete the weekly file.
+- After the first scheduled runs: read the `Repository health` summary and confirm its findings match the
+  Security and Actions tabs.
 
-**Phase 4 — deferred until there is traffic.** Pull request labels, duplicate detection, AI-assisted triage, a
-security score, a `.github/release.yml` for release-note categories at the first release. Conditions are in
-[CAPABILITY-MATRIX.md](CAPABILITY-MATRIX.md).
+**Phase 4 — deferred until there is traffic or a decision.** Pull request labels, duplicate detection,
+AI-assisted triage, a security score, browser tests of the demo, and a Windows installer build with its install
+test. Conditions are in [CAPABILITY-MATRIX.md](CAPABILITY-MATRIX.md) and [QUALITY-GATES.md](QUALITY-GATES.md).
 
 ## Success criteria
 
@@ -81,14 +85,14 @@ No baseline is invented: where nothing has happened yet, the table says how the 
 | Pull requests classified automatically | 0 %, by decision | Share of pull requests with a label at creation |
 | Issues classified automatically | No data | Share of issues that carry a form's label when opened; expected 100 % |
 | Duplicate detection accuracy (issues, pull requests) | Not applicable: no detector | Count duplicates closed by hand per month; that count is the case for adding a detector |
-| False positives | Link checker: 0 in 458 links. actionlint: 0 in 7 workflows | Count check failures that needed no fix |
+| False positives | Link checker: 0 in 458 links. actionlint: 0 in 11 workflows. Policy gate and zizmor: 0 in 11 workflows, after one documented exception (`cla.yml`). Ruff: 0 in four trees | Count check failures that needed no fix |
 | CI time (median per workflow) | Tests 75 s · Semgrep 30 s · CodeQL on a pull request 57 s · Dependency review 14 s · Script tests 10 s | `gh api repos/FrankieBot/AirPilot-Windows-10-11/actions/runs` and the run timestamps |
-| Test coverage | Python 71 % (statements and branches) · JavaScript 87.6 % of lines in the modules the tests load | Commands in [QA-REPORT.md](QA-REPORT.md); measured on Linux, on the merged tree |
+| Test coverage | 17 December, merged tree, Linux: Python 71 % (statements and branches) · JavaScript 87.6 % of lines in the modules the tests load | The `Weekly quality` summary, per system, every Monday. No minimum is imposed |
 | Security findings | Not readable from an agent session | Open alerts in the Security tab, by tool, monthly |
-| Workflow success rate | 30 of 38 runs; the 8 failures were `Dependency review` while the dependency graph was off | Same API call, `conclusion` field |
+| Workflow success rate | 34 of 42 runs in 30 days (19 December 2026); the 8 failures were `Dependency review` while the dependency graph was off | The `Repository health` report, every Monday |
 | Notifications from automation | ECC Tools: 1 comment per pull request, re-edited on every push | Comments by bot accounts per pull request (`issues/N/comments`) |
 | Redundant workflows removed | 0 on `main` (nothing was there). Avoided: 10 duplicate form files (PR 4) and the candidates rejected as repeats in [TOOL-EVALUATION.md](TOOL-EVALUATION.md) | Rows marked REDUNDANT in [AUDIT.md](AUDIT.md) |
-| Maintenance load | 5 pinned actions and Semgrep (Dependabot proposes updates) · 1 manual pin (actionlint) · 2 custom scripts with 85 tests | Dependabot pull requests per month; manual pin changes |
+| Maintenance load | 8 pinned actions and Semgrep (Dependabot proposes updates once PR 2 is on `main`) · 4 pinned tools updated by hand until then (actionlint, zizmor, Ruff, Coverage.py) · 4 custom scripts with 149 tests | Dependabot pull requests per month; manual pin changes |
 | New subscription cost per month | $0 for everything selected. Two exposures not verified: the Copilot review rule and the AI scan | Billing page, monthly |
 
 **Semgrep and CodeQL review, four weeks after both are on `main`:** list code scanning alerts by tool. If every

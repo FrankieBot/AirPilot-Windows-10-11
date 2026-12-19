@@ -16,8 +16,17 @@ waits for a check that never comes.
 | Automation | Turn off now | Remove for good | What is lost |
 | --- | --- | --- | --- |
 | `Links` | Disable workflow "Links" | Delete `.github/workflows/links.yml`, `.github/scripts/check_links.py` and `.github/scripts/test_check_links.py` | Broken internal links are no longer reported |
-| `Workflow lint` | Disable workflow "Workflow lint" | Delete `.github/workflows/workflow-lint.yml` | Workflow mistakes show up only after a merge |
+| `Workflow lint` (job `Workflow checks`) | Disable workflow "Workflow lint" | Delete `.github/workflows/workflow-lint.yml`, `.github/scripts/workflow_policy.py` with its test, `.github/zizmor.yml` and the `workflow_policy` part of `.github/repo-maintenance.json` | Workflow mistakes and broken rules show up only after a merge |
+| `Python lint` | Disable workflow "Python lint" | Delete `.github/workflows/python-lint.yml` and `.github/lint/ruff.toml`; when `Workflow lint` is gone too, the whole `.github/lint/` folder | Syntax errors and undefined names are found by the tests or not at all |
+| `Repository health` | Disable workflow "Repository health" | Delete `.github/workflows/repo-health.yml`, `.github/scripts/repo_health.py` with its test and the `repo_health` part of `.github/repo-maintenance.json` | No weekly one-page summary; every fact stays visible in GitHub's own tabs |
+| `Weekly quality` | Disable workflow "Weekly quality" | Delete `.github/workflows/quality-weekly.yml` and `.github/quality/` | No coverage figure |
+| `Release (draft)` | Disable workflow "Release (draft)" | Delete `.github/workflows/release.yml` | Releases are assembled by hand, without checksums, SBOM or attestation |
 | These documents | — | Delete `docs/repository-automation/` | Nothing runs from them |
+
+A draft release the workflow created is removed from the
+[Releases page](https://github.com/FrankieBot/AirPilot-Windows-10-11/releases) ("Delete"); the tag is deleted
+separately on the Tags page. A published release can be edited or deleted the same way, but anyone may already
+have downloaded it: [RELEASE-MANAGEMENT.md](RELEASE-MANAGEMENT.md).
 
 Undo the whole pull request: before merging, close it. After merging, **Revert** on the merged pull request's
 page opens a pull request that removes all of it.
