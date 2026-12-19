@@ -39,6 +39,11 @@ jobs:
           python -B -m unittest discover -s tests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run test:node
+      - name: Test launcher with simulated IPC
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath '.\node_modules\electron\dist\electron.exe' -ArgumentList 'scripts/test-launcher.cjs' -WindowStyle Hidden -PassThru
+          if (!$proc.WaitForExit(50000) -or $proc.ExitCode -ne 0) { throw 'Launcher test failed.' }
       - name: Package Windows x64
         run: npm run dist -- --publish never
       - name: Verify package and record digest
