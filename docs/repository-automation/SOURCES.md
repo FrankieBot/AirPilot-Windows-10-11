@@ -12,7 +12,7 @@ Only pages that were actually read are listed. Where a claim rests on something 
 | [About rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) | 18 Dec 2026 | Rulesets are available in public repositories on the Free plan; private repositories need a paid plan |
 | [GitHub security features](https://docs.github.com/en/code-security/getting-started/github-security-features) | 18 Dec 2026 | Secret scanning, push protection, code scanning and dependency review are available for public repositories by default; Dependabot and the dependency graph on all plans |
 | [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) | 18 Dec 2026 | Standard GitHub-hosted runners are free in public repositories; the per-minute prices for Linux and Windows runners; usage stops at the included amount when no payment method is on file |
-| [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) | 18 Dec 2026 | Runner sizes; `ubuntu-latest` is Ubuntu 24.04 and `windows-latest` is a Windows Server 2025 image, which is why a Windows job is not Windows 10 or 11 evidence |
+| [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) | 18 Dec 2026 | Runner sizes, and that the Windows runners are Windows Server images, which is why a Windows job is not Windows 10 or 11 evidence |
 | [Using artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) | 18 Dec 2026 | Attestations are available for public repositories on the Free plan; the three permissions the signing job needs |
 | [REST API: software bill of materials](https://docs.github.com/en/rest/dependency-graph/sboms) | 19 Dec 2026 | The SBOM export used by the release workflow. The older single-request export is marked deprecated in its response headers; the workflow uses the request-then-fetch form |
 | [Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) | 18 Dec 2026 | The warning about running untrusted code on `pull_request_target`, behind rule WP001 |
@@ -45,6 +45,8 @@ These rest on what the repository itself returned, which is stronger evidence th
   18 and 19 December 2026 ([AUDIT.md](AUDIT.md)).
 - The SBOM export's behaviour: one real request against this repository on 19 December 2026
   ([QA-REPORT.md](QA-REPORT.md)).
+- The runner images: the job logs of 19 December 2026 name `ubuntu-26.04` for `ubuntu-latest` and
+  `windows-2025-vs2026`, Microsoft Windows Server 2025, for `windows-latest`.
 - Everything about what the scripts and workflows do: their own tests and runs ([QA-REPORT.md](QA-REPORT.md)).
 
 ## Not verified against a source

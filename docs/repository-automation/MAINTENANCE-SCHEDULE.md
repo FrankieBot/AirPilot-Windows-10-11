@@ -7,16 +7,16 @@ Scheduled workflows run only from `main`. Nothing below starts until the pull re
 
 ## Automatic
 
-| When | What | Source | Runner time, estimated | Result goes to |
+| When | What | Source | Runner time | Result goes to |
 | --- | --- | --- | --- | --- |
-| Monday 10:17 | `Weekly quality`: both suites with coverage, Ubuntu and Windows Server | This pull request | 2 jobs, about 2 minutes each | The run's summary |
-| Monday 10:23 | `Semgrep (full scan)` | PR 2 | About 1 minute | Security tab |
-| Monday 10:47 | `Repository health` | This pull request | Under 1 minute | The run's summary and a 30-day artifact |
+| Monday 10:17 | `Weekly quality`: both suites with coverage, Ubuntu and Windows Server | This pull request | 2 jobs, 14 and 30 seconds when first run | The run's summary |
+| Monday 10:23 | `Semgrep (full scan)` | PR 2 | About 1 minute, estimated | Security tab |
+| Monday 10:47 | `Repository health` | This pull request | Under 1 minute, estimated | The run's summary and a 30-day artifact |
 | Weekly | CodeQL default setup | GitHub setting | 1 to 2 minutes | Security tab |
 | Weekly | Dependabot version updates | PR 2 | Not measured yet | Pull requests, grouped |
 | Every pull request and push to `main` | Level 1 checks ([CI-CD-PIPELINE.md](CI-CD-PIPELINE.md)) | PR 1, PR 2, this pull request | About 3 minutes of wall-clock time | The pull request |
 
-The estimates are replaced with measured values after the first month. Runner time on GitHub-hosted runners is
+The estimates are replaced with measured values after the first month of scheduled runs. Runner time on GitHub-hosted runners is
 free for a public repository ([COST-OPTIMIZATION.md](COST-OPTIMIZATION.md)).
 
 **A caveat that matters for a quiet repository.** GitHub disables scheduled workflows in a public repository after

@@ -23,17 +23,18 @@ The last line is the only open cost question in the repository. It is decision 3
 Measured on 19 December 2026 with the health report, over the previous 30 days: **42 workflow runs, 23.9 minutes of
 wall-clock time in total**. No artifact was stored.
 
-Added by this pull request, estimated until the first month of real runs:
+Added by this pull request. Job times are from the first runs on 19 December 2026; GitHub counts each job as at
+least one minute:
 
-| Workload | Frequency | Estimate |
+| Workload | Frequency | Consumption |
 | --- | --- | --- |
-| `Suites with coverage` | Weekly, 2 jobs | About 4 runner minutes a week |
-| `Health report` | Weekly | Under 1 minute a week |
-| `Workflow checks`, `Python correctness` | Only on pull requests that touch their files | Under 1 minute each |
-| `Release (draft)` | Per release or rehearsal | A few minutes |
+| `Suites with coverage` | Weekly, 2 jobs | 14 and 30 seconds: 2 job-minutes a week |
+| `Health report` | Weekly | 1 job-minute a week, estimated |
+| `Workflow checks`, `Python correctness` | Only on pull requests that touch their files | 13 and 7 seconds: 1 job-minute each |
+| `Release (draft)` | Per release or rehearsal | Rehearsal: 3 jobs, under 1 minute in total: 3 job-minutes |
 | Stored artifacts | Health report, 30 days; release files, 14 days | Kilobytes for the report; under 1 MB per release set today |
 
-Roughly 20 to 25 more runner minutes a month. In a public repository that costs nothing.
+Roughly 15 more job-minutes a month from the scheduled runs. In a public repository that costs nothing.
 
 ## If the repository ever became private
 

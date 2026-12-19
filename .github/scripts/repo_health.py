@@ -448,9 +448,12 @@ def render(report: dict) -> str:
     return "\n".join(out)
 
 
-def main(argv: list[str] | None = None, api=None, now: dt.datetime | None = None) -> int:
+def main(argv: list[str] | None = None, api=None, now: dt.datetime | None = None, env=None) -> int:
+    # The environment is a parameter so that a test running inside GitHub
+    # Actions cannot write its made-up report into the real job summary.
+    env = os.environ if env is None else env
     parser = argparse.ArgumentParser(description="Write a read-only health report for a GitHub repository.")
-    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""), help="OWNER/NAME (default: $GITHUB_REPOSITORY)")
+    parser.add_argument("--repo", default=env.get("GITHUB_REPOSITORY", ""), help="OWNER/NAME (default: $GITHUB_REPOSITORY)")
     parser.add_argument("--root", default=".", help="repository root, for the config file and the local version")
     parser.add_argument("--config", default=None)
     parser.add_argument("--days", type=int, default=None, help="window in days (default: config or 30)")
@@ -477,7 +480,7 @@ def main(argv: list[str] | None = None, api=None, now: dt.datetime | None = None
         Path(args.markdown).write_text(markdown + "\n", "utf-8")
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", "utf-8")
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    summary = env.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as handle:
             handle.write(markdown + "\n")

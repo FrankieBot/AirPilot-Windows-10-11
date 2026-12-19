@@ -7,10 +7,12 @@ import contextlib
 import datetime as dt
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repo_health as rh  # noqa: E402
@@ -303,10 +305,10 @@ class CommandLine(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
 
-    def main(self, *args, api=None):
+    def main(self, *args, api=None, env=None):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = rh.main(["--repo", REPO, "--root", str(self.root), *args], api=api or FakeApi(), now=NOW)
+            code = rh.main(["--repo", REPO, "--root", str(self.root), *args], api=api or FakeApi(), now=NOW, env=env or {})
         return code, out.getvalue(), err.getvalue()
 
     def test_writes_markdown_and_json(self):
@@ -316,6 +318,34 @@ class CommandLine(unittest.TestCase):
         self.assertIn("**Status: GREEN**", (self.root / "r.md").read_text("utf-8"))
         data = json.loads((self.root / "r.json").read_text("utf-8"))
         self.assertEqual((data["status"], data["repo"], data["generated_at"]), ("GREEN", REPO, "2026-12-19T12:00:00Z"))
+
+    def test_inside_actions_the_report_goes_to_the_job_summary(self):
+        # Regression: on a GitHub runner GITHUB_STEP_SUMMARY is always set. The
+        # report then belongs in that file and nothing is printed.
+        summary = self.root / "summary.md"
+        summary.write_text("earlier step\n", "utf-8")
+        code, out, _err = self.main(env={"GITHUB_STEP_SUMMARY": str(summary)})
+        self.assertEqual((code, out), (0, ""))
+        text = summary.read_text("utf-8")
+        self.assertTrue(text.startswith("earlier step\n"))
+        self.assertIn("**Status: GREEN**", text)
+
+    def test_the_tests_never_touch_the_real_job_summary(self):
+        # Regression: these tests once wrote a made-up report into the real
+        # summary of the job that ran them.
+        real = self.root / "real-summary.md"
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(real)}):
+            code, out, _err = self.main()
+        self.assertEqual(code, 0)
+        self.assertIn("**Status: GREEN**", out)
+        self.assertFalse(real.exists())
+
+    def test_repo_defaults_to_the_one_actions_names(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = rh.main(["--root", str(self.root)], api=FakeApi(), now=NOW, env={"GITHUB_REPOSITORY": REPO})
+        self.assertEqual(code, 0)
+        self.assertIn(f"# Repository health: {REPO}", out.getvalue())
 
     def test_fail_on(self):
         red = FakeApi(actions__runs=(200, {"workflow_runs": [run("Tests", "failure")]}))
@@ -328,7 +358,7 @@ class CommandLine(unittest.TestCase):
     def test_bad_input(self):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            self.assertEqual(rh.main(["--repo", "not a repo; id"], api=FakeApi(), now=NOW), 2)
+            self.assertEqual(rh.main(["--repo", "not a repo; id"], api=FakeApi(), now=NOW, env={}), 2)
         self.assertEqual(self.main("--days", "0")[0], 2)
         self.assertEqual(self.main(api=FakeApi(repo=(404, None)))[0], 2)
         (self.root / ".github").mkdir()

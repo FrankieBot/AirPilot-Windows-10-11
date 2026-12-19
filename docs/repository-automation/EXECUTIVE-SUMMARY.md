@@ -19,9 +19,9 @@ Nothing here costs money, and nothing was merged, published or changed in settin
 | Secret scanning, CodeQL, dependency graph | Active | Settings and successful runs |
 | Tests on every pull request, Ubuntu and Windows Server | Waiting in PR 1 | 4 of 4 runs passed |
 | Semgrep, dependency review, Dependabot, security policy, contributor agreement | Waiting in PR 2 | Semgrep 10 of 10; dependency review passing since the dependency graph was enabled |
-| Link check, workflow checks, Python correctness lint | Waiting in this pull request | Results in the pull request's checks |
-| Weekly coverage report and weekly health report | Waiting in this pull request | Scheduled runs start only after the merge |
-| Draft release with checksums, SBOM and build provenance | Waiting in this pull request | Rehearsed; the job that creates a draft has never run |
+| Link check, workflow checks, Python correctness lint | Waiting in this pull request | Passed on GitHub: 4, 13 and 7 seconds |
+| Weekly coverage report and weekly health report | Waiting in this pull request | Both ran once on the pull request; scheduled runs start only after the merge |
+| Draft release with checksums, SBOM and build provenance | Waiting in this pull request | Rehearsal passed on GitHub; the job that creates a draft has never run |
 
 Full classification: [AUDIT.md](AUDIT.md). What was tested: [QA-REPORT.md](QA-REPORT.md).
 
@@ -54,7 +54,7 @@ Exact clicks: [MAINTAINER-GUIDE.md](MAINTAINER-GUIDE.md). Order and reasons:
 ## Cost
 
 $0 for everything added: public repository, free runners, open-source tools, no service account, no AI call.
-About 20 to 25 more runner minutes a month, estimated. The one unknown is item 3 above.
+About 15 more job-minutes a month from the scheduled runs. The one unknown is item 3 above.
 [COST-OPTIMIZATION.md](COST-OPTIMIZATION.md)
 
 ## After the merges: what the routine looks like

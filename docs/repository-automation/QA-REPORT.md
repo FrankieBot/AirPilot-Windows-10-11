@@ -84,7 +84,7 @@ The policy gate, the health report, zizmor, Ruff, the weekly reports and the dra
 
 | Test | Command or method | Result | Label |
 | --- | --- | --- | --- |
-| All script tests | `python3 -B -m unittest discover -s .github/scripts -p "test_*.py"` | 114 run, 114 passed: 50 link checker, 30 policy gate, 34 health report | Local, simulated |
+| All script tests | `python3 -B -m unittest discover -s .github/scripts -p "test_*.py"` | 117 run, 117 passed: 50 link checker, 30 policy gate, 37 health report | Local, simulated |
 | Policy gate on this pull request's 6 workflows | `python3 -B .github/scripts/workflow_policy.py` | 0 violations | Local |
 | Policy gate on the workflows of PR 1 and PR 2 | Same, pointed at each branch's files | PR 1: 0. PR 2: 1, `cla.yml` starts on `pull_request_target` (rule WP001), **by design** | Local |
 | Policy gate on all 11 workflows together, with the exception file | Same, in a scratch copy | 0 violations; the one exception is used and carries its reason | Local |
@@ -101,7 +101,37 @@ The policy gate, the health report, zizmor, Ruff, the weekly reports and the dra
 | Health report against this repository | `python3 -B .github/scripts/repo_health.py --repo FrankieBot/AirPilot-Windows-10-11`, 19 December 2026, 00:18 UTC | **AMBER**, 3 findings; 42 runs read, 34 passed. The alert lists answered 403 and are shown as "ACCESS REQUIRED", not as zero | Local, real API, read-only |
 | SBOM export for the release files | One real request to this repository with the request-then-fetch API, then the workflow's own check | The first version of the step stopped too early: an unfinished report arrives as `{}`. Fixed to wait for an SPDX document; then ready on the second attempt, `SPDX-2.3`, 1 package | Local, real API, read-only |
 | Release notes and version check | The workflow's commands on a made-up changelog and made-up versions | `0.4` gets only its own section, `0.40` is not confused with it, a missing section is empty and stops the release; `0.4`, `1.2.0`, `0.4-rc.1` accepted; text with shell characters rejected | Local, simulated |
-| The workflows added in this round, on GitHub | First runs happen on this pull request | Recorded in the pull request's description, not here: this file was written before they ran | Actions |
+| The workflows added in this round, on GitHub | First runs, on this pull request | See the next table | Actions |
+
+### First runs on GitHub, 19 December 2026
+
+Commit `8773724`, pull request trigger. Runner images named in the logs: `ubuntu-26.04` and `windows-2025-vs2026`
+(Microsoft Windows Server 2025). Times are from job start to job end.
+
+| Check | Result | Time | What the log shows |
+| --- | --- | --- | --- |
+| `Workflow checks` | Passed | 13 s | 30 policy tests; "6 workflow file(s), no violations"; actionlint 1.7.12 clean; zizmor 1.33.1 clean |
+| `Python correctness` | Passed | 7 s | Ruff 0.17.8, no finding |
+| `Internal links` | Passed | 4 s | |
+| `Suites with coverage (ubuntu-latest)` | Passed | 14 s | 72 Python tests, 1 skipped (the Windows-only case); 28 JavaScript tests. Python coverage 62 % |
+| `Suites with coverage (windows-latest)` | Passed | 30 s | 72 Python tests, none skipped; 28 JavaScript tests. Python coverage 65 % |
+| `Release suites (ubuntu-latest)` | Passed | 8 s | 72 and 28 tests |
+| `Release suites (windows-latest)` | Passed | 23 s | 72 and 28 tests |
+| `Release files` (rehearsal) | Passed | 18 s | 72 tracked files, 72 in the archive; SBOM ready on the second attempt, SPDX-2.3; checksums verified |
+| `Draft release` | Skipped | | As designed: never on a pull request |
+| `Health report` | **Failed** | 5 s | One of its own tests failed. See below |
+| CodeQL, both languages | Passed | Under 1 min | |
+
+JavaScript coverage on both systems: 58.57 % of lines, 86.69 % of branches, 88.06 % of functions. These first
+figures are a baseline, not a target, and the Windows figures come from a Windows Server image.
+
+**The failure, and what it taught.** On a GitHub runner the variable `GITHUB_STEP_SUMMARY` is always set, and the
+report script writes to that file instead of printing. One test expected printed output, so it passed on every
+local run and failed on the first real one. Worse, the tests were writing a made-up report into the real summary
+of the job. Reproduced locally by setting the variable; fixed by passing the environment into the script as a
+parameter; three tests added (the report goes to the summary file when asked, the tests never touch the real
+one, the repository name comes from the environment). The script now has 37 cases. A local pass was not
+evidence for the runner: the same caution applies to everything else marked "Local" in this file.
 
 The release workflow's last job (attestation and draft release) starts only for a real release: a manual run from
 `main` that names a version, or a pushed version tag. It has **not** run:
@@ -118,7 +148,7 @@ exceptions: one with a reason waives one rule in one file, one without a reason 
 check, one that matches nothing is reported, one for a file that has not arrived yet is left alone · annotation
 text that tries to inject a workflow command · this repository's own workflows.
 
-### What the health report's 34 cases cover
+### What the health report's 37 cases cover
 
 A healthy repository is GREEN · the latest run on the default branch failing is RED, an older failure followed by
 a pass is not, and failures on pull requests are not · a low pass rate is AMBER only with enough runs, and

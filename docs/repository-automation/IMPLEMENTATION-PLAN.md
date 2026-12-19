@@ -92,7 +92,7 @@ No baseline is invented: where nothing has happened yet, the table says how the 
 | Workflow success rate | 34 of 42 runs in 30 days (19 December 2026); the 8 failures were `Dependency review` while the dependency graph was off | The `Repository health` report, every Monday |
 | Notifications from automation | ECC Tools: 1 comment per pull request, re-edited on every push | Comments by bot accounts per pull request (`issues/N/comments`) |
 | Redundant workflows removed | 0 on `main` (nothing was there). Avoided: 10 duplicate form files (PR 4) and the candidates rejected as repeats in [TOOL-EVALUATION.md](TOOL-EVALUATION.md) | Rows marked REDUNDANT in [AUDIT.md](AUDIT.md) |
-| Maintenance load | 8 pinned actions and Semgrep (Dependabot proposes updates once PR 2 is on `main`) · 4 pinned tools updated by hand until then (actionlint, zizmor, Ruff, Coverage.py) · 4 custom scripts with 149 tests | Dependabot pull requests per month; manual pin changes |
+| Maintenance load | 8 pinned actions and Semgrep (Dependabot proposes updates once PR 2 is on `main`) · 4 pinned tools updated by hand until then (actionlint, zizmor, Ruff, Coverage.py) · 4 custom scripts with 152 tests | Dependabot pull requests per month; manual pin changes |
 | New subscription cost per month | $0 for everything selected. Two exposures not verified: the Copilot review rule and the AI scan | Billing page, monthly |
 
 **Semgrep and CodeQL review, four weeks after both are on `main`:** list code scanning alerts by tool. If every

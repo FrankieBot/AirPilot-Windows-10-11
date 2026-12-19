@@ -17,15 +17,16 @@ Goal: an answer in under five minutes, at no cost.
 | `Semgrep (new findings)` (PR 2) | Every pull request | The change adds no new finding | About 30 seconds |
 | `Dependency review` (PR 2) | Every pull request | The change adds no dependency with a known vulnerability | Under 20 seconds |
 | CodeQL (default setup) | Every pull request | No new code-scanning alert in Python or JavaScript | 1 to 2 minutes |
-| `Workflow checks` | Only when a workflow or its rules change | Syntax, security audit and house rules for every workflow | Under 1 minute, estimated |
-| `Python correctness` | Only when a Python file changes | No syntax error, undefined name or misused comparison | Under 30 seconds, estimated |
+| `Workflow checks` | Only when a workflow or its rules change | Syntax, security audit and house rules for every workflow | 13 seconds |
+| `Python correctness` | Only when a Python file changes | No syntax error, undefined name or misused comparison | 7 seconds |
 | `Script tests` (PR 2) | Only when `.github/scripts/` changes | The repository's own scripts pass their tests | Under 10 seconds |
 | `CLA` (PR 2) | Pull requests from other people | The contributor accepted the agreement | Under 10 seconds |
 
 All of them cancel their own earlier run when a new commit arrives. The tests are already fast enough to run in
 full on every pull request, so this repository has no reduced "smoke" subset: Level 1 runs the real suites.
 
-The estimated times are replaced by measured ones in [QA-REPORT.md](QA-REPORT.md) once the checks have run.
+Times for this pull request's checks are from their first runs ([QA-REPORT.md](QA-REPORT.md)); the others are
+typical values from the pull requests they come from.
 
 ## Level 2: `main` and the weekly round
 

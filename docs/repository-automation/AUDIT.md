@@ -149,7 +149,7 @@ ACCESS REQUIRED means the token could not read it. It never means the thing is a
 | Changelog, roadmap, README translations | PENDING PULL REQUEST | PR 2 |
 | Internal link validation | PENDING PULL REQUEST | `links.yml`, this pull request |
 | Release validation, checksums, SBOM, build provenance | PENDING PULL REQUEST | `release.yml`, this pull request. It stops at a draft. The job that creates the draft has never run: [UNVERIFIED-ITEMS.md](UNVERIFIED-ITEMS.md) |
-| Weekly repository health report | PENDING PULL REQUEST | `repo-health.yml` and `repo_health.py`, this pull request; 34 simulated cases and one real read-only run |
+| Weekly repository health report | PENDING PULL REQUEST | `repo-health.yml` and `repo_health.py`, this pull request; 37 simulated cases and one real read-only run |
 | Workflow rules enforced by a check | PENDING PULL REQUEST | `workflow_policy.py`, this pull request; 30 simulated cases |
 | Windows installer build and its install test | NOT APPLICABLE | AirPilot has no installer; packaging needs the maintainer's approval |
 | OpenSSF Scorecard | MISSING, by decision | Deferred: [TOOL-EVALUATION.md](TOOL-EVALUATION.md) |
