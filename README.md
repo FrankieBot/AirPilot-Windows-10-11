@@ -11,8 +11,8 @@ Al abrir AirPilot puedes elegir entre dos modos: **AirPilot Live** y **AirPilot 
 
 AirPilot Live añade las capacidades del Skydive de Codex que faltaban:
 
-- **Visión continua de la pantalla**: en cada paso captura la pantalla completa y la envía al modelo como imagen, en bucle hasta terminar (máx. 8 pasos).
-- **Acciones en tiempo real**: clic, doble clic, clic derecho, movimiento, arrastre por rueda, teclado (`ctrl+s`, teclas especiales) y texto Unicode por SendInput. Se ejecutan de una en una, con una marca ámbar que avisa dónde va a actuar, y lo delicado espera tu permiso (ver **Frenos de Live**).
+- **Visión continua de la pantalla**: en cada paso captura una pantalla completa y la envía al modelo como imagen, en bucle hasta terminar (máx. 8 pasos). Con varias pantallas captura solo la que le indiques (ver **Varias pantallas**).
+- **Acciones en tiempo real**: clic, doble clic, clic derecho, movimiento, desplazamiento con la rueda (en muescas, hasta 10 por acción), teclado (`ctrl+s`, teclas especiales) y texto Unicode por SendInput. Se ejecutan de una en una, con una marca ámbar que avisa dónde va a actuar, y lo delicado espera tu permiso (ver **Frenos de Live**).
 - **Anotaciones gráficas interactivas**: el modelo dibuja cajas, círculos, líneas, flechas y textos sobre una capa transparente siempre encima, sin robar el ratón; la capa se oculta al capturar para no ensuciar la imagen.
 - **Voz y acciones simultáneas**: el botón 🎤 dicta una frase con Windows Speech en el idioma que elijas (español o inglés) y lanza la instrucción; puedes escribir o dictar otra mientras trabaja. Si el micrófono predeterminado de Windows está silenciado, no hay micrófono o falta el reconocedor de ese idioma, AirPilot dice la causa en vez de «silencio». Una frase poco clara se queda en la caja para que la revises antes de enviarla.
 - **Interrupción y redirección instantánea**: **Esc** detiene desde cualquier ventana mientras AirPilot trabaja, igual que ■ (se mata la consulta en curso y no se ejecuta ninguna acción más); enviar una instrucción nueva redirige al instante.
@@ -20,7 +20,22 @@ AirPilot Live añade las capacidades del Skydive de Codex que faltaban:
 
 Ejemplo: `abre el Bloc de notas y escribe hola` · `busca en Google "clima San Juan"` · `dibuja un círculo alrededor del botón Guardar`.
 
-Límites conocidos: no usa el canal WebRTC reservado de OpenAI (`chatgpt.com/realtime/sd`); cada paso es una consulta al CLI (≈5–15 s según modelo). El dictado usa los reconocedores de voz de escritorio que Windows tenga instalados: si falta el de español, AirPilot lo avisa y puedes dictar en inglés o escribir. El overlay solo cubre la pantalla principal.
+Límites conocidos: no usa el canal WebRTC reservado de OpenAI (`chatgpt.com/realtime/sd`); cada paso es una consulta al CLI (≈5–15 s según modelo). El dictado usa los reconocedores de voz de escritorio que Windows tenga instalados: si falta el de español, AirPilot lo avisa y puedes dictar en inglés o escribir. Con varias pantallas, Live trabaja en una sola a la vez: la capa, la captura y las acciones van a la pantalla indicada y no cruzan a las demás.
+
+### Varias pantallas
+
+Con una sola pantalla no cambia nada y no se pregunta nada. Con más de una, Live nunca adivina: un tamaño o un puesto en una lista no identifican una pantalla, y dos monitores iguales no se distinguen así.
+
+- **Cómo se la indicas**: la primera vez Live pregunta «¿En cuál pantalla trabajo?». Pon el puntero en la pantalla que quieres y pulsa **F8**; la instrucción continúa sola. También puedes escribir o dictar `pantalla 2` (o `pantalla principal`, `screen 2`), sola o delante de la instrucción (`pantalla 2, abre el Bloc de notas`), o escogerla en el selector de la ventana de Live, que solo aparece si hay más de una. Los números van por filas, de arriba abajo y de izquierda a derecha; pueden no coincidir con los de Configuración de Windows.
+- **Se recuerda mientras nada cambie**: la elección se guarda junto con la disposición de las pantallas. Si conectas, quitas, mueves o cambias la resolución o la escala de una, la elección deja de valer y Live vuelve a preguntar.
+- **Si no contestas, no pasa nada**: sin elección no se captura, no se consulta al modelo y no se gasta del tope.
+- **Todo cae en la pantalla capturada**: la capa se mueve a esa pantalla, la captura se toma solo de ella (si AirPilot no puede identificar su captura con certeza, no envía ninguna imagen) y las coordenadas del modelo se convierten a píxeles de esa pantalla, también cuando queda a la izquierda o encima de la principal (coordenadas negativas).
+- **El ejecutor lo verifica otra vez**: antes de mover el ratón declara su modo de DPI y comprueba que Windows lo aplicó, comprueba que la pantalla recibida coincide con un monitor conectado y solo con uno, revisa el lote completo antes de la primera acción, rechaza cualquier punto fuera de esa pantalla, confirma que el puntero quedó donde se pidió antes de hacer clic y no usa la rueda si el puntero está en otra pantalla. Si algo no cuadra, no actúa y dice por qué.
+- **Si las pantallas cambian a mitad de una instrucción**, Live se detiene sin tocar nada más.
+
+La rueda se mide en muescas: positivo sube, negativo baja, entero entre −10 y 10. El ejecutor multiplica por 120 una sola vez y rechaza cualquier otro valor.
+
+Nada de esto se ha probado todavía en Windows con monitores reales (ver `docs/Verificacion.md`).
 
 ### Frenos de Live
 

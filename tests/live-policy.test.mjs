@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
 const policy = require('../lib/live_policy.js');
+const { SYSTEM } = require('../lib/live_loop.js');
+// El mismo archivo lo lee tests/test_live_actions.py: es el contrato con el ejecutor.
+const contract = JSON.parse(readFileSync(new URL('./live-contract.json', import.meta.url), 'utf8'));
 
 const SCREEN = { x: 0, y: 0, w: 1920, h: 1080 };
 const key = (keys) => ({ t: 'key', keys });
@@ -12,14 +16,23 @@ const verdict = (item, state) => policy.classify(item, state || policy.newState(
 test('convierte coordenadas normalizadas a píxeles de la pantalla', () => {
   const { items } = policy.normalize([{ t: 'click', x: 500, y: 500 }, { t: 'move', x: 1000, y: 0 }], SCREEN);
   assert.deepEqual(items[0], { t: 'click', x: 960, y: 540, nx: 500, ny: 500, button: 'left', count: 1 });
-  assert.deepEqual(items[1], { t: 'move', x: 1920, y: 0, nx: 1000, ny: 0 });
+  assert.deepEqual(items[1], { t: 'move', x: 1919, y: 0, nx: 1000, ny: 0 });
+});
+
+test('el borde de una pantalla nunca cae en la pantalla vecina', () => {
+  for (const { screen, model, px } of contract.pointer.cases) {
+    const { items } = policy.normalize([{ t: 'click', x: model[0], y: model[1] }], screen);
+    assert.deepEqual([items[0].x, items[0].y], px, JSON.stringify(screen) + ' ' + model);
+    assert.ok(px[0] >= screen.x && px[0] < screen.x + screen.w && px[1] >= screen.y && px[1] < screen.y + screen.h);
+    assert.deepEqual(policy.toExecutor(items[0]), [{ t: 'click', x: px[0], y: px[1], button: 'left', count: 1 }]);
+  }
 });
 
 test('respeta el origen de la pantalla y recorta lo que se sale', () => {
   const left = { x: -1920, y: 0, w: 1920, h: 1080 };
   const { items } = policy.normalize([{ t: 'click', x: 250, y: 500 }, { t: 'click', x: 5000, y: -40, button: 'right', count: 2 }], left);
   assert.deepEqual([items[0].x, items[0].y], [-1440, 540]);
-  assert.deepEqual(items[1], { t: 'click', x: 0, y: 0, nx: 1000, ny: 0, button: 'right', count: 2 });
+  assert.deepEqual(items[1], { t: 'click', x: -1, y: 0, nx: 1000, ny: 0, button: 'right', count: 2 });
 });
 
 test('descarta acciones desconocidas, incompletas o que no son objetos', () => {
@@ -73,7 +86,26 @@ test('quita caracteres de control del texto y limita su largo', () => {
 
 test('recorta el desplazamiento y la espera a sus límites', () => {
   const { items } = policy.normalize([{ t: 'scroll', dy: -900 }, { t: 'wait', ms: 99999 }], SCREEN);
-  assert.deepEqual(items, [{ t: 'scroll', dy: -30 }, { t: 'wait', ms: 3000 }]);
+  assert.deepEqual(items, [{ t: 'scroll', dy: -10 }, { t: 'wait', ms: 3000 }]);
+});
+
+test('el desplazamiento se mide en muescas, del modelo al ejecutor', () => {
+  assert.equal(policy.MAX_SCROLL, contract.scroll.maxNotches);
+  for (const { model, executor } of contract.scroll.cases) {
+    const { items } = policy.normalize([{ t: 'scroll', dy: model }], SCREEN);
+    assert.deepEqual(items, [{ t: 'scroll', dy: executor }], String(model));
+    assert.deepEqual(policy.toExecutor(items[0]), [{ t: 'scroll', dy: executor }]);
+  }
+  for (const model of contract.scroll.dropped) {
+    assert.deepEqual(policy.normalize([{ t: 'scroll', dy: model }], SCREEN), { items: [], dropped: 1 }, String(model));
+  }
+});
+
+test('lo que se le dice al modelo sobre el desplazamiento es lo que se ejecuta', () => {
+  const line = SYSTEM.split('\n').find((text) => text.includes('"t":"scroll"'));
+  assert.match(line, /muescas/);
+  assert.match(line, new RegExp('entre -' + contract.scroll.maxNotches + ' y ' + contract.scroll.maxNotches + '\\b'));
+  assert.doesNotMatch(SYSTEM, /120/);
 });
 
 test('conserva el orden de anotaciones y acciones', () => {

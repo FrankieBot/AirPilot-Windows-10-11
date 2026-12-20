@@ -27,6 +27,24 @@ function showUsage(usage) {
   $('#usage').textContent = 'Consultas: ' + usage.hour.used + '/' + usage.hour.limit + ' esta hora · ' + usage.day.used + '/' + usage.day.limit + ' en 24 h';
 }
 
+/** El selector de pantalla solo aparece con más de una. Elegir ahí es lo mismo que escribir «pantalla N». */
+function showScreens(panel) {
+  const list = panel && Array.isArray(panel.screens) ? panel.screens : [];
+  const chosen = panel && panel.selected ? String(panel.selected) : '';
+  const select = $('#screen');
+  $('#screenRow').hidden = list.length < 2;
+  select.replaceChildren();
+  const add = (value, text) => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = text;
+    select.appendChild(option);
+  };
+  if (!chosen) add('', 'Pantalla: sin elegir (te pregunto al empezar)');
+  for (const item of list) add(String(item.number), item.label);
+  select.value = chosen;
+}
+
 /** Muestra la pregunta de permiso, o la retira con null. El texto llega del modelo: siempre va como texto. */
 function showQuestion(view) {
   clearInterval(countdown);
@@ -38,11 +56,16 @@ function showQuestion(view) {
   $('#confirmReason').textContent = question.reason;
   $('#confirmDetail').textContent = question.detail || '';
   $('#confirmDetail').hidden = !question.detail;
-  $('#allow').textContent = question.key ? 'Permitir (F8)' : 'Permitir';
+  // Preguntar por la pantalla no es pedir permiso: F8 elige la pantalla del puntero, y el botón, la de esta ventana.
+  const which = question.kind === 'screen';
+  $('#allow').textContent = (which ? 'Usar esta pantalla' : 'Permitir') + (question.key ? ' (F8)' : '');
+  $('#deny').textContent = which ? 'Ahora no' : 'No permitir';
   let left = question.seconds;
   const tick = () => {
-    $('#confirmHint').textContent = (question.key ? 'F8 permite desde cualquier ventana. ' : 'F8 está ocupada por otro programa: contesta con estos botones. ') +
-      'Si no contestas, no se hace. Quedan ' + left + ' s.';
+    const keys = question.key ? 'F8 permite desde cualquier ventana. ' : 'F8 está ocupada por otro programa: contesta con estos botones. ';
+    const screenKeys = (question.key ? 'F8 elige la pantalla donde esté el puntero, desde cualquier ventana. ' : 'F8 está ocupada por otro programa. ') +
+      'El botón elige la pantalla donde está esta ventana. ';
+    $('#confirmHint').textContent = (which ? screenKeys + 'Si no contestas, no se captura nada.' : keys + 'Si no contestas, no se hace.') + ' Quedan ' + left + ' s.';
   };
   tick();
   countdown = setInterval(() => { left = Math.max(0, left - 1); tick(); }, 1000);
@@ -67,6 +90,7 @@ window.liveApi.onEvent((ev) => {
     addLine('act', '▶ ' + ev.text);
   } else if (ev.type === 'usage') { showUsage(ev); }
   else if (ev.type === 'confirm') { showQuestion(ev.request); }
+  else if (ev.type === 'screens') { showScreens(ev); }
   else if (ev.type === 'done') { setBusy(false); statusEl.textContent = 'Listo'; }
   else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; }
 });
@@ -81,9 +105,21 @@ async function send() {
   if (res && !res.ok) {
     addLine('error', res.error || 'No se pudo iniciar.');
     setBusy(false);
+  } else if (res && res.handled) {
+    setBusy(false); // solo cambió de pantalla: no quedó ninguna instrucción en marcha
+    statusEl.textContent = 'Listo';
   } else {
     setBusy(true); // la instrucción anterior ya avisó que se detuvo; esta sigue en marcha
   }
+}
+
+async function pickScreen() {
+  const number = $('#screen').value;
+  if (number) {
+    const res = await window.liveApi.start('pantalla ' + number);
+    if (res && !res.ok) addLine('error', res.error || 'No se pudo cambiar de pantalla.');
+  }
+  showScreens(await window.liveApi.screens());
 }
 
 async function checkMicrophone() {
@@ -98,6 +134,7 @@ $('#stop').addEventListener('click', () => { window.liveApi.stop(); statusEl.tex
 $('#clear').addEventListener('click', () => window.liveApi.clear());
 $('#allow').addEventListener('click', () => answer(true));
 $('#deny').addEventListener('click', () => answer(false));
+$('#screen').addEventListener('change', pickScreen);
 $('#voice').addEventListener('click', async () => {
   const button = $('#voice');
   button.disabled = true;
@@ -149,6 +186,7 @@ async function init() {
   for (const field of Object.values(fields)) field.addEventListener('change', save);
   fields.voiceLanguage.addEventListener('change', checkMicrophone);
   showUsage(await window.liveApi.usage());
+  showScreens(await window.liveApi.screens());
   addLine('info', 'AirPilot Live listo. Escribe o dicta una instrucción. Mientras AirPilot actúa, Esc lo detiene desde cualquier ventana; lo delicado espera tu F8.');
   checkMicrophone();
 }

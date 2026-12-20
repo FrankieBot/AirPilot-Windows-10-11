@@ -8,7 +8,7 @@ const { DEFAULTS, PACES, merge } = require('../lib/live_config.js');
 test('los ajustes de fábrica actúan con permiso, a ritmo normal y dictan en español', () => {
   assert.deepEqual(merge(), {
     provider: 'claude', model: 'claude-opus-5-5', effort: 'max',
-    mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 40, perDay: 200 }
+    mode: 'act', paceMs: 400, voiceLanguage: 'es', screen: null, limits: { perHour: 40, perDay: 200 }
   });
   assert.deepEqual(PACES, [150, 400, 1000]);
   assert.ok(Object.isFrozen(DEFAULTS));
@@ -17,7 +17,7 @@ test('los ajustes de fábrica actúan con permiso, a ritmo normal y dictan en es
 test('acepta los cambios válidos sin tocar el original', () => {
   const before = merge();
   const after = merge(before, { provider: 'codex', model: '  gpt-6.3-astra  ', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 5, perDay: 9 } });
-  assert.deepEqual(after, { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 5, perDay: 9 } });
+  assert.deepEqual(after, { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', screen: null, limits: { perHour: 5, perDay: 9 } });
   assert.equal(before.mode, 'act');
   assert.notEqual(after.limits, before.limits);
 });
@@ -43,7 +43,7 @@ test('los topes se corrigen y se pueden cambiar de uno en uno', () => {
 
 test('ignora ajustes que no existen y recorta textos largos', () => {
   const after = merge(undefined, { maxSteps: 99, admin: true, model: 'm'.repeat(300), effort: 'e'.repeat(300) });
-  assert.deepEqual(Object.keys(after).sort(), ['effort', 'limits', 'mode', 'model', 'paceMs', 'provider', 'voiceLanguage']);
+  assert.deepEqual(Object.keys(after).sort(), ['effort', 'limits', 'mode', 'model', 'paceMs', 'provider', 'screen', 'voiceLanguage']);
   assert.equal(after.model.length, 80);
   assert.equal(after.effort.length, 20);
 });
@@ -51,4 +51,18 @@ test('ignora ajustes que no existen y recorta textos largos', () => {
 test('un archivo de ajustes dañado vuelve a los valores de fábrica', () => {
   assert.deepEqual(merge(undefined, [1, 2]), merge());
   assert.deepEqual(merge({ mode: 'x', limits: null, paceMs: 'y' }), merge());
+});
+
+test('recuerda la pantalla indicada junto con su disposición, y solo si está bien formada', () => {
+  const claim = { number: 2, layout: [[0, 0, 1920, 1080, 96], [1920, 0, 3840, 1080, 96]] };
+  const after = merge(undefined, { screen: claim });
+  assert.deepEqual(after.screen, claim);
+  assert.notEqual(after.screen.layout, claim.layout);
+  for (const bad of [{ number: 3, layout: claim.layout }, { number: 0, layout: claim.layout }, { number: 1 }, { number: 1, layout: 'x' },
+    { number: 1, layout: [[0, 0, 0, 1080, 96]] }, { number: 1.5, layout: claim.layout }, 'pantalla 2', 2, []]) {
+    assert.deepEqual(merge(after, { screen: bad }).screen, claim, JSON.stringify(bad));
+  }
+  assert.equal(merge(after, { screen: null }).screen, null);
+  assert.equal(merge(after, { mode: 'guide' }).screen.number, 2);
+  assert.equal(merge({ screen: 'dañado' }).screen, null);
 });

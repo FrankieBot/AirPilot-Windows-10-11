@@ -37,6 +37,15 @@ Module._load = function (request, parent, isMain) {
 };
 
 const reply = (say, actions, done) => JSON.stringify({ say: say, actions: actions || [], done: done !== false });
+const screens = require('../lib/live_screens.js');
+// Pantallas ficticias de 1000 × 1000. Tres iguales: la principal (11), una a su izquierda (22) y otra encima (33);
+// se numeran 1 = 33, 2 = 22, 3 = 11.
+const display = (id, x, y) => ({ id: id, scaleFactor: 1, bounds: { x: x, y: y, width: 1000, height: 1000 } });
+const SOLO = [display(1, 0, 0)];
+const TRIO = [display(11, 0, 0), display(22, -1000, 0), display(33, 0, -1000)];
+const said = (number, displays, toPx) => screens.claim(screens.list(displays || TRIO, (displays || TRIO)[0].id, toPx), number);
+const jpeg = (id) => Buffer.from('jpeg-' + id).toString('base64');
+const ONE = { x: 0, y: 0, w: 1000, h: 1000 };
 
 function boot(t, options = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'airpilot-live-'));
@@ -50,7 +59,8 @@ function boot(t, options = {}) {
 
   const r = {
     tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
-    pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: []
+    pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
+    displays: options.displays || SOLO, screenEvents: {}
   };
 
   class FakeWindow {
@@ -72,6 +82,8 @@ function boot(t, options = {}) {
     showInactive() { this.visible = true; }
     setIgnoreMouseEvents() {}
     setAlwaysOnTop() {}
+    setBounds(bounds) { if (!options.stuckOverlay) this.bounds = Object.assign({}, bounds); }
+    getBounds() { return this.bounds || { x: this.config.x, y: this.config.y, width: this.config.width, height: this.config.height }; }
     destroy() { this.destroyed = true; }
   }
 
@@ -79,11 +91,19 @@ function boot(t, options = {}) {
     BrowserWindow: FakeWindow,
     ipcMain: { handle: (channel, handler) => r.handlers.set(channel, handler) },
     screen: {
-      getPrimaryDisplay: () => ({ id: 1, scaleFactor: 1, bounds: { x: 0, y: 0, width: 1000, height: 1000 } }),
-      getCursorScreenPoint: () => ({ x: r.pointer.x, y: r.pointer.y })
+      getAllDisplays: () => { if (options.noDisplays) throw new Error('sin pantallas'); return r.displays; },
+      getPrimaryDisplay: () => r.displays[0],
+      getCursorScreenPoint: () => ({ x: r.pointer.x, y: r.pointer.y }),
+      on: (name, listener) => { r.screenEvents[name] = listener; }
     },
     desktopCapturer: {
-      getSources: async () => { r.captures += 1; return [{ display_id: '1', thumbnail: { isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') } }]; }
+      getSources: async () => {
+        r.captures += 1;
+        return r.displays.map((d) => ({
+          display_id: options.unlabeled ? '' : String(d.id),
+          thumbnail: { isEmpty: () => false, toJPEG: () => Buffer.from('jpeg-' + d.id) }
+        }));
+      }
     },
     app: { getPath: () => userData, quit: () => { r.quits += 1; } },
     globalShortcut: {
@@ -91,6 +111,7 @@ function boot(t, options = {}) {
       unregister: (key) => { r.shortcuts.delete(key); }
     }
   };
+  if (options.toPx) r.electron.screen.dipToScreenRect = (_window, rect) => options.toPx(rect);
   r.subs = {
     sessionStatus: async () => (options.session === undefined ? { plan: 'max' } : options.session),
     ask: async (request) => {
@@ -132,6 +153,7 @@ function boot(t, options = {}) {
   r.texts = (type) => r.events(type).map((e) => e.text);
   r.lastEvent = () => { const all = r.events(); return all.length ? all[all.length - 1].type : ''; };
   r.overlaySent = (channel) => r.overlay.sent.filter((m) => m.channel === channel).map((m) => m.data);
+  r.stored = () => JSON.parse(fs.readFileSync(path.join(userData, 'live-config.json'), 'utf8'));
   r.acts = () => {
     const file = path.join(backend, 'acts.log');
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((text) => JSON.parse(text)) : [];
@@ -159,7 +181,7 @@ test('abre la ventana y la capa sin reservar ninguna tecla', async (t) => {
   assert.ok(r.panel && r.overlay);
   assert.equal(r.overlay.config.focusable, false);
   assert.equal(r.shortcuts.size, 0);
-  for (const channel of ['live:getConfig', 'live:setConfig', 'live:start', 'live:stop', 'live:clear', 'live:confirm', 'live:usage', 'live:voice', 'live:voiceCheck']) {
+  for (const channel of ['live:getConfig', 'live:setConfig', 'live:start', 'live:stop', 'live:clear', 'live:confirm', 'live:usage', 'live:voice', 'live:voiceCheck', 'live:screens']) {
     assert.ok(r.handlers.has(channel), channel);
   }
   assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } });
@@ -179,7 +201,7 @@ test('una tecla del sistema espera tu F8 antes de llegar al ejecutor', async (t)
   r.shortcuts.get('F8')();
   await r.finished();
   assert.equal(r.lastEvent(), 'done');
-  assert.deepEqual(r.acts(), [{ actions: [{ t: 'key', keys: 'win+r' }] }]);
+  assert.deepEqual(r.acts(), [{ actions: [{ t: 'key', keys: 'win+r' }], screen: ONE }]);
   assert.deepEqual(r.texts('action'), ['Tecla Win+R']);
   assert.equal(r.shortcuts.size, 0);
   assert.equal(r.overlaySent('overlay:prompt').pop(), null);
@@ -220,8 +242,8 @@ test('las acciones corrientes pasan de una en una, con la marca de destino antes
   await r.finished();
   assert.equal(r.lastEvent(), 'done');
   assert.deepEqual(r.acts(), [
-    { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }] },
-    { actions: [{ t: 'type', text: 'hola' }] }
+    { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }], screen: ONE },
+    { actions: [{ t: 'type', text: 'hola' }], screen: ONE }
   ]);
   const targets = r.overlaySent('overlay:shapes').filter((list) => list.some((shape) => shape.shape === 'target'));
   assert.equal(targets.length, 1);
@@ -257,11 +279,11 @@ test('si no puede reservar Esc, no consulta ni actúa', async (t) => {
 test('guarda los ajustes corregidos y los vuelve a leer', async (t) => {
   const r = boot(t, { stored: { provider: 'codex', mode: 'libre', limits: { perHour: 3 } } });
   assert.deepEqual(await r.invoke('live:getConfig'), {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null
   });
   const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, admin: true });
   assert.deepEqual(saved, {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null
   });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8')), saved);
   assert.deepEqual((await r.invoke('live:usage')).day, { used: 0, limit: 9 });
@@ -346,5 +368,124 @@ test('cerrar la ventana detiene, suelta las teclas y cierra la capa', async (t) 
   await r.until('soltar las teclas', () => r.shortcuts.size === 0);
   assert.equal(r.overlay.destroyed, true);
   assert.equal(r.quits, 1);
+  assert.deepEqual(r.acts(), []);
+});
+
+// ---- Varias pantallas ----
+
+test('con una sola pantalla la ventana no ofrece elegir y la capa la cubre', async (t) => {
+  const r = boot(t);
+  assert.deepEqual(await r.invoke('live:screens'), { screens: [], selected: null });
+  assert.deepEqual(r.overlay.getBounds(), { x: 0, y: 0, width: 1000, height: 1000 });
+});
+
+test('con varias pantallas captura la indicada y el ejecutor recibe sus límites', async (t) => {
+  const r = boot(t, { displays: TRIO, stored: { screen: said(2) }, replies: [reply('Clic', [{ t: 'click', x: 100, y: 200 }])] });
+  assert.deepEqual(r.overlay.getBounds(), { x: -1000, y: 0, width: 1000, height: 1000 });
+  assert.deepEqual(await r.invoke('live:screens'), {
+    screens: [{ number: 1, label: 'Pantalla 1' }, { number: 2, label: 'Pantalla 2' }, { number: 3, label: 'Pantalla 3 (principal)' }], selected: 2
+  });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.equal(r.events('confirm').length, 0);
+  assert.deepEqual(r.events('frame').map((e) => e.frame), [jpeg(22)]);
+  assert.equal(r.asks[0].frame, jpeg(22));
+  assert.match(r.asks[0].prompt, /pantalla 2 de 3/);
+  assert.deepEqual(r.acts(), [{ actions: [{ t: 'click', x: -900, y: 200, button: 'left', count: 1 }], screen: { x: -1000, y: 0, w: 1000, h: 1000 } }]);
+});
+
+test('sin pantalla indicada pregunta antes de capturar; F8 elige la del puntero y la recuerda', async (t) => {
+  const r = boot(t, { displays: TRIO, replies: [reply('Listo', [])] });
+  r.pointer = { x: 500, y: -500 };
+  await r.invoke('live:start', 'mira esto');
+  await r.asked();
+  assert.equal(r.question().kind, 'screen');
+  assert.equal(r.captures, 0);
+  assert.equal(r.asks.length, 0);
+  r.shortcuts.get('F8')();
+  await r.finished();
+  assert.deepEqual(r.stored().screen, said(1));
+  assert.deepEqual(r.events('frame').map((e) => e.frame), [jpeg(33)]);
+  assert.deepEqual(r.overlay.getBounds(), { x: 0, y: -1000, width: 1000, height: 1000 });
+  assert.equal(r.events('screens').pop().selected, 1);
+  assert.match(r.texts('notice').join(' '), /pantalla 1 de 3/);
+});
+
+test('sin contestar cuál pantalla no captura, no consulta y no gasta', async (t) => {
+  const r = boot(t, { displays: TRIO, replies: [reply('Listo', [])] });
+  await r.invoke('live:start', 'mira esto');
+  await r.asked();
+  assert.deepEqual(await r.invoke('live:confirm', { id: r.question().id, allow: false }), { ok: true });
+  await r.finished();
+  assert.equal(r.captures, 0);
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual((await r.invoke('live:usage')).hour, { used: 0, limit: 40 });
+  assert.equal(fs.existsSync(path.join(r.userData, 'live-config.json')), false);
+});
+
+test('«pantalla 3» escrita la guarda, lleva la capa y avisa al selector, sin capturar', async (t) => {
+  const r = boot(t, { displays: TRIO, stored: { screen: said(2) } });
+  assert.deepEqual(await r.invoke('live:start', 'pantalla 3'), { ok: true, handled: true });
+  assert.deepEqual(r.stored().screen, said(3));
+  assert.deepEqual(r.overlay.getBounds(), { x: 0, y: 0, width: 1000, height: 1000 });
+  assert.equal(r.events('screens').pop().selected, 3);
+  assert.equal(r.captures, 0);
+  assert.equal(r.shortcuts.size, 0);
+});
+
+test('si la captura no trae el identificador de la pantalla, no envía ninguna imagen', async (t) => {
+  const r = boot(t, { displays: TRIO, unlabeled: true, stored: { screen: said(2) }, replies: [reply('Listo', [])] });
+  await r.invoke('live:start', 'mira esto');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /identificar la captura de la pantalla 2/);
+  assert.equal(r.events('frame').length, 0);
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual((await r.invoke('live:usage')).hour, { used: 0, limit: 40 });
+});
+
+test('al cambiar las pantallas, la indicada deja de valer y se vuelve a preguntar', async (t) => {
+  const r = boot(t, { displays: TRIO, stored: { screen: said(2) }, replies: [reply('Listo', [])] });
+  for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) assert.equal(typeof r.screenEvents[name], 'function', name);
+  r.displays = [TRIO[0], TRIO[1]];
+  r.screenEvents['display-removed']();
+  const panel = r.events('screens').pop();
+  assert.equal(panel.selected, null);
+  assert.equal(panel.screens.length, 2);
+  await r.invoke('live:start', 'mira esto');
+  await r.asked();
+  assert.equal(r.question().kind, 'screen');
+  assert.match(r.question().reason, /cambiaron/);
+  assert.equal(r.captures, 0);
+  r.shortcuts.get('Escape')();
+  await r.finished();
+});
+
+test('usa la conversión de Windows a píxeles cuando existe', async (t) => {
+  // Escalas mixtas inventadas: la segunda pantalla mide 800 × 600 puntos y 1200 × 900 píxeles, pegada a la primera.
+  const mixed = [display(1, 0, 0), { id: 2, scaleFactor: 1.5, bounds: { x: 1000, y: 0, width: 800, height: 600 } }];
+  const toPx = (rect) => (rect.x === 1000 ? { x: 1000, y: 0, width: 1200, height: 900 } : rect);
+  const r = boot(t, { displays: mixed, toPx: toPx, stored: { screen: said(2, mixed, toPx) }, replies: [reply('Clic', [{ t: 'click', x: 1000, y: 1000 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.deepEqual(r.acts(), [{ actions: [{ t: 'click', x: 2199, y: 899, button: 'left', count: 1 }], screen: { x: 1000, y: 0, w: 1200, h: 900 } }]);
+  assert.deepEqual(r.overlay.getBounds(), { x: 1000, y: 0, width: 800, height: 600 });
+});
+
+test('si la capa no llega a la pantalla indicada, no captura ni actúa', async (t) => {
+  const r = boot(t, { displays: TRIO, stuckOverlay: true, replies: [reply('Clic', [{ t: 'click', x: 1, y: 1 }])] });
+  assert.deepEqual(await r.invoke('live:start', 'pantalla 2, haz clic'), { ok: true });
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /capa.*pantalla 2/);
+  assert.equal(r.captures, 0);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('si Electron no informa las pantallas, no captura ni actúa', async (t) => {
+  const r = boot(t, { noDisplays: true, replies: [reply('Clic', [{ t: 'click', x: 1, y: 1 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /no informó las pantallas/);
+  assert.equal(r.captures, 0);
   assert.deepEqual(r.acts(), []);
 });

@@ -5,15 +5,21 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createRunner, sleep } = require('../lib/live_loop.js');
 const { createBudget } = require('../lib/live_budget.js');
+const screens = require('../lib/live_screens.js');
 
-// Pantalla ficticia de 1000 × 1000: las coordenadas normalizadas coinciden con los píxeles.
-const SCREEN = { x: 0, y: 0, w: 1000, h: 1000 };
+// Pantallas ficticias de 1000 × 1000: las coordenadas normalizadas coinciden con los píxeles.
+const display = (id, x, y) => ({ id: id, scaleFactor: 1, bounds: { x: x, y: y, width: 1000, height: 1000 } });
+const SOLO = [display(1, 0, 0)];
+// Tres iguales: la principal (11), una a su izquierda (22) y otra encima (33). Se numeran 1 = 33, 2 = 22, 3 = 11.
+const TRIO = [display(11, 0, 0), display(22, -1000, 0), display(33, 0, -1000)];
+const said = (number, displays) => screens.claim(screens.list(displays || TRIO, 11), number);
 const reply = (say, actions, done) => JSON.stringify({ say: say, actions: actions || [], done: done !== false });
 const click = (x, y, extra) => Object.assign({ t: 'click', x: x, y: y }, extra);
 
 function rig(options = {}) {
   const r = {
     events: [], acts: [], prompts: [], frames: 0, confirms: [], shapes: [], delays: [], armed: 0, disarmed: 0,
+    displays: options.displays || SOLO, captured: [], onto: [], picked: [], placed: [], before: [],
     replies: (options.replies || []).slice(), answers: (options.answers || []).slice(),
     pointer: { x: 5, y: 5 }, clock: Date.UTC(2026, 11, 19),
     config: Object.assign({ provider: 'claude', model: 'm', effort: 'max', mode: 'act', maxSteps: 8, paceMs: 0 }, options.config)
@@ -29,10 +35,18 @@ function rig(options = {}) {
       if (!r.replies.length) throw new Error('sin respuesta preparada');
       return r.replies.shift();
     },
-    capture: async () => { r.frames += 1; return 'FRAME'; },
-    metrics: () => SCREEN,
-    act: async (actions) => {
+    screens: () => screens.list(r.displays, r.displays.length ? r.displays[0].id : 0),
+    pickScreen: (claim) => { r.picked.push(claim); r.config = Object.assign({}, r.config, { screen: claim }); },
+    place: (target) => { r.placed.push(target.number); return options.place === undefined ? undefined : options.place; },
+    capture: async (target) => {
+      if (options.onCapture) await options.onCapture(r, target);
+      r.frames += 1;
+      r.captured.push(target.number);
+      return 'FRAME';
+    },
+    act: async (actions, target) => {
       r.acts.push(actions);
+      r.onto.push(target.px);
       const last = actions[actions.length - 1];
       if (last && typeof last.x === 'number') r.pointer = { x: last.x, y: last.y };
       return (options.onAct && await options.onAct(r, actions)) || { ok: true };
@@ -40,6 +54,7 @@ function rig(options = {}) {
     cursor: () => (options.noCursor ? null : { x: r.pointer.x, y: r.pointer.y }),
     confirm: async (request, signal) => {
       r.confirms.push(request);
+      r.before.push({ frames: r.frames, prompts: r.prompts.length });
       if (options.onConfirm) return options.onConfirm(r, request, signal);
       return r.answers.length ? r.answers.shift() : 'deny';
     },
@@ -425,4 +440,220 @@ test('la pausa no espera si ya se detuvo', async () => {
   const started = Date.now();
   await sleep(5000, stop.signal);
   assert.ok(Date.now() - started < 1000);
+});
+
+// ---- Varias pantallas ----
+
+test('con una sola pantalla no pregunta nada y el ejecutor recibe esa pantalla', async () => {
+  const r = rig({ replies: [reply('Clic', [click(100, 200)])] });
+  await r.run();
+  assert.equal(r.confirms.length, 0);
+  assert.deepEqual(r.captured, [1]);
+  assert.deepEqual(r.onto, [{ x: 0, y: 0, w: 1000, h: 1000 }]);
+  assert.deepEqual(r.picked, []);
+  assert.doesNotMatch(r.prompts[0], /pantalla 1 de/);
+});
+
+test('con varias pantallas y sin indicación pregunta antes de capturar, y usa la del puntero', async () => {
+  const r = rig({ displays: TRIO, answers: ['allow'], replies: [reply('Clic', [click(100, 200)])] });
+  r.pointer = { x: -500, y: 500 };
+  await r.run();
+  assert.equal(r.confirms[0].kind, 'screen');
+  assert.match(r.confirms[0].reason, /3 pantallas/);
+  assert.deepEqual(r.before[0], { frames: 0, prompts: 0 });
+  assert.deepEqual(r.picked, [said(2)]);
+  assert.deepEqual(r.captured, [2]);
+  assert.deepEqual(r.placed, [2]);
+  assert.deepEqual(r.acts, [[{ t: 'click', x: -900, y: 200, button: 'left', count: 1 }]]);
+  assert.deepEqual(r.onto, [{ x: -1000, y: 0, w: 1000, h: 1000 }]);
+  assert.match(r.texts('notice')[0], /pantalla 2 de 3/);
+  assert.match(r.prompts[0], /pantalla 2 de 3/);
+  assert.equal(r.last(), 'done');
+});
+
+for (const answer of ['deny', 'timeout']) {
+  test('si no se indica la pantalla (' + answer + ') no captura, no consulta y no gasta', async () => {
+    const r = rig({ displays: TRIO, answers: [answer], replies: [reply('Clic', [click(1, 1)])] });
+    await r.run();
+    assert.equal(r.frames, 0);
+    assert.equal(r.prompts.length, 0);
+    assert.equal(r.acts.length, 0);
+    assert.deepEqual(r.picked, []);
+    assert.equal(r.budget.usage().hour.used, 0);
+    assert.match(r.texts('notice')[0], /No elegiste pantalla/);
+    assert.equal(r.last(), 'done');
+  });
+}
+
+test('detener mientras pregunta por la pantalla no captura nada', async () => {
+  const r = rig({ displays: TRIO, replies: [reply('x')], onConfirm: (rig) => { rig.runner.stop(); return 'stopped'; } });
+  await r.run();
+  assert.equal(r.frames, 0);
+  assert.deepEqual(r.picked, []);
+  assert.equal(r.last(), 'stopped');
+});
+
+test('si el puntero no está en ninguna pantalla al permitir, no adivina', async () => {
+  const r = rig({ displays: TRIO, answers: ['allow'], replies: [reply('x')] });
+  r.pointer = { x: 5000, y: 5000 };
+  await r.run();
+  assert.equal(r.frames, 0);
+  assert.deepEqual(r.picked, []);
+  assert.match(r.texts('error')[0], /puntero/);
+});
+
+test('recuerda la pantalla indicada y no vuelve a preguntar', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(1) }, replies: [reply('Clic', [click(1000, 1000)])] });
+  await r.run();
+  assert.equal(r.confirms.length, 0);
+  assert.deepEqual(r.captured, [1]);
+  assert.deepEqual(r.acts, [[{ t: 'click', x: 999, y: -1, button: 'left', count: 1 }]]);
+  assert.deepEqual(r.onto, [{ x: 0, y: -1000, w: 1000, h: 1000 }]);
+});
+
+test('si las pantallas cambiaron desde que se indicó, vuelve a preguntar', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(2, [TRIO[0], TRIO[1]]) }, answers: ['deny'], replies: [reply('x')] });
+  await r.run();
+  assert.equal(r.confirms[0].kind, 'screen');
+  assert.match(r.confirms[0].reason, /cambiaron/);
+  assert.equal(r.frames, 0);
+});
+
+test('si las pantallas cambian mientras el modelo piensa, no ejecuta su respuesta', async () => {
+  const r = rig({
+    displays: TRIO, config: { screen: said(3) },
+    replies: [reply('Clic', [{ t: 'annotate', shape: 'box', x: 1, y: 1, x2: 9, y2: 9 }, click(10, 10)], false), reply('sigo')],
+    onAsk: (rig) => { rig.displays = [TRIO[0], TRIO[1]]; }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 0);
+  assert.deepEqual(r.shapes, [[]]);
+  assert.equal(r.prompts.length, 1);
+  assert.match(r.texts('error')[0], /Cambiaron las pantallas/);
+  assert.equal(r.last(), 'done');
+});
+
+test('si las pantallas cambian entre dos acciones, la segunda no se ejecuta', async () => {
+  const r = rig({
+    displays: TRIO, config: { screen: said(3) },
+    replies: [reply('Dos clics', [click(10, 10), click(20, 20)])],
+    onAct: (rig) => { rig.displays = [display(11, 0, 0), display(22, -1000, 0), display(33, 1000, 0)]; }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.match(r.texts('error')[0], /Cambiaron las pantallas/);
+});
+
+test('si Windows no informa las pantallas, no captura ni pregunta', async () => {
+  const r = rig({ displays: [], replies: [reply('x')] });
+  await r.run();
+  assert.equal(r.frames, 0);
+  assert.equal(r.confirms.length, 0);
+  assert.match(r.texts('error')[0], /no informó las pantallas/);
+});
+
+test('si la captura de esa pantalla no se puede identificar, no consulta ni gasta', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(2) }, replies: [reply('x')], onCapture: () => { throw new Error('No pude identificar la captura de la pantalla 2.'); } });
+  await r.run();
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.budget.usage().hour.used, 0);
+  assert.match(r.texts('error')[0], /identificar la captura/);
+});
+
+test('en Solo guía también hace falta saber en cuál pantalla dibujar', async () => {
+  const r = rig({ displays: TRIO, config: { mode: 'guide' }, answers: ['allow'], replies: [reply('Aquí', [{ t: 'annotate', shape: 'circle', x: 10, y: 10 }])] });
+  r.pointer = { x: 10, y: -10 };
+  await r.run();
+  assert.equal(r.confirms[0].kind, 'screen');
+  assert.deepEqual(r.captured, [1]);
+  assert.deepEqual(r.placed, [1]);
+  assert.equal(r.acts.length, 0);
+});
+
+test('«pantalla 2» sola cambia de pantalla sin capturar ni consultar', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(3) }, replies: [reply('x')] });
+  assert.deepEqual(await r.run('pantalla 2'), { ok: true, handled: true });
+  assert.deepEqual(r.picked, [said(2)]);
+  assert.equal(r.frames, 0);
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.armed, 0);
+  assert.match(r.texts('notice')[0], /pantalla 2 de 3/);
+});
+
+test('«pantalla principal, …» elige la pantalla y sigue con el resto de la instrucción', async () => {
+  const r = rig({ displays: TRIO, replies: [reply('Clic', [click(100, 100)])] });
+  assert.deepEqual(await r.run('Pantalla principal, haz clic en Guardar'), { ok: true });
+  assert.deepEqual(r.picked, [said(3)]);
+  assert.equal(r.confirms.length, 0);
+  assert.deepEqual(r.captured, [3]);
+  assert.match(r.prompts[0], /Instrucción de la persona: haz clic en Guardar\n/);
+  assert.deepEqual(r.onto, [{ x: 0, y: 0, w: 1000, h: 1000 }]);
+});
+
+test('una pantalla que no existe no se inventa', async () => {
+  const r = rig({ displays: TRIO, replies: [reply('x')] });
+  const started = await r.run('pantalla 7, abre el menú');
+  assert.equal(started.ok, false);
+  assert.match(started.error, /No hay pantalla 7.*3 pantallas/);
+  assert.deepEqual(r.picked, []);
+  assert.equal(r.frames, 0);
+});
+
+test('con una sola pantalla la orden no guarda nada y la instrucción sigue', async () => {
+  const r = rig({ replies: [reply('ok')] });
+  assert.deepEqual(await r.run('pantalla 1, abre el menú'), { ok: true });
+  assert.deepEqual(r.picked, []);
+  assert.match(r.prompts[0], /Instrucción de la persona: abre el menú\n/);
+  const other = rig({ replies: [reply('ok')] });
+  const refused = await other.run('pantalla 2');
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /Solo hay una pantalla/);
+});
+
+test('una orden de pantalla detiene la instrucción que estaba en marcha', async () => {
+  let release;
+  const r = rig({ displays: TRIO, config: { screen: said(3) }, replies: [reply('Tarde', [click(1, 1)])], onAsk: () => new Promise((resolve) => { release = resolve; }) });
+  await r.runner.start('haz algo');
+  while (!release) await new Promise((resolve) => setImmediate(resolve));
+  const order = r.runner.start('pantalla 1');
+  release();
+  assert.deepEqual(await order, { ok: true, handled: true });
+  assert.equal(r.acts.length, 0);
+  assert.ok(r.events.some((e) => e.type === 'stopped'));
+  assert.deepEqual(r.picked, [said(1)]);
+});
+
+test('si la capa no llega a la pantalla indicada, no captura ni actúa a ciegas', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(2) }, place: false, replies: [reply('Clic', [click(1, 1)])] });
+  await r.run();
+  assert.deepEqual(r.placed, [2]);
+  assert.equal(r.frames, 0);
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.acts.length, 0);
+  assert.match(r.texts('error')[0], /capa.*pantalla 2/);
+  assert.equal(r.last(), 'done');
+});
+
+test('si las pantallas cambian entre un paso y el siguiente, no vuelve a capturar', async () => {
+  const r = rig({
+    displays: TRIO, config: { screen: said(3) },
+    replies: [reply('Sigo', [], false), reply('no debería llegar')],
+    onDelay: (rig) => { rig.displays = [TRIO[0], TRIO[1]]; }
+  });
+  await r.run();
+  assert.equal(r.frames, 1);
+  assert.equal(r.prompts.length, 1);
+  assert.match(r.texts('error')[0], /Cambiaron las pantallas/);
+});
+
+test('si las pantallas cambian mientras espera tu permiso, la acción permitida no se ejecuta', async () => {
+  const r = rig({
+    displays: TRIO, config: { screen: said(3) },
+    replies: [reply('Cierro', [{ t: 'key', keys: 'alt+f4' }])],
+    onConfirm: (rig) => { rig.displays = [TRIO[0], TRIO[1]]; return 'allow'; }
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.acts.length, 0);
+  assert.match(r.texts('error')[0], /Cambiaron las pantallas/);
 });

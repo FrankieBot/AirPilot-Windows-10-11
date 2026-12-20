@@ -11,5 +11,6 @@ contextBridge.exposeInMainWorld('liveApi', {
   voiceCheck: () => ipcRenderer.invoke('live:voiceCheck'),
   confirm: (reply) => ipcRenderer.invoke('live:confirm', reply),
   usage: () => ipcRenderer.invoke('live:usage'),
+  screens: () => ipcRenderer.invoke('live:screens'),
   onEvent: (cb) => ipcRenderer.on('live:event', function (_e, data) { cb(data); })
 });

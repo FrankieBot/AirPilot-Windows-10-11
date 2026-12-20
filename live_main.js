@@ -1,7 +1,8 @@
 'use strict';
 /**
- * AirPilot Live: captura la pantalla principal por paso, consulta al modelo y ejecuta
- * sus acciones de una en una con frenos (Esc global, permiso con F8, tope de consumo).
+ * AirPilot Live: captura una pantalla por paso (la única, o la que indicó la persona),
+ * consulta al modelo y ejecuta sus acciones de una en una, en esa misma pantalla, con
+ * frenos (Esc global, permiso con F8, tope de consumo).
  * La lógica vive en lib/live_*.js; aquí solo se conecta con Electron, Python y PowerShell.
  */
 const { BrowserWindow, ipcMain, screen, desktopCapturer, app, globalShortcut } = require('electron');
@@ -13,6 +14,7 @@ const { createRunner, sleep } = require('./lib/live_loop');
 const { createBudget } = require('./lib/live_budget');
 const { createConfirm, CONFIRM_KEY } = require('./lib/live_confirm');
 const liveConfig = require('./lib/live_config');
+const screens = require('./lib/live_screens');
 const voice = require('./lib/voice');
 
 const STOP_KEY = 'Escape';
@@ -50,25 +52,45 @@ function send(data) {
   if (liveWin && !liveWin.isDestroyed()) liveWin.webContents.send('live:event', data);
 }
 
-function displayMetrics() {
-  const d = screen.getPrimaryDisplay();
-  const scale = d.scaleFactor || 1;
-  return {
-    x: Math.round(d.bounds.x * scale),
-    y: Math.round(d.bounds.y * scale),
-    w: Math.round(d.bounds.width * scale),
-    h: Math.round(d.bounds.height * scale),
-    dip: d.bounds
-  };
+/**
+ * Las pantallas conectadas, numeradas y en píxeles físicos. Donde Electron ofrece la conversión
+ * de Windows se usa esa; si no, la escala de cada pantalla. Si algo falla no hay pantallas, y
+ * Live no captura ni actúa.
+ */
+function allScreens() {
+  try {
+    const toPx = typeof screen.dipToScreenRect === 'function' ? (bounds) => screen.dipToScreenRect(null, bounds) : null;
+    return screens.list(screen.getAllDisplays(), screen.getPrimaryDisplay().id, toPx);
+  } catch { return []; }
+}
+
+/** Lleva la capa a la pantalla en la que Live trabaja. Falso si no quedó cubriéndola. */
+function placeOverlay(target) {
+  if (!overlayWin || overlayWin.isDestroyed()) return false;
+  const want = target.bounds;
+  try {
+    overlayWin.setBounds({ x: want.x, y: want.y, width: want.width, height: want.height });
+    const got = overlayWin.getBounds();
+    return ['x', 'y', 'width', 'height'].every((side) => Math.abs(got[side] - want[side]) <= 2);
+  } catch { return false; }
+}
+
+/** Tras indicar una pantalla o cambiar las conectadas: la capa en su sitio y el selector al día. */
+function syncScreens() {
+  const all = allScreens();
+  const found = screens.resolve(all, config.screen);
+  if (found.ok) placeOverlay(found.target);
+  send(Object.assign({ type: 'screens' }, screens.panel(all, config.screen)));
 }
 
 function createOverlay() {
-  const d = screen.getPrimaryDisplay();
+  const found = screens.resolve(allScreens(), config.screen);
+  const bounds = found.ok ? found.target.bounds : screen.getPrimaryDisplay().bounds;
   overlayWin = new BrowserWindow({
-    x: d.bounds.x,
-    y: d.bounds.y,
-    width: d.bounds.width,
-    height: d.bounds.height,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     transparent: true,
     frame: false,
     alwaysOnTop: true,
@@ -101,14 +123,15 @@ function showPrompt(view) {
   send({ type: 'confirm', request: view });
 }
 
-async function capture() {
+/** Captura solo la pantalla de destino, reconocida por su identificador. Si no aparece, no envía otra. */
+async function capture(target) {
   if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) overlayWin.hide();
   await delay(80);
   try {
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
-    const primaryId = String(screen.getPrimaryDisplay().id);
-    const src = sources.find((s) => String(s.display_id) === primaryId) || sources[0];
-    if (!src || !src.thumbnail || src.thumbnail.isEmpty()) throw new Error('No se pudo capturar la pantalla.');
+    const src = screens.pickSource(sources, target);
+    if (!src) throw new Error('No pude identificar la captura de la pantalla ' + target.number + ', así que no envié ninguna imagen.');
+    if (!src.thumbnail || src.thumbnail.isEmpty()) throw new Error('No se pudo capturar la pantalla.');
     return src.thumbnail.toJPEG(68).toString('base64');
   } finally {
     if (overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive();
@@ -160,9 +183,12 @@ function setup() {
     config: () => config,
     sessionStatus: (provider) => subs.sessionStatus(provider),
     ask: (request) => subs.ask(request),
+    screens: allScreens,
+    pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
+    place: placeOverlay,
     capture: capture,
-    metrics: displayMetrics,
-    act: (actions) => runPython('desktop.live_actions', JSON.stringify({ actions: actions })),
+    // El ejecutor recibe la pantalla capturada y se niega a mover el puntero fuera de ella.
+    act: (actions, target) => runPython('desktop.live_actions', JSON.stringify({ actions: actions, screen: target.px })),
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,
@@ -234,6 +260,10 @@ function registerIpc() {
   ipcMain.handle('live:usage', () => budget.usage());
   ipcMain.handle('live:voice', () => dictate());
   ipcMain.handle('live:voiceCheck', () => checkMicrophone());
+  ipcMain.handle('live:screens', () => screens.panel(allScreens(), config.screen));
+  if (typeof screen.on === 'function') {
+    for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
+  }
 }
 
 function open(context) {

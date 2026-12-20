@@ -76,3 +76,23 @@ test('la capa sabe dibujar la marca de destino que envía el bucle', () => {
   assert.match(loop, /shape:\s*'target'/);
   assert.match(layer, /s\.shape === 'target'/);
 });
+
+test('el selector de pantalla empieza oculto y elegir ahí usa la misma orden que escribir «pantalla N»', () => {
+  assert.match(page, /id="screenRow"[^>]*\shidden/);
+  assert.match(page, /<select id="screen"/);
+  assert.match(renderer, /liveApi\.start\('pantalla ' \+/);
+  assert.match(renderer, /ev\.type === 'screens'/);
+  assert.match(main, /type: 'screens'/);
+});
+
+test('la ventana y la capa distinguen la pregunta por la pantalla de un permiso', () => {
+  const confirm = read('lib/live_confirm.js');
+  assert.match(confirm, /KINDS = \[[^\]]*'screen'/);
+  assert.match(renderer, /kind === 'screen'/);
+  assert.match(layer, /KINDS = \{[^}]*screen:/);
+  assert.match(layer, /kind === 'screen'/);
+});
+
+test('una orden que solo cambia de pantalla no deja la ventana en «ocupada»', () => {
+  assert.match(renderer, /res\.handled/);
+});

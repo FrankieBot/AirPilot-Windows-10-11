@@ -147,3 +147,9 @@ test('limpia y recorta lo que se muestra, y acota el plazo', async () => {
   assert.equal(r.view().seconds, 16);
   assert.equal(r.view().reason, '');
 });
+
+test('la pregunta por la pantalla llega a la ventana con su propio tipo', () => {
+  const r = rig();
+  r.confirm.ask(request({ kind: 'screen', title: '¿En cuál pantalla trabajo?' }));
+  assert.equal(r.view().kind, 'screen');
+});

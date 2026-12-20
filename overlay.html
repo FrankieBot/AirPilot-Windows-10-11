@@ -99,7 +99,7 @@
   });
 
   // Pregunta de permiso. El texto viene del modelo o de la pantalla: siempre se escribe como texto.
-  const KINDS = { action: 'AirPilot pide permiso', takeover: 'AirPilot se detuvo', budget: 'Tope de consumo' };
+  const KINDS = { action: 'AirPilot pide permiso', takeover: 'AirPilot se detuvo', budget: 'Tope de consumo', screen: 'AirPilot necesita saber la pantalla' };
   const part = function (id) { return document.getElementById(id); };
   let countdown = null;
   window.overlayApi.onPrompt(function (view) {
@@ -114,7 +114,9 @@
     part('promptDetail').hidden = !view.detail;
     let left = view.seconds;
     const tick = function () {
-      part('promptKeys').textContent = (view.key ? 'F8 = permitir' : 'Contesta en la ventana de AirPilot Live') + ' · Esc = detener · si no contestas, no se hace (' + left + ' s)';
+      const which = view.kind === 'screen';
+      part('promptKeys').textContent = (view.key ? (which ? 'F8 = usar la pantalla donde está el puntero' : 'F8 = permitir') : 'Contesta en la ventana de AirPilot Live') +
+        ' · Esc = detener · si no contestas, no se ' + (which ? 'captura nada' : 'hace') + ' (' + left + ' s)';
     };
     tick();
     countdown = setInterval(function () { left = Math.max(0, left - 1); tick(); }, 1000);
