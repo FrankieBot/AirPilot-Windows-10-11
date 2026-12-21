@@ -156,15 +156,29 @@ test('respeta el máximo de pasos configurado', async () => {
   assert.match(r.texts('notice').at(-1), /Límite de pasos/);
 });
 
-test('una respuesta que no es JSON termina en revisión sin mostrar la salida cruda', async () => {
-  const r = rig({ replies: ['No puedo ver la pantalla.', reply('no debería llegar')] });
+test('una respuesta en palabras, sin ningún objeto, se le muestra a la persona y termina en revisión', async () => {
+  const r = rig({ replies: ['  No puedo ver la pantalla.\n', reply('no debería llegar')] });
   await r.run();
-  assert.deepEqual(r.texts('say'), []);
+  assert.deepEqual(r.texts('say'), ['No puedo ver la pantalla.']);
   assert.equal(r.events.at(-1).outcome, 'review');
-  assert.match(r.texts('error')[0], /respuesta incompleta/);
+  assert.deepEqual(r.texts('error'), []);
+  assert.match(r.texts('notice').at(-1), /fuera del formato/);
+  assert.match(r.texts('notice').at(-1), /no ejecuté/);
   assert.ok(!r.texts('status').includes('Listo.'));
   assert.equal(r.prompts.length, 1);
   assert.equal(r.acts.length, 0);
+});
+
+test('una respuesta vacía o con una estructura rota no se muestra: solo el aviso de respuesta incompleta', async () => {
+  for (const raw of ['', '   ', 'Haz esto: {"say":"Clic","actions":[', '{ no es json }']) {
+    const r = rig({ replies: [raw] });
+    await r.run();
+    assert.deepEqual(r.texts('say'), [], raw);
+    assert.equal(r.texts('error').length, 1, raw);
+    assert.match(r.texts('error')[0], /respuesta incompleta/);
+    assert.equal(r.events.at(-1).outcome, 'review');
+    assert.equal(r.acts.length, 0);
+  }
 });
 
 test('detener corta entre una acción y la siguiente', async () => {
@@ -1083,9 +1097,7 @@ test('si en el paso siguiente la zona sigue cambiando, lo decide la persona en v
     const r = rig({
       answers: [answer],
       replies: [reply('Clic', [click(500, 500)]), reply('Otra vez', [click(500, 500)]), reply('Fin')],
-      onGlance: (rig) => { // cambia dos veces y queda estable mientras se da permiso
-        if (rig.glances <= 2) paint(rig.pixels, 500, 500, 6, shade += 40);
-      }
+      onGlance: (rig) => paint(rig.pixels, 500, 500, 6, shade += 40) // un video en reproducción bajo el punto
     });
     await r.run();
     assert.equal(r.confirms.length, 1, answer);
@@ -1368,16 +1380,33 @@ test('tras el permiso de una ventana delicada solo se envía el clic si el punto
   }
 });
 
-test('si el punto sigue cambiando incluso después del permiso, no se actúa', async () => {
+test('con permiso sobre una zona que no para de cambiar, lo único que frena el clic es no poder mirarla', async () => {
   const r = rig({
     replies: [reply('Clic', [click(500, 500)]), reply('Revisión', [click(500, 500)])],
-    answers: ['allow'],
-    onGlance: (rig) => paint(rig.pixels, 500, 500, 6, 40 + 40 * rig.glances)
+    onGlance: (rig) => { if (rig.pixels) paint(rig.pixels, 500, 500, 6, 40 + 40 * rig.glances); },
+    onConfirm: (rig) => { rig.pixels = null; return 'allow'; }
   });
   await r.run();
   assert.equal(r.confirms.length, 1);
+  assert.match(r.confirms[0].reason, /sigue cambiando/);
   assert.equal(r.acts.length, 0);
+  assert.match(r.texts('notice').at(-1), /No pude volver a mirar/);
   assert.equal(r.events.at(-1).outcome, 'review');
+});
+
+test('si además la ventana es delicada, los dos permisos bastan aunque la zona siga cambiando', async () => {
+  for (const [answers, reviewed] of [[['allow', 'allow'], [false, true]], [['allow', 'deny'], [false]]]) {
+    const r = rig({
+      answers: answers.slice(),
+      replies: [reply('Clic', [click(500, 500)]), reply('Revisión', [click(500, 500)])],
+      onGlance: (rig) => paint(rig.pixels, 500, 500, 6, 40 + 40 * rig.glances),
+      onAct: (_rig, _actions, _expected, seen) => seen ? undefined : { ok: false, code: 'review', count: 0, place: 'unknown' }
+    });
+    await r.run();
+    assert.equal(r.confirms.length, 2);
+    assert.match(r.confirms[0].reason, /sigue cambiando/);
+    assert.deepEqual(r.reviewed, reviewed);
+  }
 });
 
 test('doce píxeles lejanos no confirman un clic ni permiten repetirlo sin permiso', async () => {
@@ -1410,6 +1439,22 @@ test('repetir un clic sin efecto pide permiso solo en la misma tarea y punto', a
   assert.equal(r.confirms.length, 1);
 });
 
+test('repetir un clic sobre una zona que ya se aceptó en movimiento pide los dos permisos y sale', async () => {
+  for (const [answers, acts] of [[['allow', 'allow'], 2], [['allow', 'deny'], 1]]) {
+    const r = rig({
+      answers: answers.slice(),
+      replies: [reply('A', [click(500, 500)], false), reply('B', [click(500, 500)], false), reply('C', [click(500, 500)])],
+      // el primer clic cae en una zona quieta y no deja nada a la vista; después empieza a moverse, como un video
+      onGlance: (rig) => { if (rig.glances >= 3) paint(rig.pixels, 500, 500, 6, 60 + (rig.glances * 37) % 180); }
+    });
+    await r.run();
+    assert.equal(r.confirms.length, 2);
+    assert.match(r.confirms[0].reason, /sigue cambiando/);
+    assert.match(r.confirms[1].reason, /repetirlo/);
+    assert.equal(r.acts.length, acts);
+  }
+});
+
 test('no se extraen acciones de texto libre ni de un objeto dentro de una lista', async () => {
   const action = reply('Clic', [click(500, 500)]);
   for (const raw of ['Ejemplo ' + action, '[' + action + ']', action + ' extra']) {
@@ -1417,6 +1462,8 @@ test('no se extraen acciones de texto libre ni de un objeto dentro de una lista'
     await r.run();
     assert.equal(r.acts.length, 0);
     assert.equal(r.events.at(-1).outcome, 'review');
+    assert.deepEqual(r.texts('say'), []); // un texto que trae un objeto no se enseña: podría ser una orden citada
+    assert.match(r.texts('error')[0], /respuesta incompleta/);
   }
 });
 
