@@ -42,6 +42,9 @@ SETTLE = 0.1       # segundos que se le dan a Windows para cambiar de ventana tr
 POINTER = ("move", "click")
 KEYBOARD = ("type", "key")
 ULONG_PTR = c.c_size_t
+# Marca ("AIRP") que lleva cada evento que AirPilot inyecta, en el campo que Windows reserva para eso (dwExtraInfo).
+# Todavía nadie la lee: es lo que le permitirá a un vigilante distinguir la entrada de AirPilot de la de la persona.
+MARK = 0x41495250
 
 NOT_AWARE = ("Windows no confirmó que este proceso ve los píxeles reales de cada pantalla (DPI por monitor), "
              "así que no toqué el ratón.")
@@ -375,14 +378,14 @@ class Desk:
 def _mouse(desk, flags, data=0):
     i = INPUT()
     i.type = 0
-    i.u.mi = MOUSEINPUT(0, 0, data, flags, 0, 0)
+    i.u.mi = MOUSEINPUT(0, 0, data, flags, 0, MARK)
     desk.send(i)
 
 
 def _key(desk, flags, vk, scan=0):
     i = INPUT()
     i.type = 1
-    i.u.ki = KEYBDINPUT(vk, scan, flags, 0, 0)
+    i.u.ki = KEYBDINPUT(vk, scan, flags, 0, MARK)
     desk.send(i)
 
 
@@ -401,10 +404,10 @@ def _type_text(desk, text):
             unit = int.from_bytes(data[idx:idx + 2], "little")
             down = INPUT()
             down.type = 1
-            down.u.ki = KEYBDINPUT(0, unit, 0x4, 0, 0)
+            down.u.ki = KEYBDINPUT(0, unit, 0x4, 0, MARK)
             up = INPUT()
             up.type = 1
-            up.u.ki = KEYBDINPUT(0, unit, 0x4 | 0x2, 0, 0)
+            up.u.ki = KEYBDINPUT(0, unit, 0x4 | 0x2, 0, MARK)
             desk.send(down, up)
 
 

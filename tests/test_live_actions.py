@@ -34,6 +34,7 @@ class Desk:
         self.is_aware, self.pointer, self.stuck, self.lost = aware, pointer, stuck, lost
         self.front = front  # the active window; a list gives one answer per look and then repeats the last
         self.then = {}      # input that makes another window active: {("key", vk) or ("mouse", flag): (window, process)}
+        self.marks = []     # the extra value each injected event carried
 
     def foreground(self):
         self.calls.append(("foreground",))
@@ -72,8 +73,10 @@ class Desk:
         for i in inputs:
             if i.type == 0:
                 call = ("mouse", i.u.mi.dwFlags, c.c_int32(i.u.mi.mouseData).value)
+                self.marks.append(i.u.mi.dwExtraInfo)
             else:
                 call = ("key", i.u.ki.wVk, i.u.ki.wScan, i.u.ki.dwFlags)
+                self.marks.append(i.u.ki.dwExtraInfo)
             self.calls.append(call)
             self.front = self.then.get(call[:2], self.front)
 
@@ -629,6 +632,22 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual(la.read_title(root, text, 31), "Mi Banco Online")
         self.assertEqual(la.read_title(root, text, 8), "Notas")
         self.assertEqual(la.read_title(root, text, 9), "")
+
+
+class MarkTest(unittest.TestCase):
+    """Every event AirPilot injects carries its own mark, so a listener can tell it from the person's keyboard and mouse."""
+
+    def test_every_mouse_and_keyboard_event_carries_the_mark_of_airpilot(self):
+        desk = Desk()
+        actions = [click(10, 20), {"t": "scroll", "dy": 2}, {"t": "type", "text": "hé"}, {"t": "key", "keys": "ctrl+s"}]
+        run({"actions": actions, "screen": SOLO}, desk)
+        self.assertEqual(len(desk.marks), len(desk.did("mouse", "key")))
+        self.assertGreaterEqual(len(desk.marks), 11)  # press and release, the wheel, two letters and a two-key shortcut
+        self.assertEqual(set(desk.marks), {la.MARK})
+
+    def test_the_mark_is_a_fixed_value_that_fits_the_field_on_32_and_64_bit_windows(self):
+        self.assertEqual(la.MARK, 0x41495250)  # "AIRP"
+        self.assertEqual(c.c_uint32(la.MARK).value, la.MARK)
 
 
 class KeysAndEntryTest(unittest.TestCase):
