@@ -101,10 +101,10 @@ test('el parche crece con la mirada: unos 24 píxeles de medio lado en una de 12
   assert.equal(fresh.reach(20), 2);
 });
 
-test('una mirada de otro tamaño es otra pantalla: cambió', () => {
-  assert.equal(fresh.spot(look(), look(1024, 576), ...CENTER), 'changed');
-  assert.equal(fresh.spot(look(), look(W, 600), ...CENTER), 'changed');
-  assert.equal(fresh.spot(look(), look(1000, H), ...CENTER), 'changed');
+test('no se puede comparar el punto entre capturas de distinto tamaño', () => {
+  assert.equal(fresh.spot(look(), look(1024, 576), ...CENTER), 'unseen');
+  assert.equal(fresh.spot(look(), look(W, 600), ...CENTER), 'unseen');
+  assert.equal(fresh.spot(look(), look(1000, H), ...CENTER), 'unseen');
 });
 
 test('sin una mirada válida no afirma nada', () => {
@@ -148,10 +148,10 @@ test('el ruido de color por debajo de la tolerancia no es un efecto y la transpa
   }
 });
 
-test('otra medida de pantalla es un cambio; sin dos miradas válidas no afirma nada', () => {
-  assert.equal(fresh.effect(look(), look(1024, 576)), 'changed');
-  assert.equal(fresh.effect(look(), look(W, 600)), 'changed');
-  assert.equal(fresh.effect(look(), look(1000, H)), 'changed');
+test('un cambio de dimensiones o una mirada inválida dejan el resultado sin comprobar', () => {
+  assert.equal(fresh.effect(look(), look(1024, 576)), 'unseen');
+  assert.equal(fresh.effect(look(), look(W, 600)), 'unseen');
+  assert.equal(fresh.effect(look(), look(1000, H)), 'unseen');
   for (const bad of [null, undefined, {}, { width: W, height: H, data: Buffer.alloc(10) }, 'imagen']) {
     assert.equal(fresh.effect(bad, look()), 'unseen');
     assert.equal(fresh.effect(look(), bad), 'unseen');

@@ -1027,6 +1027,131 @@ test('el modelo sabe de antemano dónde AirPilot pedirá permiso', () => {
 
 const popsUp = (nx, ny) => (rig) => paint(rig.pixels, nx, ny);
 
+for (const [difference, second, newFront, pause] of [
+  ['otra coordenada X', click(800, 300)],
+  ['otra coordenada Y', click(300, 800)],
+  ['otra ventana activa', click(300, 300), 'W2'],
+  ['otro botón', click(300, 300, { button: 'right' })],
+  ['doble clic', click(300, 300, { count: 2 })],
+  ['un paso intermedio sin clic', click(300, 300), null, true]
+]) {
+  test('la excepción por movimiento no se traslada a ' + difference, async () => {
+    const replies = [reply('Primero', [click(300, 300)])];
+    if (pause) replies.push(reply('Observo', [], false));
+    replies.push(reply('Después', [second]));
+    const r = rig({
+      replies, answers: ['allow'],
+      onFocus: (rig) => { if (newFront && rig.frames) rig.front = newFront; },
+      onGlance: (rig) => {
+        if (rig.glances === 1) paint(rig.pixels, 300, 300, 6, 120);
+        if (rig.glances === 2) paint(rig.pixels, second.x, second.y, 6, 205);
+      }
+    });
+    await r.run();
+    assert.equal(r.acts.length, 0, difference);
+    assert.equal(r.confirms.length, 0, difference);
+    assert.equal(r.glances, 2, difference);
+    assert.equal(r.events.at(-1).outcome, 'review', difference);
+    assert.equal(r.texts('status').includes('Listo.'), false, difference);
+  });
+}
+
+for (const [answer, actions] of [['allow', 1], ['deny', 0], ['timeout', 0]]) {
+  test('el mismo doble clic en movimiento respeta la respuesta ' + answer, async () => {
+    const item = click(180, 370, { count: 2 });
+    const r = rig({
+      replies: [reply('Primero', [item]), reply('Segundo', [item])], answers: [answer],
+      onGlance: (rig) => { if (rig.glances <= 2) paint(rig.pixels, 180, 370, 6, 80 * rig.glances); }
+    });
+    await r.run();
+    assert.equal(r.confirms.length, 1);
+    assert.match(r.confirms[0].reason, /sigue cambiando/);
+    assert.equal(r.acts.length, actions);
+    if (actions) assert.equal(r.acts[0][0].count, 2);
+  });
+}
+
+test('un destino diferente y estable se evalúa normalmente tras un clic descartado', async () => {
+  const r = rig({
+    replies: [reply('El primero cambia', [click(300, 300)]), reply('Otro estable', [click(800, 800)])],
+    onGlance: (rig) => { if (rig.glances === 1) paint(rig.pixels, 300, 300, 6, 210); }
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 0);
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.acts[0][0].x, 799);
+  assert.equal(r.acts[0][0].y, 799);
+});
+
+function frameOfSize(width, height) {
+  return { width, height, data: Buffer.alloc(width * height * 4, 40) };
+}
+
+for (const [width, height] of [[LOOK - 1, LOOK], [LOOK, LOOK - 1]]) {
+  test('F8 no autoriza una captura de ' + width + ' por ' + height + ' tras confirmar movimiento', async () => {
+    const r = rig({
+      replies: [reply('Primero', [click(500, 500)]), reply('Segundo', [click(500, 500)])],
+      onGlance: (rig) => { if (rig.glances <= 2) rig.pixels.data.fill(rig.glances * 80); },
+      onConfirm: (rig) => { rig.pixels = frameOfSize(width, height); return 'allow'; }
+    });
+    await r.run();
+    assert.equal(r.confirms.length, 1);
+    assert.equal(r.acts.length, 0);
+    assert.equal(r.events.at(-1).outcome, 'review');
+  });
+}
+
+test('un cambio de tamaño antes del clic no inicia la excepción de video', async () => {
+  const r = rig({
+    answers: ['allow'],
+    replies: [reply('Primero', [click(500, 500)]), reply('Segundo', [click(500, 500)])],
+    onGlance: (rig) => { rig.pixels = frameOfSize(LOOK + rig.glances, LOOK); }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 0);
+  assert.equal(r.prompts.length, 1);
+  assert.equal(r.confirms.length, 0);
+  assert.equal(r.events.at(-1).outcome, 'review');
+});
+
+test('dos zonas animadas de distinta resolución no forman el mismo reintento', async () => {
+  const r = rig({
+    answers: ['allow'],
+    replies: [reply('Primero', [click(500, 500)]), reply('Segundo', [click(500, 500)])],
+    onCapture: (rig) => { if (rig.frames === 1) rig.pixels = frameOfSize(LOOK, LOOK + 1); },
+    onGlance: (rig) => rig.pixels.data.fill(rig.glances * 80)
+  });
+  await r.run();
+  assert.equal(r.acts.length, 0);
+  assert.equal(r.confirms.length, 0);
+  assert.equal(r.events.at(-1).outcome, 'review');
+});
+
+test('un cambio de resolución después de enviar el clic mantiene la duda sobre su efecto', async () => {
+  const r = rig({
+    answers: ['deny'],
+    replies: [reply('Primero', [click(500, 500)], false), reply('Segundo', [click(500, 500)])],
+    onGlance: (rig) => { if (rig.glances === 2) rig.pixels = frameOfSize(LOOK - 1, LOOK); }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.confirms.length, 1);
+  assert.match(r.confirms[0].reason, /repetir/);
+  assert.equal(r.events.at(-1).outcome, 'review');
+});
+
+test('un mensaje en palabras tras un clic distingue ese paso del trabajo anterior', async () => {
+  const r = rig({ replies: [reply('Clic', [click(250, 430)], false), 'No puedo ver el resultado.'] });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.prompts.length, 2);
+  assert.equal(r.events.at(-1).outcome, 'review');
+  assert.equal(r.texts('say').at(-1), 'No puedo ver el resultado.');
+  const notice = r.texts('notice').at(-1);
+  assert.match(notice, /en este paso no ejecuté/i);
+  assert.match(notice, /pasos anteriores/i);
+});
+
 test('antes de cada clic vuelve a mirar esa pantalla y, si la zona sigue igual, lo hace', async () => {
   const r = rig({ displays: TRIO, config: { screen: said(2) }, replies: [reply('Dos clics', [click(100, 100), click(800, 800)])] });
   await r.run();
