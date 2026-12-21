@@ -630,7 +630,8 @@ test('si Electron no entrega los píxeles de la captura, lo dice y no da la zona
   const r = boot(t, { noBitmap: true, replies: [reply('Clic', [{ t: 'click', x: 500, y: 500 }])] });
   await r.invoke('live:start', 'haz clic');
   await r.finished();
-  assert.equal(r.acts().length, 1);
+  assert.equal(r.acts().length, 0);
+  assert.equal(r.events('done').at(-1).outcome, 'review');
   assert.match(r.texts('notice')[0], /No pude volver a mirar/);
 });
 

@@ -91,7 +91,11 @@ window.liveApi.onEvent((ev) => {
   } else if (ev.type === 'usage') { showUsage(ev); }
   else if (ev.type === 'confirm') { showQuestion(ev.request); }
   else if (ev.type === 'screens') { showScreens(ev); }
-  else if (ev.type === 'done') { setBusy(false); statusEl.textContent = 'Listo'; }
+  else if (ev.type === 'done') {
+    setBusy(false);
+    statusEl.textContent = ev.outcome === 'complete' ? 'Listo'
+      : ev.outcome === 'limit' ? 'Límite de pasos alcanzado' : 'Revisar';
+  }
   else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; }
 });
 

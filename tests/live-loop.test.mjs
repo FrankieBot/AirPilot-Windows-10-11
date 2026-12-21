@@ -143,7 +143,7 @@ test('pide otra captura mientras el modelo no termina y le pasa lo ocurrido', as
   assert.equal(r.frames, 2);
   assert.match(r.prompts[0], /abre el menú/);
   assert.match(r.prompts[1], /Paso 1/);
-  assert.match(r.prompts[1], /Clic: hecho/);
+  assert.match(r.prompts[1], /Clic: enviada, cambio visual sin confirmar/);
 });
 
 test('respeta el máximo de pasos configurado', async () => {
@@ -151,12 +151,18 @@ test('respeta el máximo de pasos configurado', async () => {
   await r.run();
   assert.equal(r.prompts.length, 2);
   assert.equal(r.last(), 'done');
+  assert.equal(r.events.at(-1).outcome, 'limit');
+  assert.ok(!r.texts('status').includes('Listo.'));
+  assert.match(r.texts('notice').at(-1), /Límite de pasos/);
 });
 
-test('una respuesta que no es JSON se muestra como texto y termina', async () => {
+test('una respuesta que no es JSON termina en revisión sin mostrar la salida cruda', async () => {
   const r = rig({ replies: ['No puedo ver la pantalla.', reply('no debería llegar')] });
   await r.run();
-  assert.deepEqual(r.texts('say'), ['No puedo ver la pantalla.']);
+  assert.deepEqual(r.texts('say'), []);
+  assert.equal(r.events.at(-1).outcome, 'review');
+  assert.match(r.texts('error')[0], /respuesta incompleta/);
+  assert.ok(!r.texts('status').includes('Listo.'));
   assert.equal(r.prompts.length, 1);
   assert.equal(r.acts.length, 0);
 });
@@ -717,7 +723,7 @@ test('si queda activa otra ventana tras una acción, no hace el resto del paso: 
   assert.deepEqual(r.acts.map((batch) => batch[0].t), ['click', 'type']);
   assert.deepEqual(r.expects, ['W1', 'W2']);
   assert.equal(r.frames, 2); // el modelo había dicho done=true sin saber que el resto no se hizo
-  assert.match(r.prompts[1], /Clic: hecho/);
+  assert.match(r.prompts[1], /Clic: enviada, cambio visual sin confirmar/);
   assert.match(r.prompts[1], /ventana activa cambió/);
   assert.match(r.prompts[1], /2 acciones/);
   assert.equal(r.texts('notice').length, 1);
@@ -839,7 +845,7 @@ test('un paso en el que sí actuó vuelve esa cuenta a cero', async () => {
 
 test('si se acaban los pasos con acciones sin hacer por la ventana activa, no dice «Listo»', async () => {
   const r = rig({
-    config: { maxSteps: 2 },
+    config: { maxSteps: 2 }, answers: ['allow'], // se autoriza el segundo clic para agotar los pasos
     replies: [reply('a', [click(1, 1), type('x')]), reply('b', [click(1, 1), type('x')])],
     onAct: (rig, actions) => (actions[0].t === 'type' ? refusal('focus') : undefined)
   });
@@ -1077,7 +1083,9 @@ test('si en el paso siguiente la zona sigue cambiando, lo decide la persona en v
     const r = rig({
       answers: [answer],
       replies: [reply('Clic', [click(500, 500)]), reply('Otra vez', [click(500, 500)]), reply('Fin')],
-      onGlance: (rig) => paint(rig.pixels, 500, 500, 6, shade += 40) // un video en reproducción bajo el punto
+      onGlance: (rig) => { // cambia dos veces y queda estable mientras se da permiso
+        if (rig.glances <= 2) paint(rig.pixels, 500, 500, 6, shade += 40);
+      }
     });
     await r.run();
     assert.equal(r.confirms.length, 1, answer);
@@ -1128,10 +1136,11 @@ test('el teclado y mover el puntero no dependen de cómo se ve un punto', async 
   assert.deepEqual(r.texts('notice'), []);
 });
 
-test('si no puede volver a mirar, lo dice una sola vez y sigue con las demás comprobaciones', async () => {
+test('si no puede comparar el punto, se detiene antes del primer clic', async () => {
   const r = rig({ noGlance: true, replies: [reply('Dos clics', [click(100, 100), click(800, 800)])] });
   await r.run();
-  assert.equal(r.acts.length, 2);
+  assert.equal(r.acts.length, 0);
+  assert.equal(r.events.at(-1).outcome, 'review');
   assert.equal(r.texts('notice').length, 1);
   assert.match(r.texts('notice')[0], /No pude volver a mirar/);
 });
@@ -1177,12 +1186,12 @@ test('el modelo sabe de antemano que un clic sobre algo que cambió no se hace',
 
 // --- Resultado después de cada acción: AirPilot vuelve a mirar y dice si algo cambió a la vista ---
 
-test('después de cada acción vuelve a mirar: si algo cambió la da por hecha', async () => {
+test('después de cada acción comunica el cambio visual sin atribuirle éxito', async () => {
   const r = rig({ replies: [reply('Clic y tecla', [click(500, 500), key('tab')], false), reply('Fin')] });
   await r.run();
   assert.equal(r.glances, 3); // antes y después del clic, y después de la tecla
-  assert.match(r.prompts[1], /Clic: hecho/);
-  assert.match(r.prompts[1], /Tecla Tab: hecho/i);
+  assert.match(r.prompts[1], /Clic: enviada, cambio visual sin confirmar/);
+  assert.match(r.prompts[1], /Tecla Tab: enviada, cambio visual sin confirmar/i);
   assert.deepEqual(r.texts('notice'), []);
 });
 
@@ -1232,7 +1241,7 @@ test('el efecto de cada acción se mide contra la mirada que dejó la anterior',
     onAct: (rig) => { if (rig.acts.length === 1) paint(rig.pixels, 900, 100); } // solo el clic cambia algo
   });
   await r.run();
-  assert.match(r.prompts[1], /Clic: hecho/);
+  assert.match(r.prompts[1], /Clic: enviada, cambio visual sin confirmar/);
   assert.match(r.prompts[1], /Tecla Tab: enviada, pero la pantalla no cambió/i);
 });
 
@@ -1315,4 +1324,105 @@ test('el modelo sabe que el teclado va a la ventana activa y que se vuelve a mir
   const r = rig({ replies: [reply('x')] });
   await r.run();
   assert.match(r.prompts[0], /ventana activa/);
+});
+
+test('si cambian las pantallas durante la captura, no la muestra, cobra ni envía', async () => {
+  const r = rig({
+    replies: [reply('Clic', [click(100, 100)])],
+    onCapture: (rig) => { rig.displays = TRIO; }
+  });
+  await r.run();
+  assert.equal(r.frames, 1);
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.budget.usage().day.used, 0);
+  assert.ok(!r.events.some((e) => e.type === 'frame'));
+  assert.equal(r.acts.length, 0);
+  assert.equal(r.events.at(-1).outcome, 'review');
+});
+
+test('una respuesta incompleta con acciones no ejecuta su parte válida', async () => {
+  for (const raw of [{ actions: [click(1, 1)] }, { say: '', actions: [], done: 'sí' }, { say: '', actions: {}, done: true }]) {
+    const r = rig({ replies: [JSON.stringify(raw)] });
+    await r.run();
+    assert.equal(r.acts.length, 0);
+    assert.equal(r.events.at(-1).outcome, 'review');
+    assert.equal(r.texts('error').length, 1);
+  }
+});
+
+test('tras el permiso de una ventana delicada solo se envía el clic si el punto sigue igual', async () => {
+  for (const outcome of ['same', 'changed', 'unseen', 'stop']) {
+    const r = rig({
+      replies: [reply('Clic', [click(500, 500)])],
+      onAct: (_rig, _actions, _expected, reviewed) => reviewed ? undefined : { ok: false, code: 'review', count: 0, place: 'unknown' },
+      onConfirm: (rig) => {
+        if (outcome === 'changed') paint(rig.pixels, 500, 500);
+        if (outcome === 'unseen') rig.pixels = null;
+        return 'allow';
+      },
+      onGlance: (rig) => { if (outcome === 'stop' && rig.glances === 2) rig.runner.stop(); }
+    });
+    await r.run();
+    assert.deepEqual(r.reviewed, outcome === 'same' ? [false, true] : [false], outcome);
+    if (outcome === 'stop') assert.equal(r.last(), 'stopped');
+  }
+});
+
+test('si el punto sigue cambiando incluso después del permiso, no se actúa', async () => {
+  const r = rig({
+    replies: [reply('Clic', [click(500, 500)]), reply('Revisión', [click(500, 500)])],
+    answers: ['allow'],
+    onGlance: (rig) => paint(rig.pixels, 500, 500, 6, 40 + 40 * rig.glances)
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.acts.length, 0);
+  assert.equal(r.events.at(-1).outcome, 'review');
+});
+
+test('doce píxeles lejanos no confirman un clic ni permiten repetirlo sin permiso', async () => {
+  for (const answer of ['deny', 'timeout', 'allow']) {
+    const r = rig({
+      still: true, answers: [answer],
+      replies: [reply('Clic', [click(500, 500)], false), reply('Otra vez', [click(500, 500)])],
+      onAct: (rig) => { rig.pixels.data.fill(220, 0, 12 * 4); }
+    });
+    await r.run();
+    assert.match(r.prompts[1], /cambio visual sin confirmar/);
+    assert.doesNotMatch(r.prompts[1], /Clic: hecho/);
+    assert.equal(r.confirms.length, 1);
+    assert.match(r.confirms[0].reason, /repetirlo/);
+    assert.equal(r.acts.length, answer === 'allow' ? 2 : 1);
+  }
+});
+
+test('repetir un clic sin efecto pide permiso solo en la misma tarea y punto', async () => {
+  const r = rig({
+    still: true, answers: ['deny'],
+    replies: [reply('A', [click(100, 100)], false), reply('B', [click(800, 800)], false),
+      reply('A de nuevo', [click(100, 100)]), reply('Nueva tarea', [click(100, 100)])]
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.acts.length, 2);
+  await r.run();
+  assert.equal(r.acts.length, 3);
+  assert.equal(r.confirms.length, 1);
+});
+
+test('no se extraen acciones de texto libre ni de un objeto dentro de una lista', async () => {
+  const action = reply('Clic', [click(500, 500)]);
+  for (const raw of ['Ejemplo ' + action, '[' + action + ']', action + ' extra']) {
+    const r = rig({ replies: [raw] });
+    await r.run();
+    assert.equal(r.acts.length, 0);
+    assert.equal(r.events.at(-1).outcome, 'review');
+  }
+});
+
+test('un único objeto JSON dentro de un bloque de código conserva el formato admitido', async () => {
+  const r = rig({ replies: ['```json\n' + reply('Guía', []) + '\n```'] });
+  await r.run();
+  assert.deepEqual(r.texts('say'), ['Guía']);
+  assert.equal(r.events.at(-1).outcome, 'complete');
 });
