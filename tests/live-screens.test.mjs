@@ -176,3 +176,13 @@ test('prepara el selector de la ventana solo cuando hay más de una pantalla', (
   assert.deepEqual(screens.panel(screens.list([display(7, 0, 0, 1920, 1080)], 7), null), { screens: [], selected: null });
   assert.deepEqual(screens.panel([], null), { screens: [], selected: null });
 });
+
+test('una fuente con identificador contrario no sustituye al destino aunque esté sola', () => {
+  const only = { id: 11, total: 1 };
+  assert.equal(screens.pickSource([{ display_id: '22' }], only), null);
+  assert.equal(screens.pickSource([{ display_id: 0 }], only), null);
+  const match = { display_id: '11' };
+  assert.equal(screens.pickSource([match], only), match);
+  const absent = {};
+  assert.equal(screens.pickSource([absent], only), absent);
+});
