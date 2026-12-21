@@ -13,13 +13,21 @@ function audit() {
   const unsafe = /(^|\/)(?:\.env($|\.)|\.git$|\.ssh$|\.aws$|\.npmrc$|\.codex$|\.claude$|private$|live-config\.json$|credentials\.json$|.*\.(?:log|pfx|p12|pem|key|sqlite|db)$)/i;
   const files = [...paths, ...fs.readdirSync(base, { recursive: true }).map(p => p.replaceAll('\\','/'))];
   assert.equal(files.filter(p => unsafe.test(p)).length, 0, 'Unexpected private material');
-  for (const name of ['launcher.html','launcher.js','main.js','preload.js','lib/updates.js','lib/subscriptions.js','live_main.js','overlay.html']) {
+  const liveModules = ['budget','config','confirm','fresh','loop','policy','screens','shield'];
+  const required = ['launcher.html','launcher.js','main.js','preload.js','lib/updates.js','lib/subscriptions.js',
+    'lib/python.js','lib/voice.js','live_main.js','live.html','live_preload.js','live_renderer.js',
+    'overlay.html','overlay_preload.js', ...liveModules.map(name => 'lib/live_' + name + '.js')];
+  for (const name of required) {
     assert.ok(paths.includes(name), 'Missing ' + name);
     const text = extractFile(asar, name).toString('utf8');
     assert.ok(!/(?:[a-z]:[\\/]+Users[\\/]+|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY|github_pat_[\w]{20,}|gh[pousr]_\w{20,})/i.test(text), 'Review package contents before release');
   }
-  for (const name of ['backend/airpilot.py','backend/desktop/live_actions.py','backend/ui/app.mjs','backend/ui/icon.svg','backend/runtime/python/python.exe','listen.ps1','AirPilotRTC.dll']) {
+  for (const name of ['backend/airpilot.py','backend/desktop/live_actions.py','backend/desktop/live_places.py','backend/desktop/live_shield.py','backend/ui/app.mjs','backend/ui/icon.svg','backend/runtime/python/python.exe','listen.ps1','AirPilotRTC.dll']) {
     assert.ok(fs.existsSync(path.join(base,name)), 'Missing ' + name);
+  }
+  for (const module of ['live_actions', 'live_places', 'live_shield']) {
+    const text = fs.readFileSync(path.join(base, 'backend', 'desktop', module + '.py'), 'utf8');
+    assert.ok(!/(?:[a-z]:[\\/]+Users[\\/]+|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY|github_pat_[\w]{20,}|gh[pousr]_\w{20,})/i.test(text), 'Review backend before release');
   }
   assert.equal(JSON.parse(extractFile(asar, 'package.json')).version, pkg.version);
   console.log('Verified unpacked runtime, application version and private-file exclusions.');

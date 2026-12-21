@@ -27,10 +27,10 @@ function backendDir() {
   return '';
 }
 
+const { pythonPath } = require('./lib/python');
+
 function pythonExe(dir) {
-  const bundled = path.join(dir, 'runtime', 'python', 'python.exe');
-  if (fs.existsSync(bundled)) return bundled;
-  return app.isPackaged ? bundled : 'python';
+  return pythonPath(dir, app.isPackaged, process.env.PATH);
 }
 
 function backendEnv(dir) {

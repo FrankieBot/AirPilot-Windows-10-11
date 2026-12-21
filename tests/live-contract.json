@@ -1,0 +1,393 @@
+{
+  "about": "Contrato entre lib/live_policy.js (lo que sale hacia el ejecutor) y desktop/live_actions.py (lo que el ejecutor acepta). Las suites de Node y de Python leen este mismo archivo, para que un lado no cambie sin el otro. Las pantallas son ficticias.",
+  "scroll": {
+    "unit": "muescas de la rueda; positivo sube, negativo baja",
+    "maxNotches": 10,
+    "wheelDelta": 120,
+    "cases": [
+      {
+        "model": 1,
+        "executor": 1,
+        "wheel": 120
+      },
+      {
+        "model": -3,
+        "executor": -3,
+        "wheel": -360
+      },
+      {
+        "model": 2.4,
+        "executor": 2,
+        "wheel": 240
+      },
+      {
+        "model": 10,
+        "executor": 10,
+        "wheel": 1200
+      },
+      {
+        "model": 120,
+        "executor": 10,
+        "wheel": 1200
+      },
+      {
+        "model": -900,
+        "executor": -10,
+        "wheel": -1200
+      }
+    ],
+    "dropped": [
+      0,
+      0.4,
+      "tres",
+      null
+    ],
+    "refused": [
+      0,
+      11,
+      -11,
+      2.5,
+      "3",
+      true,
+      null,
+      120
+    ]
+  },
+  "pointer": {
+    "unit": "el modelo da 0..1000 sobre la captura; el ejecutor recibe píxeles físicos dentro de la pantalla capturada",
+    "cases": [
+      {
+        "screen": {
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "model": [
+          0,
+          0
+        ],
+        "px": [
+          0,
+          0
+        ]
+      },
+      {
+        "screen": {
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "model": [
+          500,
+          500
+        ],
+        "px": [
+          960,
+          540
+        ]
+      },
+      {
+        "screen": {
+          "x": 0,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "model": [
+          1000,
+          1000
+        ],
+        "px": [
+          1919,
+          1079
+        ]
+      },
+      {
+        "screen": {
+          "x": -1920,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "model": [
+          250,
+          500
+        ],
+        "px": [
+          -1440,
+          540
+        ]
+      },
+      {
+        "screen": {
+          "x": -1920,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "model": [
+          1000,
+          0
+        ],
+        "px": [
+          -1,
+          0
+        ]
+      },
+      {
+        "screen": {
+          "x": 0,
+          "y": -1080,
+          "w": 1920,
+          "h": 1080
+        },
+        "model": [
+          0,
+          0
+        ],
+        "px": [
+          0,
+          -1080
+        ]
+      },
+      {
+        "screen": {
+          "x": 0,
+          "y": -1080,
+          "w": 1920,
+          "h": 1080
+        },
+        "model": [
+          1000,
+          1000
+        ],
+        "px": [
+          1919,
+          -1
+        ]
+      },
+      {
+        "screen": {
+          "x": 2560,
+          "y": 0,
+          "w": 1920,
+          "h": 1080
+        },
+        "model": [
+          1000,
+          0
+        ],
+        "px": [
+          4479,
+          0
+        ]
+      },
+      {
+        "screen": {
+          "x": -2560,
+          "y": -1440,
+          "w": 2560,
+          "h": 1440
+        },
+        "model": [
+          1000,
+          1000
+        ],
+        "px": [
+          -1,
+          -1
+        ]
+      }
+    ]
+  },
+  "places": {
+    "unit": "categoría de ventana delicada que el ejecutor devuelve con el código review; el nombre del programa y el título no salen de él",
+    "kinds": [
+      "terminal",
+      "system",
+      "vault",
+      "money",
+      "signin",
+      "unknown"
+    ]
+  },
+  "shield": {
+    "unit": "identificadores de las ventanas de AirPilot como texto decimal; el ejecutor responde, en el mismo orden, si Windows confirmó que cada una queda fuera de las capturas",
+    "request": {
+      "windows": [
+        "65538",
+        "4295098116"
+      ]
+    },
+    "handles": [
+      65538,
+      4295098116
+    ],
+    "affinity": [
+      {
+        "value": 17,
+        "excluded": true
+      },
+      {
+        "value": 1,
+        "excluded": false
+      },
+      {
+        "value": 0,
+        "excluded": false
+      },
+      {
+        "value": null,
+        "excluded": false
+      },
+      {
+        "value": 16,
+        "excluded": false
+      },
+      {
+        "value": true,
+        "excluded": false
+      }
+    ],
+    "answers": [
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            true,
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          true,
+          true
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            true,
+            false
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          true,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            false,
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          true
+        ]
+      },
+      {
+        "answer": {
+          "ok": false,
+          "error": "AirPilot Live solo funciona en Windows."
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": false,
+          "excluded": [
+            true,
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": null,
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            true,
+            true,
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            1,
+            "true"
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": "sí"
+        },
+        "count": 1,
+        "excluded": [
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true
+        },
+        "count": 1,
+        "excluded": [
+          false
+        ]
+      }
+    ]
+  }
+}

@@ -1,57 +1,50 @@
 'use strict';
-/** AirPilot Live: visión continua, acciones de ratón/teclado, anotaciones, voz y parada instantánea. */
-const { BrowserWindow, ipcMain, screen, desktopCapturer, app } = require('electron');
+/**
+ * AirPilot Live: captura una pantalla por paso (la única, o la que indicó la persona),
+ * consulta al modelo y ejecuta sus acciones de una en una, en esa misma pantalla, con
+ * frenos (Esc global, permiso con F8, tope de consumo).
+ * La lógica vive en lib/live_*.js; aquí solo se conecta con Electron, Python y PowerShell.
+ */
+const { BrowserWindow, ipcMain, screen, desktopCapturer, app, globalShortcut } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const subs = require('./lib/subscriptions');
+const { createRunner, sleep } = require('./lib/live_loop');
+const { createBudget } = require('./lib/live_budget');
+const { createConfirm, CONFIRM_KEY } = require('./lib/live_confirm');
+const liveConfig = require('./lib/live_config');
+const screens = require('./lib/live_screens');
+const shield = require('./lib/live_shield');
+const voice = require('./lib/voice');
+
+const STOP_KEY = 'Escape';
+const VOICE_TIMEOUT_MS = 25000;
+const CHECK_TIMEOUT_MS = 15000;
 
 let ctx = null;
 let liveWin = null;
 let overlayWin = null;
-let running = false;
-let controller = null;
-let loopPromise = null;
-let shapes = [];
-let config = { provider: 'claude', model: 'claude-opus-5-5', effort: 'max' };
-const MAX_STEPS = 8;
-const SYSTEM = [
-  'Eres AirPilot Live, un agente de escritorio para Windows. Recibes una captura de la pantalla y una instrucción de la persona.',
-  'Responde SIEMPRE solo con JSON válido, sin markdown, con esta forma: {"say":"frase corta","actions":[...],"done":false}',
-  'Coordenadas normalizadas 0..1000 sobre la captura (x de izquierda a derecha, y de arriba a abajo).',
-  'Acciones permitidas:',
-  '{"t":"move","x":N,"y":N}',
-  '{"t":"click","x":N,"y":N,"button":"left|right","count":1|2}',
-  '{"t":"type","text":"..."}',
-  '{"t":"key","keys":"ctrl+s"}',
-  '{"t":"scroll","dy":N}  (positivo arriba, 120 = una muesca)',
-  '{"t":"wait","ms":N}',
-  '{"t":"annotate","shape":"box|circle|arrow|line|text","x":N,"y":N,"x2":N,"y2":N,"text":"..."}',
-  '{"t":"annotations_clear"}',
-  'Reglas: actúa en pasos cortos; si necesitas ver el resultado de una acción, devuelve la acción con done=false y espera la siguiente captura (se te enviará otra). Cuando termines pon done=true.',
-  'No ejecutes acciones destructivas (borrar, cerrar, comprar, enviar) ni atajos que cierren apps. Si falta información, pregunta en say y pon done=true. Dices lo que ves y lo que haces en "say", en el idioma de la persona.'
-].join('\n');
+let config = liveConfig.merge();
+let budget = null;
+let confirm = null;
+let runner = null;
+let listening = false;
+let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
+let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
 function delay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
 function configPath() { return path.join(app.getPath('userData'), 'live-config.json'); }
+function usagePath() { return path.join(app.getPath('userData'), 'live-usage.json'); }
 function loadConfig() {
-  try {
-    const raw = JSON.parse(fs.readFileSync(configPath(), 'utf8'));
-    if (raw && typeof raw === 'object') {
-      if (raw.provider === 'codex' || raw.provider === 'claude') config.provider = raw.provider;
-      if (typeof raw.model === 'string') config.model = raw.model;
-      if (typeof raw.effort === 'string') config.effort = raw.effort;
-    }
-  } catch { /* valores por defecto */ }
+  let stored = null;
+  try { stored = JSON.parse(fs.readFileSync(configPath(), 'utf8')); } catch { /* valores de fábrica */ }
+  config = liveConfig.merge(stored);
   return config;
 }
 function saveConfig(patch) {
-  if (patch && typeof patch === 'object') {
-    if (patch.provider === 'codex' || patch.provider === 'claude') config.provider = patch.provider;
-    if (typeof patch.model === 'string') config.model = patch.model.trim();
-    if (typeof patch.effort === 'string') config.effort = patch.effort;
-  }
+  config = liveConfig.merge(config, patch);
   try { fs.writeFileSync(configPath(), JSON.stringify(config, null, 2), 'utf8'); } catch { /* sin config */ }
   return config;
 }
@@ -62,25 +55,45 @@ function send(data) {
   if (liveWin && !liveWin.isDestroyed()) liveWin.webContents.send('live:event', data);
 }
 
-function displayMetrics() {
-  const d = screen.getPrimaryDisplay();
-  const scale = d.scaleFactor || 1;
-  return {
-    x: Math.round(d.bounds.x * scale),
-    y: Math.round(d.bounds.y * scale),
-    w: Math.round(d.bounds.width * scale),
-    h: Math.round(d.bounds.height * scale),
-    dip: d.bounds
-  };
+/**
+ * Las pantallas conectadas, numeradas y en píxeles físicos. Donde Electron ofrece la conversión
+ * de Windows se usa esa; si no, la escala de cada pantalla. Si algo falla no hay pantallas, y
+ * Live no captura ni actúa.
+ */
+function allScreens() {
+  try {
+    const toPx = typeof screen.dipToScreenRect === 'function' ? (bounds) => screen.dipToScreenRect(null, bounds) : null;
+    return screens.list(screen.getAllDisplays(), screen.getPrimaryDisplay().id, toPx);
+  } catch { return []; }
+}
+
+/** Lleva la capa a la pantalla en la que Live trabaja. Falso si no quedó cubriéndola. */
+function placeOverlay(target) {
+  if (!overlayWin || overlayWin.isDestroyed()) return false;
+  const want = target.bounds;
+  try {
+    overlayWin.setBounds({ x: want.x, y: want.y, width: want.width, height: want.height });
+    const got = overlayWin.getBounds();
+    return ['x', 'y', 'width', 'height'].every((side) => Math.abs(got[side] - want[side]) <= 2);
+  } catch { return false; }
+}
+
+/** Tras indicar una pantalla o cambiar las conectadas: la capa en su sitio y el selector al día. */
+function syncScreens() {
+  const all = allScreens();
+  const found = screens.resolve(all, config.screen);
+  if (found.ok) placeOverlay(found.target);
+  send(Object.assign({ type: 'screens' }, screens.panel(all, config.screen)));
 }
 
 function createOverlay() {
-  const d = screen.getPrimaryDisplay();
+  const found = screens.resolve(allScreens(), config.screen);
+  const bounds = found.ok ? found.target.bounds : screen.getPrimaryDisplay().bounds;
   overlayWin = new BrowserWindow({
-    x: d.bounds.x,
-    y: d.bounds.y,
-    width: d.bounds.width,
-    height: d.bounds.height,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     transparent: true,
     frame: false,
     alwaysOnTop: true,
@@ -103,68 +116,77 @@ function createOverlay() {
   overlayWin.on('closed', () => { overlayWin = null; });
 }
 
-function pushShapes() {
-  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:shapes', shapes);
+function pushShapes(list) {
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:shapes', list);
 }
 
-async function capture() {
-  if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) overlayWin.hide();
-  await delay(80);
+/** Muestra (o retira, con null) la pregunta de permiso en la capa y en la ventana de Live. */
+function showPrompt(view) {
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:prompt', view);
+  send({ type: 'confirm', request: view });
+}
+
+function protect(win, on) {
+  try { win.setContentProtection(on); return true; } catch { return false; }
+}
+
+/**
+ * Pide a Windows que deje la capa y la ventana de Live fuera de las capturas y lee de vuelta, con
+ * desktop/live_shield.py, si lo aplicó. Sin una confirmación para una ventana se le retira la petición
+ * (en un Windows antiguo saldría en negro) y se trata como visible: la capa se esconde al capturar.
+ */
+async function shieldWindows() {
+  const wins = [overlayWin, liveWin];
+  let verdict = [false, false];
+  if (config.shield && wins.every((win) => win && !win.isDestroyed())) {
+    const handles = wins.map((win) => {
+      try { return protect(win, true) ? shield.handle(win.getNativeWindowHandle()) : ''; } catch { return ''; }
+    });
+    if (handles.every(Boolean)) verdict = shield.read(await runPython('desktop.live_shield', shield.request(handles)), handles.length);
+  }
+  wins.forEach((win, index) => { if (!verdict[index] && win && !win.isDestroyed()) protect(win, false); });
+  const state = { overlay: verdict[0], panel: verdict[1] };
+  const text = config.shield && !shieldTold ? shield.notice(state) : '';
+  if (text) { shieldTold = true; send({ type: 'notice', text: text }); }
+  return state;
+}
+
+/** La imagen de la pantalla de destino, reconocida por su identificador y sin la capa de AirPilot. Si no aparece, no usa otra. */
+async function snap(target) {
+  if (!shielded) shielded = await shieldWindows();
+  const hide = !shielded.overlay; // Windows no confirmó que la capa queda fuera: se esconde mientras se captura
+  if (hide) {
+    if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) overlayWin.hide();
+    await delay(80);
+  }
   try {
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
-    const primaryId = String(screen.getPrimaryDisplay().id);
-    const src = sources.find((s) => String(s.display_id) === primaryId) || sources[0];
-    if (!src || !src.thumbnail || src.thumbnail.isEmpty()) throw new Error('No se pudo capturar la pantalla.');
-    return src.thumbnail.toJPEG(68).toString('base64');
+    const src = screens.pickSource(sources, target);
+    if (!src) throw new Error('No pude identificar la captura de la pantalla ' + target.number + ', así que no envié ninguna imagen.');
+    if (!src.thumbnail || src.thumbnail.isEmpty()) throw new Error('No se pudo capturar la pantalla.');
+    return src.thumbnail;
   } finally {
-    if (overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive();
+    if (hide && overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive();
   }
 }
 
-function clampInt(v, min, max) {
-  const n = Math.round(Number(v));
-  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : null;
+/** Los píxeles de una imagen para compararla aquí mismo (lib/live_fresh.js), o null. Nunca se envían ni se guardan. */
+function pixelsOf(image) {
+  try {
+    const size = image.getSize();
+    return { width: size.width, height: size.height, data: image.toBitmap() };
+  } catch { return null; }
 }
 
-function normShape(a) {
-  const shape = ['box', 'circle', 'arrow', 'line', 'text'].includes(a.shape) ? a.shape : 'box';
-  const x = clampInt(a.x, 0, 1000), y = clampInt(a.y, 0, 1000);
-  const x2 = clampInt(a.x2 === undefined ? a.x : a.x2, 0, 1000);
-  const y2 = clampInt(a.y2 === undefined ? a.y : a.y2, 0, 1000);
-  return {
-    shape: shape,
-    x: x === null ? 0 : x,
-    y: y === null ? 0 : y,
-    x2: x2 === null ? 0 : x2,
-    y2: y2 === null ? 0 : y2,
-    text: typeof a.text === 'string' ? a.text.slice(0, 120) : ''
-  };
+/** La captura que va al modelo y esa misma imagen sin comprimir, para la segunda mirada. */
+async function capture(target) {
+  const image = await snap(target);
+  return { frame: image.toJPEG(68).toString('base64'), pixels: pixelsOf(image) };
 }
 
-function actionsToPixels(actions, m) {
-  const out = [];
-  for (const a of actions) {
-    if (!a || typeof a !== 'object') continue;
-    const t = String(a.t || '');
-    if (t === 'move' || t === 'click') {
-      const x = clampInt(a.x, 0, 1000), y = clampInt(a.y, 0, 1000);
-      if (x === null || y === null) continue;
-      const px = Math.round(m.x + (x / 1000) * m.w), py = Math.round(m.y + (y / 1000) * m.h);
-      if (t === 'move') out.push({ t: 'move', x: px, y: py });
-      else out.push({ t: 'click', x: px, y: py, button: a.button === 'right' ? 'right' : 'left', count: a.count === 2 ? 2 : 1 });
-    } else if (t === 'type') {
-      if (typeof a.text === 'string' && a.text) out.push({ t: 'type', text: a.text.slice(0, 500) });
-    } else if (t === 'key') {
-      if (typeof a.keys === 'string' && /^[a-zA-Z0-9 +-]{1,40}$/.test(a.keys.trim())) out.push({ t: 'key', keys: a.keys.trim() });
-    } else if (t === 'scroll') {
-      const dy = clampInt(a.dy, -30, 30);
-      if (dy !== null && dy !== 0) out.push({ t: 'scroll', dy: dy });
-    } else if (t === 'wait') {
-      const ms = clampInt(a.ms, 0, 3000);
-      if (ms !== null && ms > 0) out.push({ t: 'wait', ms: ms });
-    }
-  }
-  return out;
+/** Otra mirada a la misma pantalla, solo para comparar. Si falla, el bucle avisa de que no pudo mirar. */
+async function glance(target) {
+  try { return pixelsOf(await snap(target)); } catch { return null; }
 }
 
 function runPython(moduleName, input) {
@@ -190,87 +212,98 @@ function runPython(moduleName, input) {
   });
 }
 
-function parseModelJson(text) {
-  let t = String(text || '').trim();
-  if (t.startsWith('```')) t = t.replace(/^```[a-zA-Z]*/, '').replace(/```$/, '').trim();
-  const start = t.indexOf('{');
-  const end = t.lastIndexOf('}');
-  if (start === -1 || end <= start) throw new Error('sin json');
-  return JSON.parse(t.slice(start, end + 1));
-}
-
-async function startLoop(instruction) {
-  const text = String(instruction || '').trim();
-  if (!text) return { ok: false, error: 'Escribe o dicta una instrucción.' };
-  if (controller) {
-    try { controller.abort(); } catch { /* nada */ }
-    try { await Promise.race([loopPromise, delay(1500)]); } catch { /* fin */ }
-  }
-  shapes = [];
-  pushShapes();
-  running = true;
-  controller = new AbortController();
-  loopPromise = runLoop(text, controller);
-  return { ok: true };
-}
-
-async function runLoop(instruction, ctrl) {
-  const signal = ctrl.signal;
-  const cfg = loadConfig();
-  const providerName = cfg.provider === 'codex' ? 'Codex' : 'Claude Code';
-  const history = [];
-  try {
-    send({ type: 'status', text: 'Revisando sesión de ' + providerName + '…' });
-    const status = await subs.sessionStatus(cfg.provider);
-    if (signal.aborted) return;
-    if (!status) { send({ type: 'error', text: 'No se confirmó la sesión de ' + providerName + '.' }); return; }
-    for (let step = 1; step <= MAX_STEPS; step++) {
-      if (signal.aborted) return;
-      const m = displayMetrics();
-      send({ type: 'status', text: 'Capturando pantalla (paso ' + step + '/' + MAX_STEPS + ')…' });
-      const frame = await capture();
-      if (signal.aborted) return;
-      send({ type: 'frame', frame: frame });
-      send({ type: 'status', text: providerName + ' pensando…' });
-      const hist = history.length ? history.map((h) => 'Paso ' + h.step + ': dijo=' + JSON.stringify(h.say || '') + ' acciones=' + JSON.stringify(h.actions || []) + ' resultado=' + (h.result || '')).join('\n') : '(inicio)';
-      const prompt = SYSTEM + '\n\nInstrucción de la persona: ' + instruction + '\nPaso ' + step + '. Historial:\n' + hist + '\n\nDevuelve el JSON del siguiente paso.';
-      const raw = await subs.ask({ provider: cfg.provider, model: cfg.model || '', effort: cfg.effort || 'max', prompt: prompt, frame: frame, skipCheck: true, plan: status.plan || '', signal: signal, timeoutMs: 120000 });
-      if (signal.aborted) return;
-      if (raw === null) return;
-      let parsed;
-      try { parsed = parseModelJson(raw); } catch { parsed = { say: String(raw).slice(0, 500), actions: [], done: true }; }
-      const say = typeof parsed.say === 'string' ? parsed.say : '';
-      const actions = Array.isArray(parsed.actions) ? parsed.actions.slice(0, 12) : [];
-      if (say) send({ type: 'say', text: say });
-      for (const a of actions) {
-        if (a && a.t === 'annotate') { shapes.push(normShape(a)); pushShapes(); }
-        else if (a && a.t === 'annotations_clear') { shapes = []; pushShapes(); }
-      }
-      const py = actionsToPixels(actions, m);
-      let result = '';
-      if (py.length) {
-        send({ type: 'actions', actions: py });
-        const run = await runPython('desktop.live_actions', JSON.stringify({ actions: py }));
-        result = run && run.ok ? 'ok(' + run.count + ')' : 'error: ' + String((run && run.error) || 'desconocido');
-        if (!run || !run.ok) send({ type: 'error', text: 'Acción: ' + result });
-      }
-      history.push({ step: step, say: say, actions: py, result: result });
-      if (parsed.done === true) break;
-      await delay(150);
-    }
-    send({ type: 'status', text: 'Listo.' });
-  } catch (err) {
-    if (!signal.aborted) send({ type: 'error', text: err && err.message ? err.message : String(err) });
-  } finally {
-    if (controller === ctrl) running = false;
-    send({ type: signal.aborted ? 'stopped' : 'done' });
-  }
-}
-
 function stopLoop() {
-  if (controller) {
-    try { controller.abort(); } catch { /* nada */ }
-  }
+  if (runner) runner.stop();
+}
+
+/** Crea una sola vez el contador de consumo, el permiso con F8 y el bucle, con sus conexiones reales. */
+function setup() {
+  if (runner) return;
+  budget = createBudget({
+    now: () => Date.now(),
+    read: () => fs.readFileSync(usagePath(), 'utf8'),
+    write: (text) => fs.writeFileSync(usagePath(), text, 'utf8'),
+    limits: () => config.limits
+  });
+  confirm = createConfirm({
+    show: showPrompt,
+    registerKey: (key, press) => globalShortcut.register(key, press),
+    unregisterKey: (key) => globalShortcut.unregister(key)
+  });
+  runner = createRunner({
+    config: () => config,
+    sessionStatus: (provider) => subs.sessionStatus(provider),
+    ask: (request) => subs.ask(request),
+    screens: allScreens,
+    pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
+    place: placeOverlay,
+    capture: capture,
+    glance: glance,
+    // El ejecutor recibe la pantalla capturada y se niega a mover el puntero fuera de ella.
+    // La ventana activa la nombra el ejecutor con un texto opaco que aquí solo se devuelve: si no la sabe, Live no actúa.
+    focus: () => runPython('desktop.live_actions', JSON.stringify({ probe: true }))
+      .then((r) => (r && r.ok && typeof r.focus === 'string' && r.focus ? r.focus : null)),
+    // `reviewed` solo va cuando la persona ya dio permiso para esa acción: el ejecutor no lo acepta de otra forma.
+    act: (actions, target, expect, reviewed) => runPython('desktop.live_actions',
+      JSON.stringify(Object.assign({ actions: actions, screen: target.px, expect: expect, own: process.pid }, reviewed === true ? { reviewed: true } : {}))),
+    cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
+    confirm: (request, signal) => confirm.ask(request, signal),
+    shapes: pushShapes,
+    emit: send,
+    budget: budget,
+    delay: sleep,
+    armStop: () => { try { return globalShortcut.register(STOP_KEY, stopLoop) === true; } catch { return false; } },
+    disarmStop: () => { try { globalShortcut.unregister(STOP_KEY); } catch { /* ya estaba libre */ } }
+  });
+}
+
+function listenScript() {
+  const candidates = [];
+  if (process.resourcesPath) candidates.push(path.join(process.resourcesPath, 'listen.ps1'));
+  candidates.push(path.join(__dirname, 'scripts', 'listen.ps1'));
+  return candidates.find((f) => fs.existsSync(f)) || '';
+}
+
+/** Corre scripts/listen.ps1 y devuelve su respuesta ya traducida por lib/voice.js. */
+function runListen(options, timeoutMs) {
+  const file = listenScript();
+  if (!file) return Promise.resolve({ ok: false, code: 'error', error: 'Falta el dictado (listen.ps1).' });
+  return new Promise((resolve) => {
+    let child = null;
+    let done = false;
+    let out = '', err = '';
+    const finish = (result) => { if (done) return; done = true; clearTimeout(timer); resolve(result); };
+    const failed = (error) => finish({ ok: false, code: 'error', error: 'No se pudo iniciar el dictado de Windows (' + String(error && error.message).slice(0, 120) + ').' });
+    const timer = setTimeout(() => {
+      finish({ ok: false, code: 'error', error: 'Tiempo agotado escuchando.' });
+      try { child.kill(); } catch { /* fin */ }
+    }, timeoutMs);
+    try {
+      const env = subs.environment();
+      const exe = path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      child = spawn(exe, voice.listenArgs(file, options), { windowsHide: true, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) { failed(error); return; }
+    child.stdout.on('data', (d) => { out += d.toString('utf8'); });
+    child.stderr.on('data', (d) => { err += d.toString('utf8'); });
+    child.on('error', failed);
+    child.on('close', () => finish(voice.interpret(out, err)));
+  });
+}
+
+async function dictate() {
+  if (listening) return { ok: false, code: 'busy', error: 'Ya estoy escuchando. Espera a que termine.' };
+  listening = true;
+  try {
+    send({ type: 'status', text: voice.listeningText(config.voiceLanguage) });
+    return await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS);
+  } finally { listening = false; }
+}
+
+/** Lee el micrófono predeterminado y los reconocedores sin abrir el micrófono. */
+async function checkMicrophone() {
+  if (listening) return { ok: true, warning: '' };
+  const result = await runListen({ language: config.voiceLanguage, check: true }, CHECK_TIMEOUT_MS);
+  return { ok: true, warning: voice.checkWarning(result, config.voiceLanguage) };
 }
 
 let ipcReady = false;
@@ -279,35 +312,26 @@ function registerIpc() {
   ipcReady = true;
   ipcMain.handle('live:getConfig', () => loadConfig());
   ipcMain.handle('live:setConfig', (_e, patch) => saveConfig(patch));
-  ipcMain.handle('live:start', (_e, instruction) => startLoop(instruction));
-  ipcMain.handle('live:stop', () => { stopLoop(); return { ok: true }; });
-  ipcMain.handle('live:clear', () => { shapes = []; pushShapes(); return { ok: true }; });
-  ipcMain.handle('live:voice', () => {
-    const candidates = [];
-    if (process.resourcesPath) candidates.push(path.join(process.resourcesPath, 'listen.ps1'));
-    candidates.push(path.join(__dirname, 'scripts', 'listen.ps1'));
-    const file = candidates.find((f) => fs.existsSync(f));
-    if (!file) return { ok: false, error: 'Falta el dictado (listen.ps1).' };
-    return new Promise((resolve) => {
-      const child = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { windowsHide: true, env: subs.environment(), stdio: ['ignore', 'pipe', 'pipe'] });
-      let out = '', err = '';
-      const timer = setTimeout(() => { try { child.kill(); } catch { /* fin */ } resolve({ ok: false, error: 'Tiempo agotado escuchando.' }); }, 15000);
-      child.stdout.on('data', (d) => { out += d.toString('utf8'); });
-      child.stderr.on('data', (d) => { err += d.toString('utf8'); });
-      child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, error: e.message }); });
-      child.on('close', () => {
-        clearTimeout(timer);
-        const text = out.trim();
-        if (text) resolve({ ok: true, text: text });
-        else resolve({ ok: false, error: 'No se entendió el dictado (' + (err.trim().slice(0, 80) || 'silencio') + ').' });
-      });
-    });
+  ipcMain.handle('live:start', (_e, instruction) => {
+    shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
+    return runner.start(instruction);
   });
+  ipcMain.handle('live:stop', () => { stopLoop(); return { ok: true }; });
+  ipcMain.handle('live:clear', () => { runner.clear(); return { ok: true }; });
+  ipcMain.handle('live:confirm', (_e, reply) => ({ ok: Boolean(reply && typeof reply === 'object' && confirm.answer(reply.id, reply.allow === true)) }));
+  ipcMain.handle('live:usage', () => budget.usage());
+  ipcMain.handle('live:voice', () => dictate());
+  ipcMain.handle('live:voiceCheck', () => checkMicrophone());
+  ipcMain.handle('live:screens', () => screens.panel(allScreens(), config.screen));
+  if (typeof screen.on === 'function') {
+    for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
+  }
 }
 
 function open(context) {
   ctx = context;
   loadConfig();
+  setup();
   registerIpc();
   const d = screen.getPrimaryDisplay();
   liveWin = new BrowserWindow({
@@ -327,19 +351,20 @@ function open(context) {
   });
   liveWin.loadFile(path.join(__dirname, 'live.html'));
   liveWin.on('closed', () => {
-    stopLoop();
     liveWin = null;
-    if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
-    overlayWin = null;
+    close();
     app.quit();
   });
   createOverlay();
   const auto = app.isPackaged ? '' : (process.env.AIRPILOT_LIVE_TEST || '').trim();
-  if (auto) liveWin.webContents.once('did-finish-load', () => setTimeout(() => startLoop(auto), 1200));
+  if (auto) liveWin.webContents.once('did-finish-load', () => setTimeout(() => runner.start(auto), 1200));
 }
 
 function close() {
   stopLoop();
+  for (const key of [STOP_KEY, CONFIRM_KEY]) {
+    try { globalShortcut.unregister(key); } catch { /* ya estaba libre */ }
+  }
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
   overlayWin = null;
 }

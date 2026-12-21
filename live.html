@@ -7,7 +7,9 @@
   :root { --bg:#0b0d12; --panel:#151923; --border:#1f2633; --text:#e6eaf2; --muted:#8b95a7; --accent:#38bdf8; }
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; }
+  [hidden] { display:none !important; }
   body { background:var(--bg); color:var(--text); font-family:"Segoe UI",system-ui,sans-serif; display:flex; flex-direction:column; gap:8px; padding:12px; }
+  body > * { flex-shrink:0; }
   header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
   .brand { display:flex; align-items:center; gap:9px; }
   .logo { width:32px; height:32px; border-radius:9px; background:linear-gradient(135deg,#38bdf8,#2563eb); display:flex; align-items:center; justify-content:center; font-weight:800; color:#06121f; }
@@ -19,8 +21,17 @@
   select, input, textarea, button { font-family:inherit; }
   select, input[type=text], textarea { background:var(--panel); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:7px 8px; font-size:12px; outline:none; }
   .settings select, .settings input { flex:1; min-width:0; }
-  #frame { width:100%; aspect-ratio:16/9; object-fit:contain; background:#06080c; border:1px solid var(--border); border-radius:10px; display:block; }
-  #log { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding:4px 2px; }
+  .settings label { display:flex; align-items:center; gap:5px; font-size:11px; color:var(--muted); white-space:nowrap; }
+  .settings input[type=number] { flex:none; width:60px; background:var(--panel); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:6px; font-size:12px; outline:none; }
+  .usage { margin-left:auto; align-self:center; font-size:10.5px; color:var(--muted); text-align:right; }
+  .warn { font-size:11.5px; line-height:1.4; color:#fcd34d; background:#231c08; border:1px solid #6b5416; border-radius:8px; padding:6px 9px; }
+  .confirm { display:flex; flex-direction:column; gap:6px; background:#1c1707; border:2px solid #fbbf24; border-radius:10px; padding:9px 10px; }
+  .confirm-title { font-weight:700; font-size:13px; }
+  .confirm-reason { font-size:12px; line-height:1.4; }
+  .confirm pre { margin:0; max-height:72px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 8px; font:11.5px Consolas,monospace; }
+  .confirm-hint { font-size:10.5px; color:var(--muted); }
+  #frame { width:100%; aspect-ratio:16/9; flex-shrink:1; min-height:80px; object-fit:contain; background:#06080c; border:1px solid var(--border); border-radius:10px; display:block; }
+  #log { flex:1 1 0; min-height:48px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding:4px 2px; }
   .msg { font-size:12.5px; line-height:1.45; padding:7px 10px; border-radius:10px; background:var(--panel); border:1px solid var(--border); word-break:break-word; }
   .msg.you { background:#1d2b3f; border-color:#2a3d57; align-self:flex-end; max-width:92%; }
   .msg.say { border-color:#25425a; }
@@ -33,6 +44,7 @@
   .row button:hover { border-color:var(--accent); }
   .row button.primary { background:linear-gradient(135deg,#38bdf8,#2563eb); color:#06121f; border:none; font-weight:700; }
   .row button.run { background:linear-gradient(135deg,#f87171,#b91c1c); color:#fff; }
+  .row button:disabled { opacity:.55; cursor:default; }
 </style>
 </head>
 <body>
@@ -59,14 +71,48 @@
       <option value="low">Bajo</option>
     </select>
   </section>
+  <section class="settings">
+    <select id="mode" title="Qué puede hacer AirPilot en tu equipo">
+      <option value="act">Actuar (con permiso)</option>
+      <option value="guide">Solo guía (no toca nada)</option>
+    </select>
+    <select id="pace" title="Pausa antes de cada acción, para que puedas seguirla">
+      <option value="150">Ritmo rápido</option>
+      <option value="400">Ritmo normal</option>
+      <option value="1000">Ritmo lento</option>
+    </select>
+    <select id="voiceLanguage" title="Idioma en que vas a dictar">
+      <option value="es">Dictado: español</option>
+      <option value="en">Dictado: English</option>
+    </select>
+  </section>
+  <section class="settings" title="Tope propio de consultas al modelo. AirPilot no puede leer el cupo real de tu plan.">
+    <label>Tope por hora <input id="perHour" type="number" min="1" max="500" step="1" /></label>
+    <label>por día <input id="perDay" type="number" min="1" max="2000" step="1" /></label>
+    <span id="usage" class="usage"></span>
+  </section>
+  <section id="screenRow" class="settings" hidden>
+    <select id="screen" title="Pantalla que AirPilot captura y en la que actúa. También puedes escribir «pantalla 2»."></select>
+  </section>
+  <div id="micWarning" class="warn" hidden></div>
   <img id="frame" alt="Última captura de pantalla" />
   <div id="log"></div>
+  <section id="confirm" class="confirm" hidden>
+    <div id="confirmTitle" class="confirm-title"></div>
+    <div id="confirmReason" class="confirm-reason"></div>
+    <pre id="confirmDetail" hidden></pre>
+    <div class="row">
+      <button id="allow" class="primary">Permitir (F8)</button>
+      <button id="deny">No permitir</button>
+    </div>
+    <div id="confirmHint" class="confirm-hint"></div>
+  </section>
   <footer>
     <textarea id="instruction" rows="2" placeholder="Instrucción: p. ej. «abre el Bloc de notas y escribe hola» · Esc detiene"></textarea>
     <div class="row">
-      <button id="voice" title="Dictar (Windows Speech, inglés)">🎤</button>
+      <button id="voice" title="Dictar una frase con la voz de Windows, en el idioma elegido arriba">🎤</button>
       <button id="clear" title="Limpiar marcas">✕</button>
-      <button id="stop" title="Detener (Esc)">■</button>
+      <button id="stop" title="Detener (Esc desde cualquier ventana mientras AirPilot actúa)">■</button>
       <button id="send" class="primary" title="Ejecutar · enviar otra instrucción redirige al instante">➤</button>
     </div>
   </footer>
