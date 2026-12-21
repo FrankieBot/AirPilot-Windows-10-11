@@ -68,7 +68,7 @@ function boot(t, options = {}) {
   const r = {
     tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
     pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
-    displays: options.displays || SOLO, screenEvents: {}
+    displays: options.displays || SOLO, screenEvents: {}, overlaySeen: []
   };
 
   class FakeWindow {
@@ -107,9 +107,14 @@ function boot(t, options = {}) {
     desktopCapturer: {
       getSources: async () => {
         r.captures += 1;
+        r.overlaySeen.push(r.overlay ? r.overlay.visible : null);
+        // Lo que «se ve» en cada pantalla ficticia: 8 × 8 puntos de un gris liso, o lo que diga la prueba en cada captura.
+        const shade = options.shade ? options.shade(r.captures) : 40;
+        const seen = options.bitmap ? options.bitmap(r.captures) : { width: 8, height: 8, data: Buffer.alloc(8 * 8 * 4, shade) };
         return r.displays.map((d) => ({
           display_id: options.unlabeled ? '' : String(d.id),
-          thumbnail: { isEmpty: () => false, toJPEG: () => Buffer.from('jpeg-' + d.id) }
+          thumbnail: Object.assign({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg-' + d.id) },
+            options.noBitmap ? {} : { getSize: () => ({ width: seen.width, height: seen.height }), toBitmap: () => seen.data })
         }));
       }
     },
@@ -526,6 +531,55 @@ test('si el ejecutor espera permiso por una ventana delicada, lo pide y solo ent
   assert.deepEqual(r.sent(), [{ probe: true }, action, Object.assign({ reviewed: true }, action)]);
   assert.equal(r.lastEvent(), 'done');
   assert.deepEqual(r.texts('error'), []);
+});
+
+test('antes de un clic vuelve a capturar esa pantalla, con la capa escondida, y la mirada no sale del equipo', async (t) => {
+  const r = boot(t, { replies: [reply('Clic', [{ t: 'click', x: 500, y: 500 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.captures, 2); // la captura para el modelo y la segunda mirada
+  assert.deepEqual(r.overlaySeen, [false, false]);
+  assert.equal(r.overlay.visible, true);
+  assert.equal(r.acts().length, 1);
+  assert.equal(r.asks.length, 1);
+  assert.equal(r.asks[0].frame, jpeg(1));
+  assert.deepEqual(r.events('frame').map((e) => e.frame), [jpeg(1)]);
+  assert.deepEqual(r.texts('notice'), []);
+});
+
+test('si lo que se ve en el punto cambió entre la captura y la segunda mirada, el clic no llega al ejecutor', async (t) => {
+  const r = boot(t, { shade: (n) => (n === 1 ? 40 : 220), replies: [reply('Clic', [{ t: 'click', x: 500, y: 500 }]), reply('Mejor no', [])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.deepEqual(r.acts(), []);
+  assert.equal(r.captures, 3); // captura, segunda mirada y la captura nueva para decidir otra vez
+  assert.match(r.texts('notice')[0], /cambió/);
+  assert.match(r.asks[1].prompt, /Clic: NO hecha/);
+});
+
+test('la mirada conserva el ancho y el alto de la captura: el cambio se busca donde está el punto', async (t) => {
+  // Una captura ficticia de 40 × 10. Entre la captura y la segunda mirada solo cambia la esquina de arriba a la derecha.
+  const corner = (n) => {
+    const data = Buffer.alloc(40 * 10 * 4, 40);
+    if (n > 1) for (let y = 0; y <= 2; y++) for (let x = 37; x <= 39; x++) data.fill(220, (y * 40 + x) * 4, (y * 40 + x) * 4 + 3);
+    return { width: 40, height: 10, data };
+  };
+  const there = boot(t, { bitmap: corner, replies: [reply('Clic', [{ t: 'click', x: 1000, y: 0 }]), reply('Mejor no', [])] });
+  await there.invoke('live:start', 'haz clic');
+  await there.finished();
+  assert.deepEqual(there.acts(), []);
+  const away = boot(t, { bitmap: corner, replies: [reply('Clic', [{ t: 'click', x: 0, y: 1000 }])] });
+  await away.invoke('live:start', 'haz clic');
+  await away.finished();
+  assert.equal(away.acts().length, 1);
+});
+
+test('si Electron no entrega los píxeles de la captura, lo dice y no da la zona por buena ni por cambiada', async (t) => {
+  const r = boot(t, { noBitmap: true, replies: [reply('Clic', [{ t: 'click', x: 500, y: 500 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.acts().length, 1);
+  assert.match(r.texts('notice')[0], /No pude volver a mirar/);
 });
 
 test('si el ejecutor no sabe cuál es la ventana activa, o falla, no captura ni consulta', async (t) => {

@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const fresh = require('../lib/live_fresh.js');
+
+// Miradas sintéticas: un fondo liso sobre el que se pintan rectángulos. Ninguna sale de una pantalla real.
+const W = 1280, H = 720;
+function look(width = W, height = H, shade = 40) {
+  return { width, height, data: Buffer.alloc(width * height * 4, shade) };
+}
+function paint(image, x, y, w, h, shade = 220) {
+  const out = { width: image.width, height: image.height, data: Buffer.from(image.data) };
+  for (let row = y; row < y + h; row++) {
+    for (let col = x; col < x + w; col++) {
+      if (col < 0 || row < 0 || col >= out.width || row >= out.height) continue;
+      const i = (row * out.width + col) * 4;
+      out.data[i] = out.data[i + 1] = out.data[i + 2] = shade;
+    }
+  }
+  return out;
+}
+// El punto 500,500 del modelo cae en el centro de la mirada: (640, 360) en una de 1280 × 720.
+const CENTER = [500, 500];
+
+test('la misma pantalla, mirada dos veces, es la misma zona', () => {
+  assert.equal(fresh.spot(look(), look(), ...CENTER), 'same');
+});
+
+test('si algo apareció donde se iba a hacer clic, la zona cambió', () => {
+  const after = paint(look(), 620, 340, 40, 40); // un aviso que tapa el botón
+  assert.equal(fresh.spot(look(), after, ...CENTER), 'changed');
+});
+
+test('un cambio en otra parte de la pantalla no afecta a la zona del clic', () => {
+  const clock = paint(look(), 1200, 690, 60, 20);
+  const nearby = paint(look(), 640 + fresh.reach(W) + 1, 300, 80, 120); // justo fuera del parche
+  assert.equal(fresh.spot(look(), clock, ...CENTER), 'same');
+  assert.equal(fresh.spot(look(), nearby, ...CENTER), 'same');
+});
+
+test('un cursor de texto que parpadea dentro de la zona no la da por cambiada', () => {
+  const caret = paint(look(), 640, 352, 1, 16);
+  assert.equal(fresh.spot(look(), caret, ...CENTER), 'same');
+});
+
+test('la zona se mide alrededor del punto que dio el modelo, también en los bordes', () => {
+  const corner = paint(look(), W - 12, H - 12, 12, 12);
+  assert.equal(fresh.spot(look(), corner, 1000, 1000), 'changed');
+  assert.equal(fresh.spot(look(), corner, 0, 0), 'same');
+  const origin = paint(look(), 0, 0, 12, 12);
+  assert.equal(fresh.spot(look(), origin, 0, 0), 'changed');
+  assert.equal(fresh.spot(look(), origin, 1000, 0), 'same');
+});
+
+test('la zona es la del punto, no otra con las coordenadas cruzadas', () => {
+  const high = paint(look(), 620, 52, 40, 40); // alrededor de (640, 72): el punto 500,100 del modelo
+  assert.equal(fresh.spot(look(), high, 500, 100), 'changed');
+  assert.equal(fresh.spot(look(), high, 100, 500), 'same');
+});
+
+test('en un borde la zona es solo la parte que cabe en la pantalla', () => {
+  // En una esquina quedan 25 × 25 píxeles; 48 cambiados son más del 5 % de esos, no de una zona entera.
+  assert.equal(fresh.spot(look(), paint(look(), 0, 0, 8, 6), 0, 0), 'changed');
+  assert.equal(fresh.spot(look(), paint(look(), W - 8, H - 6, 8, 6), 1000, 1000), 'changed');
+  assert.equal(fresh.spot(look(), paint(look(), W - 8, 0, 8, 6), 1000, 0), 'changed');
+  assert.equal(fresh.spot(look(), paint(look(), 0, H - 6, 8, 6), 0, 1000), 'changed');
+});
+
+test('cambió quiere decir más del 5 % de la zona', () => {
+  // El punto 12,0 deja una zona de 40 × 25 = 1000 píxeles: 50 son justo el 5 %.
+  assert.equal(fresh.spot(look(), paint(look(), 0, 0, 10, 5), 12, 0), 'same');
+  assert.equal(fresh.spot(look(), paint(look(), 0, 0, 17, 3), 12, 0), 'changed'); // 51
+});
+
+test('diferencias mínimas de color no cuentan como cambio', () => {
+  assert.equal(fresh.TOLERANCE, 24);
+  assert.equal(fresh.spot(look(), look(W, H, 60), ...CENTER), 'same'); // 20 de 255: ruido de compresión o de brillo
+  assert.equal(fresh.spot(look(), look(W, H, 70), ...CENTER), 'changed');
+  const dim = { width: W, height: H, data: Buffer.alloc(W * H * 4, 40 + fresh.TOLERANCE) };
+  const bright = { width: W, height: H, data: Buffer.alloc(W * H * 4, 40 + fresh.TOLERANCE + 1) };
+  assert.equal(fresh.spot(look(), dim, ...CENTER), 'same');
+  assert.equal(fresh.spot(look(), bright, ...CENTER), 'changed');
+});
+
+test('basta que cambie un canal de color para que el píxel cuente', () => {
+  for (const channel of [0, 1, 2]) {
+    const tinted = look();
+    for (let i = 0; i < tinted.data.length; i += 4) tinted.data[i + channel] = 200;
+    assert.equal(fresh.spot(look(), tinted, ...CENTER), 'changed', 'canal ' + channel);
+  }
+  const alpha = look();
+  for (let i = 3; i < alpha.data.length; i += 4) alpha.data[i] = 255; // la transparencia no es contenido
+  assert.equal(fresh.spot(look(), alpha, ...CENTER), 'same');
+});
+
+test('el parche crece con la mirada: unos 24 píxeles de medio lado en una de 1280', () => {
+  assert.equal(fresh.reach(1280), 24);
+  assert.equal(fresh.reach(640), 12);
+  assert.equal(fresh.reach(20), 2);
+});
+
+test('una mirada de otro tamaño es otra pantalla: cambió', () => {
+  assert.equal(fresh.spot(look(), look(1024, 576), ...CENTER), 'changed');
+  assert.equal(fresh.spot(look(), look(W, 600), ...CENTER), 'changed');
+  assert.equal(fresh.spot(look(), look(1000, H), ...CENTER), 'changed');
+});
+
+test('sin una mirada válida no afirma nada', () => {
+  const broken = [null, undefined, {}, { width: W, height: H }, { width: W, height: H, data: Buffer.alloc(10) },
+    { width: 0, height: 0, data: Buffer.alloc(0) }, { width: 1.5, height: 2, data: Buffer.alloc(12) }, 'imagen'];
+  for (const bad of broken) {
+    assert.equal(fresh.spot(bad, look(), ...CENTER), 'unseen');
+    assert.equal(fresh.spot(look(), bad, ...CENTER), 'unseen');
+  }
+  for (const point of [[NaN, 500], [500, undefined], ['a', 'b'], ['500', 500], [500, '500'], [-1, 500], [500, 1001]]) {
+    assert.equal(fresh.spot(look(), look(), ...point), 'unseen');
+  }
+});

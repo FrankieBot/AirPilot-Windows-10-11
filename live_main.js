@@ -123,8 +123,8 @@ function showPrompt(view) {
   send({ type: 'confirm', request: view });
 }
 
-/** Captura solo la pantalla de destino, reconocida por su identificador. Si no aparece, no envía otra. */
-async function capture(target) {
+/** La imagen de la pantalla de destino, reconocida por su identificador y sin la capa de AirPilot. Si no aparece, no usa otra. */
+async function snap(target) {
   if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) overlayWin.hide();
   await delay(80);
   try {
@@ -132,10 +132,29 @@ async function capture(target) {
     const src = screens.pickSource(sources, target);
     if (!src) throw new Error('No pude identificar la captura de la pantalla ' + target.number + ', así que no envié ninguna imagen.');
     if (!src.thumbnail || src.thumbnail.isEmpty()) throw new Error('No se pudo capturar la pantalla.');
-    return src.thumbnail.toJPEG(68).toString('base64');
+    return src.thumbnail;
   } finally {
     if (overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive();
   }
+}
+
+/** Los píxeles de una imagen para compararla aquí mismo (lib/live_fresh.js), o null. Nunca se envían ni se guardan. */
+function pixelsOf(image) {
+  try {
+    const size = image.getSize();
+    return { width: size.width, height: size.height, data: image.toBitmap() };
+  } catch { return null; }
+}
+
+/** La captura que va al modelo y esa misma imagen sin comprimir, para la segunda mirada. */
+async function capture(target) {
+  const image = await snap(target);
+  return { frame: image.toJPEG(68).toString('base64'), pixels: pixelsOf(image) };
+}
+
+/** Otra mirada a la misma pantalla, solo para comparar. Si falla, el bucle avisa de que no pudo mirar. */
+async function glance(target) {
+  try { return pixelsOf(await snap(target)); } catch { return null; }
 }
 
 function runPython(moduleName, input) {
@@ -187,6 +206,7 @@ function setup() {
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
     place: placeOverlay,
     capture: capture,
+    glance: glance,
     // El ejecutor recibe la pantalla capturada y se niega a mover el puntero fuera de ella.
     // La ventana activa la nombra el ejecutor con un texto opaco que aquí solo se devuelve: si no la sabe, Live no actúa.
     focus: () => runPython('desktop.live_actions', JSON.stringify({ probe: true }))
