@@ -1,16 +1,56 @@
-"""Entrada de ratón y teclado por SendInput para AirPilot Live (solo Windows)."""
+"""Entrada de ratón y teclado por SendInput para AirPilot Live (solo Windows).
+
+Lee de la entrada estándar {"actions": [...], "screen": {"x", "y", "w", "h"}, "expect": "...", "own": N}.
+`screen` es la pantalla que Live capturó, en píxeles físicos. Antes de leer o usar una coordenada el
+proceso se declara consciente del DPI por monitor y comprueba que esa pantalla sigue conectada tal
+cual: un clic, un movimiento o un desplazamiento fuera de ella no se ejecuta. El
+desplazamiento llega en muescas de la rueda (positivo sube) y aquí, y solo aquí, se convierte
+a WHEEL_DELTA. El contrato compartido con lib/live_policy.js está en tests/live-contract.json.
+
+`expect` es la ventana que estaba activa cuando Live miró la pantalla, tal como la nombró una
+consulta {"probe": true}. Justo antes de cada acción se vuelve a leer: si ya no es esa, la acción
+y las que le siguen no se ejecutan, porque el teclado iría a una ventana que el modelo no vio.
+`own` es el proceso de AirPilot: mientras su ventana sea la activa no se envía teclado. El nombre
+de una ventana es "identificador:proceso"; no lleva título ni contenido y no se guarda.
+"""
 import ctypes as c
 from ctypes import wintypes as w
 import json
 import sys
 import time
 
-if sys.platform != "win32":
-    print(json.dumps({"ok": False, "error": "AirPilot Live solo funciona en Windows."}))
-    sys.exit(0)
-
-u = c.WinDLL("user32", use_last_error=True)
+MAX_SCROLL = 10    # muescas por acción: el mismo tope que lib/live_policy.js
+WHEEL_DELTA = 120  # lo que Windows entiende por una muesca
+EDGE = 2           # píxeles de tolerancia al reconocer la pantalla entre los monitores
+PER_MONITOR = 2    # DPI_AWARENESS_PER_MONITOR_AWARE
+LOOKS = 3          # veces que se pregunta por la ventana activa antes de darla por desconocida
+SETTLE = 0.1       # segundos que se le dan a Windows para cambiar de ventana tras una acción; sin medir en un equipo real
+POINTER = ("move", "click")
+KEYBOARD = ("type", "key")
 ULONG_PTR = c.c_size_t
+
+NOT_AWARE = ("Windows no confirmó que este proceso ve los píxeles reales de cada pantalla (DPI por monitor), "
+             "así que no toqué el ratón.")
+NO_SCREEN = "Falta la pantalla en la que hay que actuar, así que no toqué el ratón."
+NO_MONITORS = "Windows no informó los monitores conectados, así que no toqué el ratón."
+MOVED = "La pantalla capturada ya no está donde estaba, así que no toqué el ratón."
+OUTSIDE = "El punto queda fuera de la pantalla capturada, así que no toqué el ratón."
+STUCK = "Windows no dejó el puntero en el punto pedido, así que no hice nada más."
+AWAY = ("El puntero no está en la pantalla en la que trabajo, así que no desplacé nada. "
+        "Pide primero un clic en la ventana que quieres desplazar.")
+NO_EXPECT = "Falta la ventana que estaba activa cuando miré la pantalla, así que no toqué nada."
+UNKNOWN = "Windows no dijo cuál es la ventana activa, así que no seguí."
+CHANGED = "La ventana activa ya no es la que estaba cuando miré la pantalla, así que no seguí."
+MINE = "La ventana activa es la de AirPilot, así que no envié teclas."
+
+
+class Refused(ValueError):
+    """La ventana activa no deja seguir. `code` es "focus" (cambió o no se sabe) o "self" (es la de AirPilot);
+    `done` cuenta las acciones del lote que sí se hicieron antes."""
+
+    def __init__(self, code, message, done):
+        super().__init__(message)
+        self.code, self.done = code, done
 
 
 class MOUSEINPUT(c.Structure):
@@ -31,27 +71,139 @@ class INPUT(c.Structure):
     _fields_ = [("type", w.DWORD), ("u", _U)]
 
 
-def _send(*inputs):
-    arr = (INPUT * len(inputs))(*inputs)
-    done = u.SendInput(len(inputs), arr, c.sizeof(INPUT))
-    if done != len(inputs):
-        raise ValueError("Windows no aceptó la entrada.")
+class _Info(c.Structure):
+    _fields_ = [("size", w.DWORD), ("area", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
 
 
-def _mouse(flags, data=0):
-    i = INPUT()
-    i.type = 0
-    i.u.mi = MOUSEINPUT(0, 0, data, flags, 0, 0)
-    _send(i)
+def declare_dpi(user, shell=None):
+    """Declara el proceso consciente del DPI por monitor y dice si Windows lo confirma.
+
+    Sin esto Windows virtualiza las coordenadas: en cuanto una pantalla no está al 100 %, ni
+    los límites de los monitores ni SetCursorPos hablan en píxeles físicos. El resultado de la
+    llamada no sirve de prueba (falla si el proceso ya estaba declarado), así que se lee de vuelta.
+    """
+    try:
+        user.SetProcessDpiAwarenessContext(c.c_void_p(-4))  # PER_MONITOR_AWARE_V2, Windows 10 1703 o posterior
+    except (AttributeError, OSError):
+        try:
+            shell.SetProcessDpiAwareness(PER_MONITOR)  # Windows 8.1 o posterior
+        except (AttributeError, OSError):
+            pass
+    try:
+        current, read = user.GetThreadDpiAwarenessContext, user.GetAwarenessFromDpiAwarenessContext
+        current.restype = c.c_void_p
+        read.argtypes = (c.c_void_p,)
+        return read(current()) == PER_MONITOR
+    except (AttributeError, OSError):
+        return False
+
+
+def read_monitors(walk, info):
+    """Los monitores conectados como (izquierda, arriba, derecha, abajo), con las llamadas de Win32 inyectadas."""
+    handles = []
+    if not walk(handles.append) or not handles:
+        raise ValueError(NO_MONITORS)
+    found = []
+    for handle in handles:
+        m = _Info()
+        m.size = c.sizeof(m)
+        if not info(handle, c.byref(m)):
+            raise ValueError(NO_MONITORS)
+        found.append((m.area.left, m.area.top, m.area.right, m.area.bottom))
+    return found
+
+
+def monitors(user):
+    """Pregunta a Windows por cada monitor. El proceso ya debe ser consciente del DPI por monitor."""
+    try:
+        each = c.WINFUNCTYPE(w.BOOL, w.HANDLE, w.HDC, c.POINTER(w.RECT), w.LPARAM)
+        user.EnumDisplayMonitors.argtypes = (w.HDC, c.POINTER(w.RECT), each, w.LPARAM)
+        user.EnumDisplayMonitors.restype = w.BOOL
+        user.GetMonitorInfoW.argtypes = (w.HANDLE, c.POINTER(_Info))
+        user.GetMonitorInfoW.restype = w.BOOL
+
+        def walk(keep):
+            return user.EnumDisplayMonitors(None, None, each(lambda handle, *_: keep(handle) or True), 0)
+        return read_monitors(walk, user.GetMonitorInfoW)
+    except (AttributeError, OSError, c.ArgumentError):
+        raise ValueError(NO_MONITORS) from None
+
+
+def read_foreground(front, owner):
+    """La ventana activa como (identificador, proceso), o None, con las llamadas de Win32 inyectadas."""
+    handle = front()
+    if not handle:
+        return None
+    process = w.DWORD(0)
+    if not owner(handle, c.byref(process)) or not process.value:
+        return None
+    return (int(handle), int(process.value))
+
+
+def look(desk):
+    """Pregunta por la ventana activa. Windows puede no tener ninguna un instante, mientras una pierde la activación."""
+    for again in range(LOOKS):
+        if again:
+            desk.sleep(0.05)
+        found = desk.foreground()
+        if found:
+            return found
+    return None
+
+
+def token(found):
+    """El nombre opaco de una ventana: "identificador:proceso". Dos lecturas iguales son la misma ventana."""
+    return "%d:%d" % found if found else None
+
+
+def guard(desk, a, expect, own, done):
+    """Deja pasar la acción solo si la ventana activa sigue siendo la que Live vio. No toca nada."""
+    found = look(desk)
+    if not found:
+        raise Refused("focus", UNKNOWN, done)
+    if found[1] == own:
+        # El panel de AirPilot quedó delante (por ejemplo, al pulsar «Permitir»): un clic va al punto y un atajo
+        # con la tecla Windows lo atiende el sistema, pero el texto y las demás teclas caerían en el propio panel.
+        if a["t"] in KEYBOARD and WIN not in a.get("vks", ()):
+            raise Refused("self", MINE, done)
+    elif token(found) != expect:
+        raise Refused("focus", CHANGED, done)
+
+
+def screen_rect(value):
+    """La pantalla capturada tal como la envía Live, como (izquierda, arriba, derecha, abajo)."""
+    if not isinstance(value, dict):
+        raise ValueError(NO_SCREEN)
+    sides = [value.get(name) for name in ("x", "y", "w", "h")]
+    if any(type(n) is not int for n in sides) or sides[2] <= 0 or sides[3] <= 0:
+        raise ValueError(NO_SCREEN)
+    return (sides[0], sides[1], sides[0] + sides[2], sides[1] + sides[3])
+
+
+def attached(rect, found):
+    """¿Es `rect` exactamente uno de los monitores conectados? Si no, sus coordenadas no significan nada."""
+    return sum(all(abs(a - b) <= EDGE for a, b in zip(rect, m)) for m in found) == 1
+
+
+def inside(rect, x, y):
+    return rect[0] <= x < rect[2] and rect[1] <= y < rect[3]
+
+
+def notches(value):
+    """Muescas de la rueda según el contrato: un entero distinto de 0, nunca un delta ya multiplicado."""
+    if type(value) is not int or value == 0 or abs(value) > MAX_SCROLL:
+        raise ValueError("Desplazamiento fuera del contrato: se esperaban de 1 a %d muescas." % MAX_SCROLL)
+    return value
 
 
 LEFTDOWN, LEFTUP, RIGHTDOWN, RIGHTUP, WHEEL = 0x2, 0x4, 0x8, 0x10, 0x800
+WIN = 0x5B  # la tecla Windows: sus atajos los atiende el sistema, no la ventana activa
 
 TABLE = {"enter": 0x0D, "tab": 0x09, "esc": 0x1B, "escape": 0x1B, "space": 0x20,
          "backspace": 0x08, "delete": 0x2E, "del": 0x2E, "up": 0x26, "down": 0x28,
          "left": 0x25, "right": 0x27, "home": 0x24, "end": 0x23, "pageup": 0x21,
          "pagedown": 0x22, "ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10,
-         "win": 0x5B, "meta": 0x5B, "printscreen": 0x2C}
+         "win": WIN, "meta": WIN, "printscreen": 0x2C}
 
 
 def _vk(name):
@@ -65,28 +217,77 @@ def _vk(name):
     raise ValueError("Tecla no válida: " + name)
 
 
-def _key(flags, vk, scan=0):
+def _vks(keys):
+    parts = [p for p in str(keys).strip().replace("+", " ").split() if p]
+    if not parts:
+        raise ValueError("Combinación vacía.")
+    return [_vk(p) for p in parts]
+
+
+class Desk:
+    """Las llamadas reales a Windows. Las pruebas usan un doble con estos mismos métodos."""
+
+    def __init__(self):
+        self.user = c.WinDLL("user32", use_last_error=True)
+        try:
+            self.shell = c.WinDLL("shcore", use_last_error=True)
+        except OSError:
+            self.shell = None
+        self.sleep = time.sleep
+
+    def aware(self):
+        return declare_dpi(self.user, self.shell)
+
+    def monitors(self):
+        return monitors(self.user)
+
+    def move(self, x, y):
+        return bool(self.user.SetCursorPos(int(x), int(y)))
+
+    def cursor(self):
+        point = w.POINT()
+        return (point.x, point.y) if self.user.GetCursorPos(c.byref(point)) else None
+
+    def foreground(self):
+        try:
+            front, owner = self.user.GetForegroundWindow, self.user.GetWindowThreadProcessId
+            front.restype = w.HWND
+            owner.argtypes = (w.HWND, c.POINTER(w.DWORD))
+            owner.restype = w.DWORD
+            return read_foreground(front, owner)
+        except (AttributeError, OSError, c.ArgumentError):
+            return None
+
+    def send(self, *inputs):
+        arr = (INPUT * len(inputs))(*inputs)
+        if self.user.SendInput(len(inputs), arr, c.sizeof(INPUT)) != len(inputs):
+            raise ValueError("Windows no aceptó la entrada.")
+
+
+def _mouse(desk, flags, data=0):
+    i = INPUT()
+    i.type = 0
+    i.u.mi = MOUSEINPUT(0, 0, data, flags, 0, 0)
+    desk.send(i)
+
+
+def _key(desk, flags, vk, scan=0):
     i = INPUT()
     i.type = 1
     i.u.ki = KEYBDINPUT(vk, scan, flags, 0, 0)
-    _send(i)
+    desk.send(i)
 
 
-def _combo(keys):
-    raw = str(keys).strip()
-    parts = [p for p in raw.replace("+", " ").split() if p]
-    if not parts:
-        raise ValueError("Combinación vacía.")
-    vks = [_vk(p) for p in parts]
+def _combo(desk, vks):
     for vk in vks:
-        _key(0, vk)
-    time.sleep(0.04)
+        _key(desk, 0, vk)
+    desk.sleep(0.04)
     for vk in reversed(vks):
-        _key(0x2, vk)
+        _key(desk, 0x2, vk)
 
 
-def _type_text(text):
-    for ch in str(text):
+def _type_text(desk, text):
+    for ch in text:
         data = ch.encode("utf-16-le")
         for idx in range(0, len(data), 2):
             unit = int.from_bytes(data[idx:idx + 2], "little")
@@ -96,51 +297,124 @@ def _type_text(text):
             up = INPUT()
             up.type = 1
             up.u.ki = KEYBDINPUT(0, unit, 0x4 | 0x2, 0, 0)
-            _send(down, up)
+            desk.send(down, up)
 
 
-def act(a):
+def _place(desk, rect, x, y):
+    """Lleva el puntero al punto y comprueba que Windows lo dejó ahí: pedirlo no demuestra que se aplicó."""
+    if not desk.move(x, y):
+        raise ValueError(STUCK)
+    now = desk.cursor()
+    if not now or abs(now[0] - x) > 1 or abs(now[1] - y) > 1 or not inside(rect, now[0], now[1]):
+        raise ValueError(STUCK)
+
+
+def check(a):
+    """Una acción bien formada, lista para ejecutar, o ValueError. No toca nada."""
+    if not isinstance(a, dict):
+        raise ValueError("Acción no válida.")
     t = a.get("t")
+    if t in POINTER:
+        x, y = a.get("x"), a.get("y")
+        if type(x) is not int or type(y) is not int:
+            raise ValueError("Coordenadas no válidas.")
+        if t == "move":
+            return {"t": t, "x": x, "y": y}
+        return {"t": t, "x": x, "y": y, "right": a.get("button") == "right",
+                "count": max(1, min(2, int(a.get("count") or 1)))}
+    if t == "type":
+        return {"t": t, "text": str(a.get("text", ""))}
+    if t == "key":
+        return {"t": t, "vks": _vks(a.get("keys", ""))}
+    if t == "scroll":
+        return {"t": t, "dy": notches(a.get("dy"))}
+    if t == "wait":
+        return {"t": t, "seconds": max(0.0, min(10.0, float(a.get("ms", 100)) / 1000.0))}
+    raise ValueError("Acción desconocida: " + str(t))
+
+
+def perform(desk, a, rect):
+    t = a["t"]
     if t == "move":
-        u.SetCursorPos(int(a["x"]), int(a["y"]))
+        _place(desk, rect, a["x"], a["y"])
     elif t == "click":
-        x, y = int(a["x"]), int(a["y"])
-        button = a.get("button") or "left"
-        count = max(1, min(2, int(a.get("count") or 1)))
-        u.SetCursorPos(x, y)
-        time.sleep(0.05)
-        down, up = (RIGHTDOWN, RIGHTUP) if button == "right" else (LEFTDOWN, LEFTUP)
-        for _ in range(count):
-            _mouse(down)
-            time.sleep(0.02)
-            _mouse(up)
-            time.sleep(0.06)
+        _place(desk, rect, a["x"], a["y"])
+        desk.sleep(0.05)
+        down, up = (RIGHTDOWN, RIGHTUP) if a["right"] else (LEFTDOWN, LEFTUP)
+        for _ in range(a["count"]):
+            _mouse(desk, down)
+            desk.sleep(0.02)
+            _mouse(desk, up)
+            desk.sleep(0.06)
     elif t == "type":
-        _type_text(a.get("text", ""))
+        _type_text(desk, a["text"])
     elif t == "key":
-        _combo(a.get("keys", ""))
+        _combo(desk, a["vks"])
     elif t == "scroll":
-        dy = max(-32768, min(32767, int(a.get("dy") or 0)))
-        _mouse(WHEEL, dy * 120 if abs(dy) < 20 else dy)
+        # La rueda actúa donde está el puntero: si está en otra pantalla, desplazaría algo que Live no vio.
+        now = desk.cursor()
+        if not now or not inside(rect, now[0], now[1]):
+            raise ValueError(AWAY)
+        _mouse(desk, WHEEL, a["dy"] * WHEEL_DELTA)
     elif t == "wait":
-        time.sleep(max(0, min(10, float(a.get("ms", 100)) / 1000.0)))
-    else:
-        raise ValueError("Acción desconocida: " + str(t))
+        desk.sleep(a["seconds"])
+
+
+def run(data, desk):
+    """Valida el lote entero y solo entonces lo ejecuta, mirando la ventana activa antes de cada acción.
+
+    Devuelve cuántas acciones hizo y qué ventana quedó activa. {"probe": true} solo responde esto último.
+    """
+    if isinstance(data, dict) and data.get("probe") is True:
+        return {"focus": token(look(desk))}
+    actions = data.get("actions", []) if isinstance(data, dict) else None
+    if not isinstance(actions, list):
+        raise ValueError("JSON inválido")
+    plan = [check(a) for a in actions]
+    touches = any(a["t"] != "wait" for a in plan)
+    expect, own = data.get("expect"), data.get("own")
+    if touches and not (isinstance(expect, str) and expect.strip()):
+        raise ValueError(NO_EXPECT)
+    aware = desk.aware()  # antes de leer o usar cualquier coordenada
+    rect = None
+    if any(a["t"] in POINTER or a["t"] == "scroll" for a in plan):
+        if not aware:
+            raise ValueError(NOT_AWARE)
+        rect = screen_rect(data.get("screen"))
+        if not attached(rect, desk.monitors()):
+            raise ValueError(MOVED)
+        if any(a["t"] in POINTER and not inside(rect, a["x"], a["y"]) for a in plan):
+            raise ValueError(OUTSIDE)
+    acted = False
+    for done, a in enumerate(plan):
+        if a["t"] != "wait":
+            if acted:
+                desk.sleep(SETTLE)  # la acción anterior pudo abrir o cerrar una ventana
+            guard(desk, a, expect, own, done)
+            acted = True
+        perform(desk, a, rect)
+    if not touches:
+        return {"count": len(plan), "focus": None}
+    desk.sleep(SETTLE)
+    return {"count": len(plan), "focus": token(look(desk))}
 
 
 def main():
+    # La respuesta va en ASCII y la entrada se lee como bytes UTF-8: la página de códigos de la consola no interviene.
+    if sys.platform != "win32":
+        print(json.dumps({"ok": False, "error": "AirPilot Live solo funciona en Windows."}))
+        return
     try:
-        data = json.load(sys.stdin)
+        data = json.loads(sys.stdin.buffer.read())
     except Exception:
         print(json.dumps({"ok": False, "error": "JSON inválido"}))
         return
     try:
-        actions = data.get("actions", [])
-        for a in actions:
-            act(a)
-        print(json.dumps({"ok": True, "count": len(actions)}))
+        print(json.dumps(dict(run(data, Desk()), ok=True)))
+    except Refused as stop:
+        print(json.dumps({"ok": False, "code": stop.code, "count": stop.done, "error": str(stop)}))
     except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        print(json.dumps({"ok": False, "error": str(exc)}))
 
 
 if __name__ == "__main__":

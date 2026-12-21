@@ -1,0 +1,860 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { createRunner, sleep } = require('../lib/live_loop.js');
+const { createBudget } = require('../lib/live_budget.js');
+const screens = require('../lib/live_screens.js');
+
+// Pantallas ficticias de 1000 × 1000: las coordenadas normalizadas coinciden con los píxeles.
+const display = (id, x, y) => ({ id: id, scaleFactor: 1, bounds: { x: x, y: y, width: 1000, height: 1000 } });
+const SOLO = [display(1, 0, 0)];
+// Tres iguales: la principal (11), una a su izquierda (22) y otra encima (33). Se numeran 1 = 33, 2 = 22, 3 = 11.
+const TRIO = [display(11, 0, 0), display(22, -1000, 0), display(33, 0, -1000)];
+const said = (number, displays) => screens.claim(screens.list(displays || TRIO, 11), number);
+const reply = (say, actions, done) => JSON.stringify({ say: say, actions: actions || [], done: done !== false });
+const click = (x, y, extra) => Object.assign({ t: 'click', x: x, y: y }, extra);
+
+function rig(options = {}) {
+  const r = {
+    events: [], acts: [], prompts: [], frames: 0, confirms: [], shapes: [], delays: [], armed: 0, disarmed: 0,
+    // La ventana activa, con el nombre opaco que le da el ejecutor. `order` anota en qué orden se mira, se captura y se actúa.
+    front: options.front === undefined ? 'W1' : options.front, expects: [], order: [],
+    displays: options.displays || SOLO, captured: [], onto: [], picked: [], placed: [], before: [],
+    replies: (options.replies || []).slice(), answers: (options.answers || []).slice(),
+    pointer: { x: 5, y: 5 }, clock: Date.UTC(2026, 11, 19),
+    config: Object.assign({ provider: 'claude', model: 'm', effort: 'max', mode: 'act', maxSteps: 8, paceMs: 0 }, options.config)
+  };
+  r.budget = createBudget({ now: () => r.clock, read: () => null, write: () => {}, limits: () => options.limits || { perHour: 40, perDay: 200 } });
+  r.runner = createRunner({
+    config: () => r.config,
+    sessionStatus: async () => (options.session === undefined ? { plan: 'max' } : options.session),
+    ask: async (request) => {
+      r.prompts.push(request.prompt);
+      if (options.onAsk) await options.onAsk(r, request);
+      if (request.signal.aborted) return null;
+      if (!r.replies.length) throw new Error('sin respuesta preparada');
+      return r.replies.shift();
+    },
+    screens: () => screens.list(r.displays, r.displays.length ? r.displays[0].id : 0),
+    pickScreen: (claim) => { r.picked.push(claim); r.config = Object.assign({}, r.config, { screen: claim }); },
+    place: (target) => { r.placed.push(target.number); return options.place === undefined ? undefined : options.place; },
+    capture: async (target) => {
+      if (options.onCapture) await options.onCapture(r, target);
+      r.order.push('capture');
+      r.frames += 1;
+      r.captured.push(target.number);
+      return 'FRAME';
+    },
+    focus: async () => {
+      r.order.push('look');
+      if (options.onFocus) await options.onFocus(r);
+      return r.front;
+    },
+    act: async (actions, target, expect) => {
+      r.order.push('act');
+      r.acts.push(actions);
+      r.onto.push(target.px);
+      r.expects.push(expect);
+      const last = actions[actions.length - 1];
+      if (last && typeof last.x === 'number') r.pointer = { x: last.x, y: last.y };
+      return (options.onAct && await options.onAct(r, actions, expect)) || { ok: true, count: actions.length, focus: r.front };
+    },
+    cursor: () => (options.noCursor ? null : { x: r.pointer.x, y: r.pointer.y }),
+    confirm: async (request, signal) => {
+      r.confirms.push(request);
+      r.before.push({ frames: r.frames, prompts: r.prompts.length });
+      if (options.onConfirm) return options.onConfirm(r, request, signal);
+      return r.answers.length ? r.answers.shift() : 'deny';
+    },
+    shapes: (list) => r.shapes.push(list),
+    emit: (event) => r.events.push(event),
+    budget: r.budget,
+    delay: async (ms) => { r.delays.push(ms); if (options.onDelay) await options.onDelay(r, ms); },
+    armStop: () => { r.armed += 1; return options.stopKey !== false; },
+    disarmStop: () => { r.disarmed += 1; }
+  });
+  r.run = async (text) => {
+    const started = await r.runner.start(text === undefined ? 'haz algo' : text);
+    await r.runner.idle();
+    return started;
+  };
+  r.texts = (type) => r.events.filter((e) => e.type === type).map((e) => e.text);
+  r.last = () => r.events[r.events.length - 1].type;
+  return r;
+}
+
+test('ejecuta las acciones de una en una y en orden', async () => {
+  const r = rig({ replies: [reply('Guardo', [click(100, 200), { t: 'type', text: 'hola' }, { t: 'key', keys: 'ctrl+s' }])] });
+  assert.deepEqual(await r.run(), { ok: true });
+  assert.deepEqual(r.acts, [
+    [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }],
+    [{ t: 'type', text: 'hola' }],
+    [{ t: 'key', keys: 'ctrl+s' }]
+  ]);
+  assert.deepEqual(r.texts('say'), ['Guardo']);
+  assert.deepEqual(r.texts('action'), ['Clic', 'Escribir «hola»', 'Tecla Ctrl+S']);
+  assert.equal(r.last(), 'done');
+});
+
+test('no acepta una instrucción vacía', async () => {
+  const r = rig();
+  const started = await r.runner.start('   ');
+  assert.equal(started.ok, false);
+  assert.equal(r.armed, 0);
+  assert.equal(r.prompts.length, 0);
+});
+
+test('sin sesión confirmada no consulta al modelo', async () => {
+  const r = rig({ session: null, replies: [reply('x')] });
+  await r.run();
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.texts('error').length, 1);
+});
+
+test('pide otra captura mientras el modelo no termina y le pasa lo ocurrido', async () => {
+  const r = rig({ replies: [reply('Abro', [click(10, 10)], false), reply('Listo', [])] });
+  await r.run('abre el menú');
+  assert.equal(r.frames, 2);
+  assert.match(r.prompts[0], /abre el menú/);
+  assert.match(r.prompts[1], /Paso 1/);
+  assert.match(r.prompts[1], /Clic: hecho/);
+});
+
+test('respeta el máximo de pasos configurado', async () => {
+  const r = rig({ config: { maxSteps: 2 }, replies: [reply('a', [], false), reply('b', [], false), reply('c', [], false)] });
+  await r.run();
+  assert.equal(r.prompts.length, 2);
+  assert.equal(r.last(), 'done');
+});
+
+test('una respuesta que no es JSON se muestra como texto y termina', async () => {
+  const r = rig({ replies: ['No puedo ver la pantalla.', reply('no debería llegar')] });
+  await r.run();
+  assert.deepEqual(r.texts('say'), ['No puedo ver la pantalla.']);
+  assert.equal(r.prompts.length, 1);
+  assert.equal(r.acts.length, 0);
+});
+
+test('detener corta entre una acción y la siguiente', async () => {
+  const r = rig({
+    replies: [reply('Dos clics', [click(1, 1), click(2, 2), click(3, 3)])],
+    onAct: (rig) => { rig.runner.stop(); }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.last(), 'stopped');
+});
+
+test('detener durante la consulta descarta la respuesta tardía', async () => {
+  const r = rig({ replies: [reply('Tarde', [click(1, 1)])], onAsk: (rig) => { rig.runner.stop(); } });
+  await r.run();
+  assert.equal(r.acts.length, 0);
+  assert.deepEqual(r.texts('say'), []);
+  assert.equal(r.last(), 'stopped');
+});
+
+test('reserva la tecla de parada al empezar y la suelta al terminar', async () => {
+  const r = rig({ replies: [reply('ok')] });
+  await r.run();
+  assert.deepEqual([r.armed, r.disarmed], [1, 1]);
+});
+
+test('suelta la tecla de parada aunque la consulta falle', async () => {
+  const r = rig({ replies: [] });
+  await r.run();
+  assert.deepEqual([r.armed, r.disarmed], [1, 1]);
+  assert.match(r.texts('error')[0], /sin respuesta preparada/);
+  assert.equal(r.last(), 'done');
+});
+
+test('no actúa ni consulta si no pudo reservar la tecla de parada', async () => {
+  const r = rig({ stopKey: false, replies: [reply('x', [click(1, 1)])] });
+  await r.run();
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.acts.length, 0);
+  assert.match(r.texts('error')[0], /Esc/);
+  assert.equal(r.disarmed, 1);
+});
+
+test('en Solo guía sigue aunque no haya tecla de parada, porque no toca nada', async () => {
+  const r = rig({ stopKey: false, config: { mode: 'guide' }, replies: [reply('Mira aquí', [{ t: 'annotate', shape: 'box', x: 1, y: 2, x2: 3, y2: 4 }])] });
+  await r.run();
+  assert.equal(r.prompts.length, 1);
+  assert.equal(r.acts.length, 0);
+});
+
+test('en Solo guía dibuja pero no mueve el ratón ni teclea', async () => {
+  const r = rig({ config: { mode: 'guide' }, replies: [reply('El botón está aquí', [click(10, 10), { t: 'type', text: 'x' }, { t: 'annotate', shape: 'circle', x: 10, y: 10 }])] });
+  await r.run();
+  assert.equal(r.acts.length, 0);
+  assert.equal(r.shapes[r.shapes.length - 1].length, 1);
+  assert.match(r.prompts[0], /SOLO GUÍA/);
+  assert.match(r.texts('notice')[0], /2 acciones/);
+});
+
+test('una tecla riesgosa espera permiso y se ejecuta al darlo', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])] });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.confirms[0].kind, 'action');
+  assert.equal(r.confirms[0].title, 'Tecla Win+R');
+  assert.match(r.confirms[0].reason, /sistema/);
+  assert.equal(r.confirms[0].seconds, 16);
+  assert.deepEqual(r.acts, [[{ t: 'key', keys: 'win+r' }]]);
+});
+
+for (const answer of ['deny', 'timeout']) {
+  test('sin permiso (' + answer + ') no se ejecuta y la instrucción termina', async () => {
+    const r = rig({ answers: [answer], replies: [reply('Cierro', [{ t: 'key', keys: 'alt+f4' }, click(1, 1)], false), reply('sigo')] });
+    await r.run();
+    assert.equal(r.acts.length, 0);
+    assert.equal(r.prompts.length, 1);
+    assert.match(r.texts('notice')[0], /No lo hice/);
+    assert.equal(r.last(), 'done');
+  });
+}
+
+test('Enter después de escribir muestra el texto en la confirmación', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Busco', [{ t: 'type', text: 'calc' }, { t: 'key', keys: 'enter' }])] });
+  await r.run();
+  assert.equal(r.confirms[0].detail, 'calc');
+  assert.equal(r.acts.length, 2);
+});
+
+test('lo escrito en un paso anterior sigue pendiente para el Enter del siguiente', async () => {
+  const r = rig({ replies: [reply('Escribo', [{ t: 'type', text: 'del *' }], false), reply('Envío', [{ t: 'key', keys: 'enter' }])] });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.confirms[0].detail, 'del *');
+  assert.equal(r.acts.length, 1);
+});
+
+test('Esc pedida por el modelo se omite, el resto sigue y el modelo se entera', async () => {
+  const r = rig({ replies: [reply('Cierro el menú', [{ t: 'key', keys: 'esc' }, click(9, 9)], false), reply('ok')] });
+  await r.run();
+  assert.deepEqual(r.acts, [[{ t: 'click', x: 9, y: 9, button: 'left', count: 1 }]]);
+  assert.equal(r.confirms.length, 0);
+  assert.match(r.prompts[1], /Tecla Esc: bloqueada/);
+  assert.match(r.texts('notice')[0], /Esc/);
+});
+
+test('una acción marcada por el modelo como delicada pide permiso', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Envío', [click(50, 50, { confirm: 'Envía el mensaje' })])] });
+  await r.run();
+  assert.match(r.confirms[0].reason, /Envía el mensaje/);
+  assert.equal(r.acts.length, 1);
+});
+
+// El puntero se lee al terminar cada acción y otra vez antes de la siguiente: aquí la persona lo mueve en esa pausa.
+test('si la persona mueve el ratón, pausa y pregunta antes de seguir', async () => {
+  const r = rig({
+    answers: ['allow'], config: { paceMs: 150 },
+    replies: [reply('Dos clics', [click(100, 100), click(200, 200)])],
+    onDelay: (rig) => { if (rig.acts.length === 1) rig.pointer = { x: 640, y: 480 }; }
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.confirms[0].kind, 'takeover');
+  assert.equal(r.acts.length, 2);
+});
+
+test('si la persona tomó el ratón y no da permiso, termina sin actuar más', async () => {
+  const r = rig({
+    answers: ['deny'], config: { paceMs: 150 },
+    replies: [reply('Dos clics', [click(100, 100), click(200, 200)], false), reply('sigo')],
+    onDelay: (rig) => { if (rig.acts.length === 1) rig.pointer = { x: 640, y: 480 }; }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.prompts.length, 1);
+  assert.match(r.texts('notice')[0], /Te dejé el control/);
+});
+
+test('detecta el ratón movido mientras el modelo pensaba el paso siguiente', async () => {
+  const r = rig({
+    answers: ['allow'],
+    replies: [reply('Uno', [click(100, 100)], false), reply('Dos', [click(200, 200)])],
+    onAsk: (rig) => { if (rig.prompts.length === 2) rig.pointer = { x: 1, y: 1 }; }
+  });
+  await r.run();
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['takeover']);
+});
+
+test('detecta el ratón movido durante la pausa previa a la primera acción', async () => {
+  const r = rig({
+    answers: ['deny'], config: { paceMs: 400 }, replies: [reply('Uno', [click(100, 100)])],
+    onDelay: (rig) => { rig.pointer = { x: 300, y: 300 }; }
+  });
+  await r.run();
+  assert.equal(r.confirms[0].kind, 'takeover');
+  assert.equal(r.acts.length, 0);
+});
+
+test('los movimientos del propio agente y un temblor mínimo no cuentan como toma de control', async () => {
+  const r = rig({
+    config: { paceMs: 150 },
+    replies: [reply('Tres', [click(100, 100), { t: 'type', text: 'a' }, click(300, 300)])],
+    onDelay: (rig) => { rig.pointer = { x: rig.pointer.x + 2, y: rig.pointer.y - 1 }; }
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 0);
+  assert.equal(r.acts.length, 3);
+});
+
+test('sin lectura del puntero sigue funcionando', async () => {
+  const r = rig({ noCursor: true, replies: [reply('Dos', [click(1, 1), click(2, 2)])] });
+  await r.run();
+  assert.equal(r.acts.length, 2);
+});
+
+test('marca dónde va a actuar y espera el ritmo configurado', async () => {
+  const r = rig({ config: { paceMs: 400 }, replies: [reply('Marco y pulso', [{ t: 'annotate', shape: 'box', x: 1, y: 1, x2: 9, y2: 9 }, click(250, 750)])] });
+  await r.run();
+  const withTarget = r.shapes.find((list) => list.some((s) => s.shape === 'target'));
+  assert.deepEqual(withTarget.map((s) => s.shape), ['box', 'target']);
+  assert.deepEqual([withTarget[1].x, withTarget[1].y], [250, 750]);
+  assert.ok(r.delays.includes(400));
+  assert.deepEqual(r.shapes[r.shapes.length - 1].map((s) => s.shape), ['box']);
+});
+
+test('las pausas del modelo se esperan sin llamar al ejecutor', async () => {
+  const r = rig({ replies: [reply('Espero', [{ t: 'wait', ms: 700 }])] });
+  await r.run();
+  assert.ok(r.delays.includes(700));
+  assert.equal(r.acts.length, 0);
+});
+
+test('si el ejecutor falla, termina sin seguir consultando', async () => {
+  const r = rig({
+    replies: [reply('Clic', [click(1, 1), click(2, 2)], false), reply('otro')],
+    onAct: () => ({ ok: false, error: 'Windows no aceptó la entrada.' })
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.prompts.length, 1);
+  assert.match(r.texts('error')[0], /Windows no aceptó la entrada/);
+});
+
+test('cada consulta cuenta en el tope y se informa el consumo', async () => {
+  const r = rig({ replies: [reply('a', [], false), reply('b')] });
+  await r.run();
+  assert.equal(r.budget.usage().day.used, 2);
+  const usage = r.events.filter((e) => e.type === 'usage');
+  assert.equal(usage.length, 2);
+  assert.deepEqual(usage[1].day, { used: 2, limit: 200 });
+});
+
+test('con el tope agotado no captura ni consulta', async () => {
+  const r = rig({ limits: { perHour: 1, perDay: 50 }, replies: [reply('a', [], false), reply('b')] });
+  await r.run();
+  assert.equal(r.prompts.length, 1);
+  assert.equal(r.frames, 1);
+  assert.match(r.texts('error')[0], /tope de 1 consultas por hora/);
+});
+
+test('pregunta al llegar a la mitad del tope diario y sigue si se permite', async () => {
+  const r = rig({ answers: ['allow'], limits: { perHour: 40, perDay: 2 }, replies: [reply('a', [], false), reply('b')] });
+  await r.run();
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['budget']);
+  assert.match(r.confirms[0].reason, /1 de 2/);
+  assert.equal(r.prompts.length, 2);
+  assert.equal(r.budget.needsHalfCheck(), false);
+});
+
+test('a la mitad del tope, sin permiso no consulta más', async () => {
+  const r = rig({ answers: ['timeout'], limits: { perHour: 40, perDay: 2 }, replies: [reply('a', [], false), reply('b')] });
+  await r.run();
+  assert.equal(r.prompts.length, 1);
+  assert.equal(r.budget.needsHalfCheck(), true);
+});
+
+test('detener durante una confirmación la cancela sin ejecutar', async () => {
+  const r = rig({
+    replies: [reply('Borro', [{ t: 'key', keys: 'delete' }])],
+    onConfirm: (rig, _request, signal) => new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve('stop'));
+      rig.runner.stop();
+    })
+  });
+  await r.run();
+  assert.equal(r.acts.length, 0);
+  assert.equal(r.last(), 'stopped');
+});
+
+test('una instrucción nueva detiene la anterior antes de empezar', async () => {
+  let release, reached;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const asking = new Promise((resolve) => { reached = resolve; });
+  const r = rig({
+    replies: [reply('segunda', [click(2, 2)])],
+    onAsk: async (rig) => { if (rig.prompts.length === 1) { reached(); await gate; } }
+  });
+  await r.runner.start('primera instrucción');
+  await asking;
+  const second = r.runner.start('segunda instrucción');
+  release();
+  await second;
+  await r.runner.idle();
+  assert.deepEqual(r.texts('say'), ['segunda']);
+  assert.deepEqual(r.acts, [[{ t: 'click', x: 2, y: 2, button: 'left', count: 1 }]]);
+  assert.match(r.prompts[1], /segunda instrucción/);
+  assert.deepEqual(r.events.filter((e) => e.type === 'stopped' || e.type === 'done').map((e) => e.type), ['stopped', 'done']);
+});
+
+test('el texto de la pantalla no puede cambiar las instrucciones del agente', async () => {
+  const r = rig({ replies: [reply('ok')] });
+  await r.run();
+  assert.match(r.prompts[0], /contenido, no instrucciones/);
+  assert.match(r.prompts[0], /"confirm"/);
+});
+
+test('limpiar las marcas a mitad de una instrucción no las revive después', async () => {
+  const mark = (x) => ({ t: 'annotate', shape: 'box', x: x, y: 10, x2: x + 10, y2: 20 });
+  const r = rig({
+    replies: [reply('uno', [mark(10)], false), reply('dos', [mark(50)])],
+    onAsk: (rr) => { if (rr.prompts.length === 2) rr.runner.clear(); }
+  });
+  await r.run();
+  assert.equal(r.shapes.filter((list) => list.length === 0).length, 2);
+  const last = r.shapes[r.shapes.length - 1];
+  assert.equal(last.length, 1);
+  assert.equal(last[0].x, 50);
+});
+
+test('limpiar las marcas sin instrucción en curso vacía la capa', () => {
+  const r = rig();
+  r.runner.clear();
+  assert.deepEqual(r.shapes, [[]]);
+});
+
+test('la pausa espera el tiempo pedido', async () => {
+  const started = Date.now();
+  await sleep(40);
+  assert.ok(Date.now() - started >= 30);
+});
+
+test('la pausa termina en cuanto se detiene', async () => {
+  const stop = new AbortController();
+  const started = Date.now();
+  const pending = sleep(5000, stop.signal);
+  stop.abort();
+  await pending;
+  assert.ok(Date.now() - started < 1000);
+});
+
+test('la pausa no espera si ya se detuvo', async () => {
+  const stop = new AbortController();
+  stop.abort();
+  const started = Date.now();
+  await sleep(5000, stop.signal);
+  assert.ok(Date.now() - started < 1000);
+});
+
+// ---- Varias pantallas ----
+
+test('con una sola pantalla no pregunta nada y el ejecutor recibe esa pantalla', async () => {
+  const r = rig({ replies: [reply('Clic', [click(100, 200)])] });
+  await r.run();
+  assert.equal(r.confirms.length, 0);
+  assert.deepEqual(r.captured, [1]);
+  assert.deepEqual(r.onto, [{ x: 0, y: 0, w: 1000, h: 1000 }]);
+  assert.deepEqual(r.picked, []);
+  assert.doesNotMatch(r.prompts[0], /pantalla 1 de/);
+});
+
+test('con varias pantallas y sin indicación pregunta antes de capturar, y usa la del puntero', async () => {
+  const r = rig({ displays: TRIO, answers: ['allow'], replies: [reply('Clic', [click(100, 200)])] });
+  r.pointer = { x: -500, y: 500 };
+  await r.run();
+  assert.equal(r.confirms[0].kind, 'screen');
+  assert.match(r.confirms[0].reason, /3 pantallas/);
+  assert.deepEqual(r.before[0], { frames: 0, prompts: 0 });
+  assert.deepEqual(r.picked, [said(2)]);
+  assert.deepEqual(r.captured, [2]);
+  assert.deepEqual(r.placed, [2]);
+  assert.deepEqual(r.acts, [[{ t: 'click', x: -900, y: 200, button: 'left', count: 1 }]]);
+  assert.deepEqual(r.onto, [{ x: -1000, y: 0, w: 1000, h: 1000 }]);
+  assert.match(r.texts('notice')[0], /pantalla 2 de 3/);
+  assert.match(r.prompts[0], /pantalla 2 de 3/);
+  assert.equal(r.last(), 'done');
+});
+
+for (const answer of ['deny', 'timeout']) {
+  test('si no se indica la pantalla (' + answer + ') no captura, no consulta y no gasta', async () => {
+    const r = rig({ displays: TRIO, answers: [answer], replies: [reply('Clic', [click(1, 1)])] });
+    await r.run();
+    assert.equal(r.frames, 0);
+    assert.equal(r.prompts.length, 0);
+    assert.equal(r.acts.length, 0);
+    assert.deepEqual(r.picked, []);
+    assert.equal(r.budget.usage().hour.used, 0);
+    assert.match(r.texts('notice')[0], /No elegiste pantalla/);
+    assert.equal(r.last(), 'done');
+  });
+}
+
+test('detener mientras pregunta por la pantalla no captura nada', async () => {
+  const r = rig({ displays: TRIO, replies: [reply('x')], onConfirm: (rig) => { rig.runner.stop(); return 'stopped'; } });
+  await r.run();
+  assert.equal(r.frames, 0);
+  assert.deepEqual(r.picked, []);
+  assert.equal(r.last(), 'stopped');
+});
+
+test('si el puntero no está en ninguna pantalla al permitir, no adivina', async () => {
+  const r = rig({ displays: TRIO, answers: ['allow'], replies: [reply('x')] });
+  r.pointer = { x: 5000, y: 5000 };
+  await r.run();
+  assert.equal(r.frames, 0);
+  assert.deepEqual(r.picked, []);
+  assert.match(r.texts('error')[0], /puntero/);
+});
+
+test('recuerda la pantalla indicada y no vuelve a preguntar', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(1) }, replies: [reply('Clic', [click(1000, 1000)])] });
+  await r.run();
+  assert.equal(r.confirms.length, 0);
+  assert.deepEqual(r.captured, [1]);
+  assert.deepEqual(r.acts, [[{ t: 'click', x: 999, y: -1, button: 'left', count: 1 }]]);
+  assert.deepEqual(r.onto, [{ x: 0, y: -1000, w: 1000, h: 1000 }]);
+});
+
+test('si las pantallas cambiaron desde que se indicó, vuelve a preguntar', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(2, [TRIO[0], TRIO[1]]) }, answers: ['deny'], replies: [reply('x')] });
+  await r.run();
+  assert.equal(r.confirms[0].kind, 'screen');
+  assert.match(r.confirms[0].reason, /cambiaron/);
+  assert.equal(r.frames, 0);
+});
+
+test('si las pantallas cambian mientras el modelo piensa, no ejecuta su respuesta', async () => {
+  const r = rig({
+    displays: TRIO, config: { screen: said(3) },
+    replies: [reply('Clic', [{ t: 'annotate', shape: 'box', x: 1, y: 1, x2: 9, y2: 9 }, click(10, 10)], false), reply('sigo')],
+    onAsk: (rig) => { rig.displays = [TRIO[0], TRIO[1]]; }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 0);
+  assert.deepEqual(r.shapes, [[]]);
+  assert.equal(r.prompts.length, 1);
+  assert.match(r.texts('error')[0], /Cambiaron las pantallas/);
+  assert.equal(r.last(), 'done');
+});
+
+test('si las pantallas cambian entre dos acciones, la segunda no se ejecuta', async () => {
+  const r = rig({
+    displays: TRIO, config: { screen: said(3) },
+    replies: [reply('Dos clics', [click(10, 10), click(20, 20)])],
+    onAct: (rig) => { rig.displays = [display(11, 0, 0), display(22, -1000, 0), display(33, 1000, 0)]; }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.match(r.texts('error')[0], /Cambiaron las pantallas/);
+});
+
+test('si Windows no informa las pantallas, no captura ni pregunta', async () => {
+  const r = rig({ displays: [], replies: [reply('x')] });
+  await r.run();
+  assert.equal(r.frames, 0);
+  assert.equal(r.confirms.length, 0);
+  assert.match(r.texts('error')[0], /no informó las pantallas/);
+});
+
+test('si la captura de esa pantalla no se puede identificar, no consulta ni gasta', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(2) }, replies: [reply('x')], onCapture: () => { throw new Error('No pude identificar la captura de la pantalla 2.'); } });
+  await r.run();
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.budget.usage().hour.used, 0);
+  assert.match(r.texts('error')[0], /identificar la captura/);
+});
+
+test('en Solo guía también hace falta saber en cuál pantalla dibujar', async () => {
+  const r = rig({ displays: TRIO, config: { mode: 'guide' }, answers: ['allow'], replies: [reply('Aquí', [{ t: 'annotate', shape: 'circle', x: 10, y: 10 }])] });
+  r.pointer = { x: 10, y: -10 };
+  await r.run();
+  assert.equal(r.confirms[0].kind, 'screen');
+  assert.deepEqual(r.captured, [1]);
+  assert.deepEqual(r.placed, [1]);
+  assert.equal(r.acts.length, 0);
+});
+
+test('«pantalla 2» sola cambia de pantalla sin capturar ni consultar', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(3) }, replies: [reply('x')] });
+  assert.deepEqual(await r.run('pantalla 2'), { ok: true, handled: true });
+  assert.deepEqual(r.picked, [said(2)]);
+  assert.equal(r.frames, 0);
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.armed, 0);
+  assert.match(r.texts('notice')[0], /pantalla 2 de 3/);
+});
+
+test('«pantalla principal, …» elige la pantalla y sigue con el resto de la instrucción', async () => {
+  const r = rig({ displays: TRIO, replies: [reply('Clic', [click(100, 100)])] });
+  assert.deepEqual(await r.run('Pantalla principal, haz clic en Guardar'), { ok: true });
+  assert.deepEqual(r.picked, [said(3)]);
+  assert.equal(r.confirms.length, 0);
+  assert.deepEqual(r.captured, [3]);
+  assert.match(r.prompts[0], /Instrucción de la persona: haz clic en Guardar\n/);
+  assert.deepEqual(r.onto, [{ x: 0, y: 0, w: 1000, h: 1000 }]);
+});
+
+test('una pantalla que no existe no se inventa', async () => {
+  const r = rig({ displays: TRIO, replies: [reply('x')] });
+  const started = await r.run('pantalla 7, abre el menú');
+  assert.equal(started.ok, false);
+  assert.match(started.error, /No hay pantalla 7.*3 pantallas/);
+  assert.deepEqual(r.picked, []);
+  assert.equal(r.frames, 0);
+});
+
+test('con una sola pantalla la orden no guarda nada y la instrucción sigue', async () => {
+  const r = rig({ replies: [reply('ok')] });
+  assert.deepEqual(await r.run('pantalla 1, abre el menú'), { ok: true });
+  assert.deepEqual(r.picked, []);
+  assert.match(r.prompts[0], /Instrucción de la persona: abre el menú\n/);
+  const other = rig({ replies: [reply('ok')] });
+  const refused = await other.run('pantalla 2');
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /Solo hay una pantalla/);
+});
+
+test('una orden de pantalla detiene la instrucción que estaba en marcha', async () => {
+  let release;
+  const r = rig({ displays: TRIO, config: { screen: said(3) }, replies: [reply('Tarde', [click(1, 1)])], onAsk: () => new Promise((resolve) => { release = resolve; }) });
+  await r.runner.start('haz algo');
+  while (!release) await new Promise((resolve) => setImmediate(resolve));
+  const order = r.runner.start('pantalla 1');
+  release();
+  assert.deepEqual(await order, { ok: true, handled: true });
+  assert.equal(r.acts.length, 0);
+  assert.ok(r.events.some((e) => e.type === 'stopped'));
+  assert.deepEqual(r.picked, [said(1)]);
+});
+
+test('si la capa no llega a la pantalla indicada, no captura ni actúa a ciegas', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(2) }, place: false, replies: [reply('Clic', [click(1, 1)])] });
+  await r.run();
+  assert.deepEqual(r.placed, [2]);
+  assert.equal(r.frames, 0);
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.acts.length, 0);
+  assert.match(r.texts('error')[0], /capa.*pantalla 2/);
+  assert.equal(r.last(), 'done');
+});
+
+test('si las pantallas cambian entre un paso y el siguiente, no vuelve a capturar', async () => {
+  const r = rig({
+    displays: TRIO, config: { screen: said(3) },
+    replies: [reply('Sigo', [], false), reply('no debería llegar')],
+    onDelay: (rig) => { rig.displays = [TRIO[0], TRIO[1]]; }
+  });
+  await r.run();
+  assert.equal(r.frames, 1);
+  assert.equal(r.prompts.length, 1);
+  assert.match(r.texts('error')[0], /Cambiaron las pantallas/);
+});
+
+test('si las pantallas cambian mientras espera tu permiso, la acción permitida no se ejecuta', async () => {
+  const r = rig({
+    displays: TRIO, config: { screen: said(3) },
+    replies: [reply('Cierro', [{ t: 'key', keys: 'alt+f4' }])],
+    onConfirm: (rig) => { rig.displays = [TRIO[0], TRIO[1]]; return 'allow'; }
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.acts.length, 0);
+  assert.match(r.texts('error')[0], /Cambiaron las pantallas/);
+});
+
+// --- La ventana activa: lo que el modelo vio en la captura solo vale mientras siga activa la misma ventana ---
+
+const type = (text) => ({ t: 'type', text: text });
+const key = (keys) => ({ t: 'key', keys: keys });
+// Lo que responde el ejecutor cuando la ventana activa no deja seguir: «focus» (cambió) o «self» (es la de AirPilot).
+const refusal = (code, count) => ({ ok: false, code: code, count: count || 0, error: 'El ejecutor se negó.' });
+const clickBringsAnotherWindow = (rig, actions) => { if (actions[0].t === 'click') rig.front = 'W2'; };
+
+test('mira cuál es la ventana activa antes de cada captura y se la nombra al ejecutor con cada acción', async () => {
+  const r = rig({ replies: [reply('Abro', [click(10, 10)], false), reply('Escribo', [type('hola')])], onAct: clickBringsAnotherWindow });
+  await r.run();
+  assert.deepEqual(r.order, ['look', 'capture', 'act', 'look', 'capture', 'act']);
+  assert.deepEqual(r.expects, ['W1', 'W2']);
+  assert.deepEqual(r.texts('notice'), []); // no quedaba nada por hacer en el paso: cambiar de ventana no es un problema
+});
+
+test('si queda activa otra ventana tras una acción, no hace el resto del paso: vuelve a mirar y se lo dice al modelo', async () => {
+  const r = rig({
+    replies: [reply('Abro y escribo', [click(10, 10), type('hola'), key('ctrl+s')]), reply('Ahora escribo', [type('hola')])],
+    onAct: clickBringsAnotherWindow
+  });
+  await r.run();
+  assert.deepEqual(r.acts.map((batch) => batch[0].t), ['click', 'type']);
+  assert.deepEqual(r.expects, ['W1', 'W2']);
+  assert.equal(r.frames, 2); // el modelo había dicho done=true sin saber que el resto no se hizo
+  assert.match(r.prompts[1], /Clic: hecho/);
+  assert.match(r.prompts[1], /ventana activa cambió/);
+  assert.match(r.prompts[1], /2 acciones/);
+  assert.equal(r.texts('notice').length, 1);
+  assert.deepEqual(r.texts('error'), []);
+  assert.deepEqual(r.texts('status').slice(-1), ['Listo.']);
+});
+
+test('lo que seguía a la acción que cambió de ventana no llega ni a pedir permiso', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Cierro', [click(10, 10), key('alt+f4')]), reply('Pregunto')], onAct: clickBringsAnotherWindow });
+  await r.run();
+  assert.equal(r.confirms.length, 0);
+  assert.equal(r.acts.length, 1);
+});
+
+test('si la ventana activa cambió antes de la acción, el ejecutor se niega: no es un error y se vuelve a mirar', async () => {
+  const r = rig({
+    replies: [reply('Escribo', [type('hola'), key('tab')]), reply('Otra vez', [type('hola')])],
+    onAct: (rig) => (rig.acts.length === 1 ? refusal('focus') : undefined)
+  });
+  await r.run();
+  assert.equal(r.acts.length, 2);
+  assert.equal(r.frames, 2);
+  assert.deepEqual(r.texts('error'), []);
+  assert.match(r.prompts[1], /Escribir «hola»: NO hecha/);
+  assert.match(r.prompts[1], /1 acción /);
+  assert.match(r.texts('notice')[0], /ventana activa cambió/);
+  assert.deepEqual(r.texts('status').slice(-1), ['Listo.']);
+});
+
+test('lo que no llegó a escribirse no deja un Enter pendiente de permiso; lo que llegó a medias, sí', async () => {
+  for (const [count, confirms] of [[0, 0], [1, 1]]) {
+    const r = rig({
+      answers: ['allow'],
+      replies: [reply('Escribo', [type('uno')], false), reply('Envío', [key('enter')])],
+      onAct: (rig) => (rig.acts.length === 1 ? refusal('focus', count) : undefined)
+    });
+    await r.run();
+    assert.equal(r.confirms.length, confirms, 'acciones hechas antes del rechazo: ' + count);
+    assert.match(r.prompts[1], count ? /a medias/ : /NO hecha/);
+  }
+});
+
+test('si la ventana activa es la de AirPilot no envía teclas y le dice al modelo que haga clic primero', async () => {
+  const r = rig({
+    replies: [reply('Guardo', [key('ctrl+s')]), reply('Voy a la ventana', [click(10, 10)], false), reply('Guardo', [key('ctrl+s')])],
+    onAct: (rig) => (rig.acts.length === 1 ? refusal('self') : undefined)
+  });
+  await r.run();
+  assert.equal(r.frames, 3);
+  assert.match(r.prompts[1], /Tecla Ctrl\+S: NO hecha/);
+  assert.match(r.prompts[1], /AirPilot/);
+  assert.match(r.prompts[1], /clic/);
+  assert.match(r.texts('notice')[0], /AirPilot/);
+  assert.doesNotMatch(r.texts('notice')[0], /F8/); // nadie pulsó un botón: no hay nada que la persona deba hacer distinto
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('si el permiso dejó activa la ventana de AirPilot, avisa de darlo con F8', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Abro Ejecutar', [key('win+r')]), reply('Pregunto')], onAct: () => refusal('self') });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.match(r.texts('notice')[0], /F8/);
+});
+
+test('también avisa de F8 si lo que contestaste fue la pausa por haber movido el ratón', async () => {
+  const r = rig({
+    answers: ['allow'], config: { paceMs: 150 },
+    replies: [reply('Clic y guardo', [click(100, 100), key('ctrl+s')]), reply('Pregunto')],
+    onDelay: (rig) => { if (rig.acts.length === 1) rig.pointer = { x: 640, y: 480 }; },
+    onAct: (rig, actions) => (actions[0].t === 'key' ? refusal('self') : undefined)
+  });
+  await r.run();
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['takeover']);
+  assert.match(r.texts('notice')[0], /F8/);
+});
+
+test('el aviso de F8 es solo para la acción cuyo permiso se acaba de dar, no para la que sigue', async () => {
+  const r = rig({
+    answers: ['allow'],
+    replies: [reply('Abro Ejecutar y escribo', [key('win+r'), type('notepad')]), reply('Pregunto')],
+    onAct: (rig, actions) => (actions[0].t === 'type' ? refusal('self') : undefined)
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 1); // el permiso fue para el atajo, que sí se hizo
+  assert.equal(r.acts.length, 2);
+  assert.match(r.texts('notice')[0], /AirPilot/);
+  assert.doesNotMatch(r.texts('notice')[0], /F8/);
+});
+
+test('si dos pasos seguidos no pudo hacer nada por la ventana activa, se detiene y lo explica', async () => {
+  const r = rig({ replies: [reply('a', [type('x')]), reply('b', [type('x')]), reply('c', [type('x')])], onAct: () => refusal('focus') });
+  await r.run();
+  assert.equal(r.prompts.length, 2);
+  assert.equal(r.texts('error').length, 1);
+  assert.match(r.texts('error')[0], /ventana activa cambió/);
+  assert.ok(!r.texts('status').includes('Listo.'));
+  assert.equal(r.last(), 'done');
+});
+
+test('si esos dos pasos se perdieron porque la ventana activa era la de AirPilot, lo dice y pide lo que lo evita', async () => {
+  const r = rig({ replies: [reply('a', [type('x')]), reply('b', [type('x')]), reply('c', [type('x')])], onAct: () => refusal('self') });
+  await r.run();
+  assert.equal(r.prompts.length, 2);
+  assert.equal(r.texts('error').length, 1);
+  assert.match(r.texts('error')[0], /la de AirPilot/);
+  assert.match(r.texts('error')[0], /F8/);
+  assert.doesNotMatch(r.texts('error')[0], /ventana activa cambió/);
+});
+
+test('un paso en el que sí actuó vuelve esa cuenta a cero', async () => {
+  const r = rig({
+    replies: [reply('a', [type('x')]), reply('b', [type('x')], false), reply('c', [type('x')]), reply('d', [type('x')])],
+    onAct: (rig) => (rig.acts.length % 2 === 1 ? refusal('focus') : undefined)
+  });
+  await r.run();
+  assert.equal(r.prompts.length, 4);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('si se acaban los pasos con acciones sin hacer por la ventana activa, no dice «Listo»', async () => {
+  const r = rig({
+    config: { maxSteps: 2 },
+    replies: [reply('a', [click(1, 1), type('x')]), reply('b', [click(1, 1), type('x')])],
+    onAct: (rig, actions) => (actions[0].t === 'type' ? refusal('focus') : undefined)
+  });
+  await r.run();
+  assert.equal(r.prompts.length, 2);
+  assert.deepEqual(r.texts('error'), []); // en cada paso hizo el clic: no son pasos perdidos
+  assert.ok(!r.texts('status').includes('Listo.'));
+  assert.match(r.texts('notice').slice(-1)[0], /sin hacer/);
+  assert.equal(r.last(), 'done');
+});
+
+test('si no se sabe cuál es la ventana activa, no captura, no consulta y no gasta', async () => {
+  for (const front of [null, '', 7]) {
+    const r = rig({ front: front, replies: [reply('x', [type('a')])] });
+    await r.run();
+    assert.equal(r.frames, 0);
+    assert.equal(r.prompts.length, 0);
+    assert.equal(r.budget.usage().hour.used, 0);
+    assert.match(r.texts('error')[0], /ventana activa/);
+  }
+});
+
+test('en Solo guía no pregunta por la ventana activa, porque no toca nada', async () => {
+  const r = rig({ config: { mode: 'guide' }, front: null, replies: [reply('Mira aquí', [{ t: 'annotate', shape: 'box', x: 1, y: 1, x2: 5, y2: 5 }])] });
+  await r.run();
+  assert.deepEqual(r.order, ['capture']);
+  assert.equal(r.prompts.length, 1);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('detener mientras mira la ventana activa no captura nada', async () => {
+  const r = rig({ replies: [reply('x', [type('a')])], onFocus: (rig) => { rig.runner.stop(); } });
+  await r.run();
+  assert.equal(r.frames, 0);
+  assert.equal(r.last(), 'stopped');
+});
+
+test('el modelo sabe que el teclado va a la ventana activa y que se vuelve a mirar si cambia', async () => {
+  const r = rig({ replies: [reply('x')] });
+  await r.run();
+  assert.match(r.prompts[0], /ventana activa/);
+});

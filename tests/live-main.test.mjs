@@ -1,0 +1,532 @@
+// Ensayo del cableado de AirPilot Live con un Electron de mentira.
+// Nada de esto toca el equipo: las ventanas, las teclas globales, la captura, el modelo y
+// PowerShell son dobles, y el ejecutor es un guion de prueba que solo anota lo que recibe.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { EventEmitter } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const Module = require('node:module');
+const realChildProcess = require('node:child_process');
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const mainPath = path.join(root, 'live_main.js');
+const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
+// Anota lo que recibe y responde como el ejecutor real: la ventana activa es la que diga front.txt, o ninguna si no existe.
+const EXECUTOR_STUB = [
+  'import json, os, sys',
+  'raw = sys.stdin.read()',
+  'backend = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)',
+  'with open(os.path.join(backend, "acts.log"), "a", encoding="utf-8") as log:',
+  '    log.write(raw + "\\n")',
+  'front = os.path.join(backend, "front.txt")',
+  'answer = {"ok": True, "focus": open(front, encoding="utf-8").read() if os.path.exists(front) else None}',
+  'data = json.loads(raw)',
+  'if not data.get("probe"):',
+  '    answer["count"] = len(data["actions"])',
+  'print(json.dumps(answer))',
+  ''
+].join('\n');
+
+let current = null;
+const loadModule = Module._load;
+Module._load = function (request, parent, isMain) {
+  if (current && parent && parent.filename === mainPath) {
+    if (request === 'electron') return current.electron;
+    if (request === './lib/subscriptions') return current.subs;
+    if (request === 'node:child_process') return current.childProcess;
+  }
+  return loadModule.call(this, request, parent, isMain);
+};
+
+const reply = (say, actions, done) => JSON.stringify({ say: say, actions: actions || [], done: done !== false });
+const screens = require('../lib/live_screens.js');
+// Pantallas ficticias de 1000 × 1000. Tres iguales: la principal (11), una a su izquierda (22) y otra encima (33);
+// se numeran 1 = 33, 2 = 22, 3 = 11.
+const display = (id, x, y) => ({ id: id, scaleFactor: 1, bounds: { x: x, y: y, width: 1000, height: 1000 } });
+const SOLO = [display(1, 0, 0)];
+const TRIO = [display(11, 0, 0), display(22, -1000, 0), display(33, 0, -1000)];
+const said = (number, displays, toPx) => screens.claim(screens.list(displays || TRIO, (displays || TRIO)[0].id, toPx), number);
+const jpeg = (id) => Buffer.from('jpeg-' + id).toString('base64');
+const ONE = { x: 0, y: 0, w: 1000, h: 1000 };
+
+function boot(t, options = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'airpilot-live-'));
+  const userData = path.join(tmp, 'userData');
+  const backend = path.join(tmp, 'backend');
+  fs.mkdirSync(userData);
+  fs.mkdirSync(path.join(backend, 'desktop'), { recursive: true });
+  fs.writeFileSync(path.join(backend, 'desktop', '__init__.py'), '');
+  fs.writeFileSync(path.join(backend, 'desktop', 'live_actions.py'), options.executor || EXECUTOR_STUB);
+  if (options.front !== null) fs.writeFileSync(path.join(backend, 'front.txt'), options.front || 'W1');
+  if (options.stored) fs.writeFileSync(path.join(userData, 'live-config.json'), JSON.stringify(options.stored));
+
+  const r = {
+    tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
+    pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
+    displays: options.displays || SOLO, screenEvents: {}
+  };
+
+  class FakeWindow {
+    constructor(config) {
+      this.config = config;
+      this.sent = [];
+      this.listeners = {};
+      this.destroyed = false;
+      this.visible = false;
+      this.webContents = { send: (channel, data) => this.sent.push({ channel: channel, data: data }), once: () => {} };
+      r.windows.push(this);
+    }
+    loadFile(file) { this.file = file; }
+    on(name, listener) { this.listeners[name] = listener; }
+    once(name, listener) { this.listeners[name] = listener; }
+    isDestroyed() { return this.destroyed; }
+    isVisible() { return this.visible; }
+    hide() { this.visible = false; }
+    showInactive() { this.visible = true; }
+    setIgnoreMouseEvents() {}
+    setAlwaysOnTop() {}
+    setBounds(bounds) { if (!options.stuckOverlay) this.bounds = Object.assign({}, bounds); }
+    getBounds() { return this.bounds || { x: this.config.x, y: this.config.y, width: this.config.width, height: this.config.height }; }
+    destroy() { this.destroyed = true; }
+  }
+
+  r.electron = {
+    BrowserWindow: FakeWindow,
+    ipcMain: { handle: (channel, handler) => r.handlers.set(channel, handler) },
+    screen: {
+      getAllDisplays: () => { if (options.noDisplays) throw new Error('sin pantallas'); return r.displays; },
+      getPrimaryDisplay: () => r.displays[0],
+      getCursorScreenPoint: () => ({ x: r.pointer.x, y: r.pointer.y }),
+      on: (name, listener) => { r.screenEvents[name] = listener; }
+    },
+    desktopCapturer: {
+      getSources: async () => {
+        r.captures += 1;
+        return r.displays.map((d) => ({
+          display_id: options.unlabeled ? '' : String(d.id),
+          thumbnail: { isEmpty: () => false, toJPEG: () => Buffer.from('jpeg-' + d.id) }
+        }));
+      }
+    },
+    app: { getPath: () => userData, quit: () => { r.quits += 1; } },
+    globalShortcut: {
+      register: (key, press) => { if (r.taken.has(key) || r.shortcuts.has(key)) return false; r.shortcuts.set(key, press); return true; },
+      unregister: (key) => { r.shortcuts.delete(key); }
+    }
+  };
+  if (options.toPx) r.electron.screen.dipToScreenRect = (_window, rect) => options.toPx(rect);
+  r.subs = {
+    sessionStatus: async () => (options.session === undefined ? { plan: 'max' } : options.session),
+    ask: async (request) => {
+      r.asks.push(request);
+      if (!r.replies.length) throw new Error('sin respuesta preparada');
+      return r.replies.shift();
+    }
+  };
+  // Solo el ejecutor de prueba se lanza de verdad; cualquier otro programa (PowerShell incluido) es un doble.
+  r.childProcess = {
+    spawn: (command, args, spawnOptions) => {
+      if (command === PYTHON && spawnOptions && spawnOptions.cwd === backend) return realChildProcess.spawn(command, args, spawnOptions);
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = () => { child.killed = true; child.emit('close', null); };
+      const entry = {
+        command: command, args: args, child: child,
+        finish: (stdout, stderr) => {
+          if (stdout) child.stdout.emit('data', Buffer.from(stdout));
+          if (stderr) child.stderr.emit('data', Buffer.from(stderr));
+          child.emit('close', 0);
+        }
+      };
+      if (command === 'powershell.exe') r.ps.push(entry); else r.foreign.push(entry);
+      if (options.voice) setImmediate(() => options.voice(entry));
+      return child;
+    }
+  };
+
+  current = r;
+  delete require.cache[mainPath];
+  r.live = require(mainPath);
+  r.live.open({ backendDir: () => backend, pythonExe: () => PYTHON, backendEnv: () => process.env });
+  r.panel = r.windows.find((w) => String(w.config.webPreferences.preload).endsWith('live_preload.js'));
+  r.overlay = r.windows.find((w) => String(w.config.webPreferences.preload).endsWith('overlay_preload.js'));
+  r.invoke = (channel, ...args) => r.handlers.get(channel)({}, ...args);
+  r.events = (type) => r.panel.sent.filter((m) => m.channel === 'live:event' && (!type || m.data.type === type)).map((m) => m.data);
+  r.texts = (type) => r.events(type).map((e) => e.text);
+  r.lastEvent = () => { const all = r.events(); return all.length ? all[all.length - 1].type : ''; };
+  r.overlaySent = (channel) => r.overlay.sent.filter((m) => m.channel === channel).map((m) => m.data);
+  r.stored = () => JSON.parse(fs.readFileSync(path.join(userData, 'live-config.json'), 'utf8'));
+  // Todo lo que recibió el ejecutor, en orden; `acts` son solo las acciones: qué hacer y en qué pantalla.
+  r.sent = () => {
+    const file = path.join(backend, 'acts.log');
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((text) => JSON.parse(text)) : [];
+  };
+  r.acts = () => r.sent().filter((data) => data.actions).map((data) => ({ actions: data.actions, screen: data.screen }));
+  r.until = async (what, check) => {
+    const limit = Date.now() + 8000;
+    while (!check()) {
+      if (Date.now() > limit) throw new Error('No ocurrió a tiempo: ' + what + '. Eventos: ' + JSON.stringify(r.events().map((e) => e.type + ':' + (e.text || ''))));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  r.finished = () => r.until('terminar la instrucción', () => ['done', 'stopped'].includes(r.lastEvent()));
+  r.asked = () => r.until('la pregunta de permiso', () => r.events('confirm').some((e) => e.request));
+  r.question = () => r.events('confirm').filter((e) => e.request).pop().request;
+  t.after(() => {
+    try { r.live.close(); } catch { /* ya cerrado */ }
+    current = null;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  return r;
+}
+
+test('abre la ventana y la capa sin reservar ninguna tecla', async (t) => {
+  const r = boot(t);
+  assert.ok(r.panel && r.overlay);
+  assert.equal(r.overlay.config.focusable, false);
+  assert.equal(r.shortcuts.size, 0);
+  for (const channel of ['live:getConfig', 'live:setConfig', 'live:start', 'live:stop', 'live:clear', 'live:confirm', 'live:usage', 'live:voice', 'live:voiceCheck', 'live:screens']) {
+    assert.ok(r.handlers.has(channel), channel);
+  }
+  assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } });
+});
+
+test('una tecla del sistema espera tu F8 antes de llegar al ejecutor', async (t) => {
+  const r = boot(t, { replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])] });
+  assert.deepEqual(await r.invoke('live:start', 'abre ejecutar'), { ok: true });
+  await r.asked();
+  const question = r.question();
+  assert.equal(question.title, 'Tecla Win+R');
+  assert.equal(question.kind, 'action');
+  assert.equal(question.key, true);
+  assert.deepEqual(r.overlaySent('overlay:prompt').pop(), question);
+  assert.deepEqual([...r.shortcuts.keys()].sort(), ['Escape', 'F8']);
+  assert.deepEqual(r.acts(), []);
+  r.shortcuts.get('F8')();
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.acts(), [{ actions: [{ t: 'key', keys: 'win+r' }], screen: ONE }]);
+  assert.deepEqual(r.texts('action'), ['Tecla Win+R']);
+  assert.equal(r.shortcuts.size, 0);
+  assert.equal(r.overlaySent('overlay:prompt').pop(), null);
+  assert.equal(r.events('confirm').pop().request, null);
+  assert.deepEqual((await r.invoke('live:usage')).hour, { used: 1, limit: 40 });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(r.userData, 'live-usage.json'), 'utf8')).stamps.length, 1);
+});
+
+test('Esc detiene mientras espera el permiso y no llega nada al ejecutor', async (t) => {
+  const r = boot(t, { replies: [reply('Cierro', [{ t: 'key', keys: 'alt+f4' }])] });
+  await r.invoke('live:start', 'cierra la ventana');
+  await r.asked();
+  r.shortcuts.get('Escape')();
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+  assert.deepEqual(r.acts(), []);
+  assert.equal(r.shortcuts.size, 0);
+});
+
+test('la ventana puede negar el permiso, y una respuesta vieja no cuenta', async (t) => {
+  const r = boot(t, { replies: [reply('Borro', [{ t: 'key', keys: 'delete' }])] });
+  await r.invoke('live:start', 'borra eso');
+  await r.asked();
+  const id = r.question().id;
+  assert.deepEqual(await r.invoke('live:confirm', { id: id + 7, allow: true }), { ok: false });
+  assert.deepEqual(await r.invoke('live:confirm', 'sí'), { ok: false });
+  assert.equal(r.shortcuts.has('F8'), true);
+  assert.deepEqual(await r.invoke('live:confirm', { id: id, allow: false }), { ok: true });
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.match(r.texts('notice').join(' '), /No lo hice/);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('las acciones corrientes pasan de una en una, con la marca de destino antes del clic', async (t) => {
+  const r = boot(t, { stored: { paceMs: 150 }, replies: [reply('Escribo', [{ t: 'click', x: 100, y: 200 }, { t: 'type', text: 'hola' }])] });
+  await r.invoke('live:start', 'escribe hola');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.acts(), [
+    { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }], screen: ONE },
+    { actions: [{ t: 'type', text: 'hola' }], screen: ONE }
+  ]);
+  const targets = r.overlaySent('overlay:shapes').filter((list) => list.some((shape) => shape.shape === 'target'));
+  assert.equal(targets.length, 1);
+  assert.deepEqual([targets[0][0].x, targets[0][0].y], [100, 200]);
+  assert.equal(r.events('confirm').length, 0);
+  assert.equal(r.events('frame').length, 1);
+});
+
+test('en Solo guía nada llega al ejecutor y no hace falta la tecla Esc', async (t) => {
+  const r = boot(t, {
+    taken: ['Escape'], stored: { mode: 'guide' },
+    replies: [reply('Pulsa aquí', [{ t: 'annotate', shape: 'box', x: 10, y: 10, x2: 50, y2: 50 }, { t: 'click', x: 30, y: 30 }])]
+  });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.acts(), []);
+  assert.match(r.asks[0].prompt, /MODO SOLO GUÍA/);
+  assert.match(r.texts('notice').join(' '), /Solo guía/);
+  assert.equal(r.overlaySent('overlay:shapes').pop()[0].shape, 'box');
+});
+
+test('si no puede reservar Esc, no consulta ni actúa', async (t) => {
+  const r = boot(t, { taken: ['Escape'], replies: [reply('Clic', [{ t: 'click', x: 1, y: 1 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /Esc/);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.captures, 0);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('guarda los ajustes corregidos y los vuelve a leer', async (t) => {
+  const r = boot(t, { stored: { provider: 'codex', mode: 'libre', limits: { perHour: 3 } } });
+  assert.deepEqual(await r.invoke('live:getConfig'), {
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null
+  });
+  const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, admin: true });
+  assert.deepEqual(saved, {
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null
+  });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8')), saved);
+  assert.deepEqual((await r.invoke('live:usage')).day, { used: 0, limit: 9 });
+});
+
+test('el tope por hora corta antes de capturar otra vez', async (t) => {
+  const r = boot(t, { stored: { limits: { perHour: 1 } }, replies: [reply('Listo', []), reply('Otra', [])] });
+  await r.invoke('live:start', 'primera');
+  await r.finished();
+  assert.equal(r.captures, 1);
+  await r.invoke('live:start', 'segunda');
+  await r.until('el aviso del tope', () => r.texts('error').length > 0);
+  await r.until('terminar la segunda', () => r.events().filter((e) => e.type === 'done').length === 2);
+  assert.match(r.texts('error')[0], /tope de 1 consultas por hora/);
+  assert.equal(r.captures, 1);
+  assert.equal(r.asks.length, 1);
+});
+
+test('limpiar marcas vacía la capa', async (t) => {
+  const r = boot(t);
+  assert.deepEqual(await r.invoke('live:clear'), { ok: true });
+  assert.deepEqual(r.overlaySent('overlay:shapes').pop(), []);
+});
+
+test('el dictado pide español y explica el micrófono silenciado', async (t) => {
+  const r = boot(t, { voice: (ps) => ps.finish(JSON.stringify({ ok: false, code: 'muted', device: 'Mic de prueba' }) + '\r\n') });
+  const result = await r.invoke('live:voice');
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'muted');
+  assert.match(result.error, /Mic de prueba.*silenciado/);
+  assert.equal(r.ps.length, 1);
+  assert.deepEqual(r.ps[0].args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']);
+  assert.ok(r.ps[0].args[5].endsWith('listen.ps1') && fs.existsSync(r.ps[0].args[5]));
+  assert.deepEqual(r.ps[0].args.slice(6), ['-Language', 'es']);
+  assert.match(r.texts('status').join(' '), /habla en español/);
+});
+
+test('el dictado entrega la frase en el idioma elegido y avisa si conviene revisarla', async (t) => {
+  const r = boot(t, { stored: { voiceLanguage: 'en' }, voice: (ps) => ps.finish(JSON.stringify({ ok: true, text: 'open notepad', confidence: 0.41, language: 'en-US' }) + '\n') });
+  assert.deepEqual(await r.invoke('live:voice'), { ok: true, text: 'open notepad', language: 'en-US', review: true });
+  assert.deepEqual(r.ps[0].args.slice(6), ['-Language', 'en']);
+});
+
+test('no abre dos dictados a la vez', async (t) => {
+  const r = boot(t);
+  const first = r.invoke('live:voice');
+  await r.until('el primer dictado', () => r.ps.length === 1);
+  const second = await r.invoke('live:voice');
+  assert.equal(second.ok, false);
+  assert.equal(second.code, 'busy');
+  assert.equal(r.ps.length, 1);
+  r.ps[0].finish(JSON.stringify({ ok: false, code: 'no_speech', language: 'es-ES' }) + '\n');
+  assert.equal((await first).code, 'no_speech');
+  const third = r.invoke('live:voice');
+  await r.until('el tercer dictado', () => r.ps.length === 2);
+  r.ps[1].finish('');
+  assert.equal((await third).code, 'error');
+});
+
+test('si PowerShell no arranca, lo dice', async (t) => {
+  const r = boot(t, { voice: (ps) => ps.child.emit('error', new Error('spawn powershell.exe ENOENT')) });
+  const result = await r.invoke('live:voice');
+  assert.equal(result.ok, false);
+  assert.match(result.error, /No se pudo iniciar el dictado/);
+});
+
+test('la comprobación del micrófono no dicta y devuelve el aviso', async (t) => {
+  const check = { ok: true, check: true, found: true, device: 'Mic de prueba', muted: true, volume: 100, recognizers: ['en-US'], language: null, helper: null };
+  const r = boot(t, { voice: (ps) => ps.finish(JSON.stringify(check) + '\n') });
+  const result = await r.invoke('live:voiceCheck');
+  assert.deepEqual(r.ps[0].args.slice(6), ['-Language', 'es', '-Check']);
+  assert.equal(result.ok, true);
+  assert.match(result.warning, /Mic de prueba.*silenciado/);
+});
+
+test('cerrar la ventana detiene, suelta las teclas y cierra la capa', async (t) => {
+  const r = boot(t, { replies: [reply('Cierro', [{ t: 'key', keys: 'alt+f4' }])] });
+  await r.invoke('live:start', 'cierra');
+  await r.asked();
+  r.panel.destroyed = true;
+  r.panel.listeners.closed();
+  await r.until('soltar las teclas', () => r.shortcuts.size === 0);
+  assert.equal(r.overlay.destroyed, true);
+  assert.equal(r.quits, 1);
+  assert.deepEqual(r.acts(), []);
+});
+
+// ---- Varias pantallas ----
+
+test('con una sola pantalla la ventana no ofrece elegir y la capa la cubre', async (t) => {
+  const r = boot(t);
+  assert.deepEqual(await r.invoke('live:screens'), { screens: [], selected: null });
+  assert.deepEqual(r.overlay.getBounds(), { x: 0, y: 0, width: 1000, height: 1000 });
+});
+
+test('con varias pantallas captura la indicada y el ejecutor recibe sus límites', async (t) => {
+  const r = boot(t, { displays: TRIO, stored: { screen: said(2) }, replies: [reply('Clic', [{ t: 'click', x: 100, y: 200 }])] });
+  assert.deepEqual(r.overlay.getBounds(), { x: -1000, y: 0, width: 1000, height: 1000 });
+  assert.deepEqual(await r.invoke('live:screens'), {
+    screens: [{ number: 1, label: 'Pantalla 1' }, { number: 2, label: 'Pantalla 2' }, { number: 3, label: 'Pantalla 3 (principal)' }], selected: 2
+  });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.equal(r.events('confirm').length, 0);
+  assert.deepEqual(r.events('frame').map((e) => e.frame), [jpeg(22)]);
+  assert.equal(r.asks[0].frame, jpeg(22));
+  assert.match(r.asks[0].prompt, /pantalla 2 de 3/);
+  assert.deepEqual(r.acts(), [{ actions: [{ t: 'click', x: -900, y: 200, button: 'left', count: 1 }], screen: { x: -1000, y: 0, w: 1000, h: 1000 } }]);
+});
+
+test('sin pantalla indicada pregunta antes de capturar; F8 elige la del puntero y la recuerda', async (t) => {
+  const r = boot(t, { displays: TRIO, replies: [reply('Listo', [])] });
+  r.pointer = { x: 500, y: -500 };
+  await r.invoke('live:start', 'mira esto');
+  await r.asked();
+  assert.equal(r.question().kind, 'screen');
+  assert.equal(r.captures, 0);
+  assert.equal(r.asks.length, 0);
+  r.shortcuts.get('F8')();
+  await r.finished();
+  assert.deepEqual(r.stored().screen, said(1));
+  assert.deepEqual(r.events('frame').map((e) => e.frame), [jpeg(33)]);
+  assert.deepEqual(r.overlay.getBounds(), { x: 0, y: -1000, width: 1000, height: 1000 });
+  assert.equal(r.events('screens').pop().selected, 1);
+  assert.match(r.texts('notice').join(' '), /pantalla 1 de 3/);
+});
+
+test('sin contestar cuál pantalla no captura, no consulta y no gasta', async (t) => {
+  const r = boot(t, { displays: TRIO, replies: [reply('Listo', [])] });
+  await r.invoke('live:start', 'mira esto');
+  await r.asked();
+  assert.deepEqual(await r.invoke('live:confirm', { id: r.question().id, allow: false }), { ok: true });
+  await r.finished();
+  assert.equal(r.captures, 0);
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual((await r.invoke('live:usage')).hour, { used: 0, limit: 40 });
+  assert.equal(fs.existsSync(path.join(r.userData, 'live-config.json')), false);
+});
+
+test('«pantalla 3» escrita la guarda, lleva la capa y avisa al selector, sin capturar', async (t) => {
+  const r = boot(t, { displays: TRIO, stored: { screen: said(2) } });
+  assert.deepEqual(await r.invoke('live:start', 'pantalla 3'), { ok: true, handled: true });
+  assert.deepEqual(r.stored().screen, said(3));
+  assert.deepEqual(r.overlay.getBounds(), { x: 0, y: 0, width: 1000, height: 1000 });
+  assert.equal(r.events('screens').pop().selected, 3);
+  assert.equal(r.captures, 0);
+  assert.equal(r.shortcuts.size, 0);
+});
+
+test('si la captura no trae el identificador de la pantalla, no envía ninguna imagen', async (t) => {
+  const r = boot(t, { displays: TRIO, unlabeled: true, stored: { screen: said(2) }, replies: [reply('Listo', [])] });
+  await r.invoke('live:start', 'mira esto');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /identificar la captura de la pantalla 2/);
+  assert.equal(r.events('frame').length, 0);
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual((await r.invoke('live:usage')).hour, { used: 0, limit: 40 });
+});
+
+test('al cambiar las pantallas, la indicada deja de valer y se vuelve a preguntar', async (t) => {
+  const r = boot(t, { displays: TRIO, stored: { screen: said(2) }, replies: [reply('Listo', [])] });
+  for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) assert.equal(typeof r.screenEvents[name], 'function', name);
+  r.displays = [TRIO[0], TRIO[1]];
+  r.screenEvents['display-removed']();
+  const panel = r.events('screens').pop();
+  assert.equal(panel.selected, null);
+  assert.equal(panel.screens.length, 2);
+  await r.invoke('live:start', 'mira esto');
+  await r.asked();
+  assert.equal(r.question().kind, 'screen');
+  assert.match(r.question().reason, /cambiaron/);
+  assert.equal(r.captures, 0);
+  r.shortcuts.get('Escape')();
+  await r.finished();
+});
+
+test('usa la conversión de Windows a píxeles cuando existe', async (t) => {
+  // Escalas mixtas inventadas: la segunda pantalla mide 800 × 600 puntos y 1200 × 900 píxeles, pegada a la primera.
+  const mixed = [display(1, 0, 0), { id: 2, scaleFactor: 1.5, bounds: { x: 1000, y: 0, width: 800, height: 600 } }];
+  const toPx = (rect) => (rect.x === 1000 ? { x: 1000, y: 0, width: 1200, height: 900 } : rect);
+  const r = boot(t, { displays: mixed, toPx: toPx, stored: { screen: said(2, mixed, toPx) }, replies: [reply('Clic', [{ t: 'click', x: 1000, y: 1000 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.deepEqual(r.acts(), [{ actions: [{ t: 'click', x: 2199, y: 899, button: 'left', count: 1 }], screen: { x: 1000, y: 0, w: 1200, h: 900 } }]);
+  assert.deepEqual(r.overlay.getBounds(), { x: 1000, y: 0, width: 800, height: 600 });
+});
+
+test('si la capa no llega a la pantalla indicada, no captura ni actúa', async (t) => {
+  const r = boot(t, { displays: TRIO, stuckOverlay: true, replies: [reply('Clic', [{ t: 'click', x: 1, y: 1 }])] });
+  assert.deepEqual(await r.invoke('live:start', 'pantalla 2, haz clic'), { ok: true });
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /capa.*pantalla 2/);
+  assert.equal(r.captures, 0);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('si Electron no informa las pantallas, no captura ni actúa', async (t) => {
+  const r = boot(t, { noDisplays: true, replies: [reply('Clic', [{ t: 'click', x: 1, y: 1 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /no informó las pantallas/);
+  assert.equal(r.captures, 0);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('antes de capturar pregunta al ejecutor por la ventana activa y se la devuelve con cada acción, con su propio proceso', async (t) => {
+  const r = boot(t, { replies: [reply('Clic', [{ t: 'click', x: 100, y: 200 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.sent(), [
+    { probe: true },
+    { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }], screen: ONE, expect: 'W1', own: process.pid }
+  ]);
+});
+
+test('si el ejecutor no sabe cuál es la ventana activa, o falla, no captura ni consulta', async (t) => {
+  const failing = ['import json, sys', 'sys.stdin.read()', 'print(json.dumps({"ok": False, "focus": "W1", "error": "no"}))', ''].join('\n');
+  for (const options of [{ front: null }, { executor: failing }, { executor: 'print("{}")\n' }, { executor: 'raise SystemExit(3)\n' }]) {
+    const r = boot(t, Object.assign({ replies: [reply('Clic', [{ t: 'click', x: 100, y: 200 }])] }, options));
+    await r.invoke('live:start', 'haz clic');
+    await r.finished();
+    assert.equal(r.captures, 0);
+    assert.equal(r.asks.length, 0);
+    assert.match(r.texts('error')[0], /ventana activa/);
+    r.live.close();
+  }
+});
+
+test('en Solo guía no se le pregunta nada al ejecutor', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Mira', [{ t: 'annotate', shape: 'box', x: 10, y: 10, x2: 50, y2: 50 }])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.deepEqual(r.sent(), []);
+});

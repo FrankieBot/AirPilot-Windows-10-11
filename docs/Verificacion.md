@@ -30,6 +30,87 @@ Si editas la interfaz, vuelve a generar el archivo portátil con `python -B offl
 | Tareas y capa de navegador | 14 casos | Edición y pausa, acciones no permitidas, cancelación tardía, formas, deshacer, zoom, giro y liberación del ratón. |
 | Revisión manual | Adicional | Se comprobó en navegador el tablero, la nota por texto, ocultar y reunir, el rechazo de una orden no admitida, la confirmación previa, la parada, el giro 3D, la entrada de voz ficticia y el marcador de la pantalla de ejemplo. En la versión 0.2 se mantuvieron tres marcas al cambiar del editor ficticio al bloc y se comprobó que el campo de abajo seguía aceptando texto. Se probó una pausa tras el primer paso de cuatro, se sustituyeron los tres restantes por una nota y se creó una sola vez. En 0.3 se ensayó Codex con imagen ficticia y marcador, Claude sin imagen y el cambio Fable/Opus. Se canceló y reabrió el formulario, se confirmó que ambas casillas empezaban vacías y se verificó que el contexto de Codex no aparecía al cambiar a Claude. |
 
+## AirPilot Live · frenos y dictado (19 de diciembre de 2026)
+
+Rama de trabajo sobre `main` (`7c68544`). AirPilot Live no tenía pruebas. Este cambio separa su lógica en módulos sin Electron (`lib/live_policy.js`, `lib/live_budget.js`, `lib/live_loop.js`, `lib/live_confirm.js`, `lib/live_config.js`, `lib/voice.js`) y deja `live_main.js` como cableado.
+
+```powershell
+npm run test:node
+python -B -m unittest discover -s tests
+```
+
+Resultado en un contenedor Linux con Node 22 y Python 3.13: **177 pruebas de JavaScript** (29 anteriores y 148 nuevas) y **72 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo nuevo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Reglas de acciones | 28 | Teclas del sistema, cerrar, borrar, Enter después de escribir o pegar, texto de varias líneas, marca del modelo, Esc y F8 reservadas, modo Solo guía y límites de tamaño. Lógica pura. |
+| Tope de consumo | 14 | Ventanas de una hora y de un día, mitad del tope, límites inválidos y archivo dañado. Reloj y archivo simulados. |
+| Bucle de Live | 41 | Una acción por llamada al ejecutor, corte al detener, pausa al mover el ratón, permiso concedido, negado y vencido, tope, modo guía, respuestas inválidas y tardías. Modelo, captura, ratón y ejecutor simulados. |
+| Permiso con F8 | 10 | Una pregunta a la vez, vencimiento, cancelación, F8 ocupada y respuestas viejas. Teclas y relojes simulados. |
+| Ajustes | 7 | Valores inválidos conservan el anterior; topes parciales. |
+| Dictado | 24 | Argumentos del guion, lectura de cada respuesta (frase, frase dudosa, silenciado, sin micrófono, sin reconocedor, sin señal, salida rota) y avisos. No ejecuta PowerShell. |
+| Cableado del proceso principal | 16 | `live_main.js` cargado con un Electron, un cliente de IA y un PowerShell ficticios: Esc global, F8, tope, permiso y dictado. El ejecutor es un sustituto que solo anota lo que recibe. |
+| Contrato de páginas | 8 | Cada elemento, función y canal que usa una parte existe en la otra; el texto del modelo nunca se escribe como HTML. Lee archivos; no abre un navegador. |
+
+Además se abrieron `live.html` y `overlay.html` en Chromium con un puente ficticio (36 comprobaciones con un guion aparte que no forma parte del repositorio): ajustes, medidor, aviso del micrófono, pregunta de permiso con texto hostil mostrado como texto, y la marca de destino.
+
+**Comprobado en Windows.** Solo la lectura previa del dictado (`scripts/listen.ps1 -Check`), en Windows 10 con PowerShell 5.1: compila su lector de audio, devuelve el nombre, el silencio y el volumen del micrófono predeterminado y la lista de reconocedores, sin abrir el micrófono. En el equipo de prueba solo existe el reconocedor `en-US`, así que el dictado en español responde «falta el reconocedor» hasta que se instale uno.
+
+**Sin comprobar.** La aplicación Electron real, el registro de Esc y F8 como teclas globales, la capa con la pregunta sobre aplicaciones reales, el ejecutor de acciones en Windows con el ritmo nuevo, el dictado con micrófono (en cualquier idioma), la detección de «sin señal» y cualquier consulta a un modelo. Todo eso necesita autorización y una corrida en Windows.
+
+## AirPilot Live · varias pantallas, rueda y DPI (20 de diciembre de 2026)
+
+Mismo punto de partida y misma rama. Tres fallos reproducidos primero con una prueba y corregidos después:
+
+1. **Solo la pantalla principal.** Live capturaba la principal en cada paso y el ejecutor recibía coordenadas de esa pantalla, hubiera las que hubiera. Ahora la regla está en `lib/live_screens.js` (sin Electron): con una pantalla no se pregunta nada; con varias vale solo la que indicó la persona y solo mientras la disposición siga igual. Un tamaño, una forma o un puesto en una lista no se aceptan como identidad. Si falta la indicación o las pantallas cambiaron, Live pregunta (puntero y F8, la orden `pantalla N` o el selector de la ventana) y, sin respuesta, no captura, no consulta y no gasta del tope. La capa se mueve a la pantalla elegida, la captura se reconoce por su identificador y no por su orden, y cada punto del modelo se convierte a píxeles físicos de esa pantalla, con orígenes negativos incluidos. El último valor de la escala del modelo (1000) cae ahora en el último píxel de la pantalla y no en el primero de la vecina.
+2. **Contrato de la rueda.** El aviso al modelo decía «120 = una muesca», JavaScript recortaba a ±30 y Python multiplicaba según el tamaño del número. Ahora hay una sola definición: `dy` son muescas, positivo sube, entero entre −10 y 10. JavaScript redondea y recorta a ese rango lo que diga el modelo y descarta lo que no sea un número; el ejecutor multiplica por 120 una vez y rechaza cualquier valor fuera del contrato. Las dos suites leen los mismos casos de `tests/live-contract.json`.
+3. **Ejecutor sin DPI declarado.** `desktop/live_actions.py` usaba coordenadas sin declarar su modo de DPI. Ahora lo declara al empezar, lee de vuelta que Windows lo aplicó y, si no puede confirmarlo, se niega a mover el ratón o la rueda. Además comprueba que la pantalla recibida coincide con un monitor conectado y solo con uno (±2 px), valida el lote completo antes de la primera acción, rechaza puntos fuera de esa pantalla, confirma con una lectura que el puntero quedó donde se pidió antes de hacer clic y no usa la rueda si el puntero está en otra pantalla. Lee la entrada como UTF-8 y responde en ASCII para no depender de la página de códigos de la consola.
+
+La regla de identidad es la misma del apartado de monitores de AirPilot Clásico, que sigue en una rama aparte sin fusionar. Aquí se reescribió para Live en vez de copiar esos archivos; cuando ambas ramas estén en `main`, el ejecutor puede usar la lectura de monitores común.
+
+Resultado en el mismo contenedor Linux (Node 22, Python 3.13): **234 pruebas de JavaScript** (177 anteriores y 57 nuevas) y **100 de Python** (72 anteriores y 28 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. Los escritorios de las pruebas son ficticios y ninguno reproduce un equipo real.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Pantallas de Live (nuevo) | 18 | Numeración por filas, disposición con escala, indicación válida y vencida, dos pantallas iguales, pantalla bajo el puntero, captura reconocida por identificador, órdenes `pantalla N`, `pantalla principal` y `screen N`, y datos dudosos que dejan la lista vacía. Lógica pura. |
+| Reglas de acciones | 31 (antes 28) | Casos compartidos de la rueda y del punto, orígenes negativos y el último píxel. |
+| Bucle de Live | 62 (antes 41) | Pregunta de pantalla concedida, negada y vencida sin captura ni consumo; orden `pantalla N` sola y con instrucción; número inexistente; capa que no llega a la pantalla; cambio de pantallas entre pasos y mientras se espera un permiso; el ejecutor recibe la pantalla capturada. Pantallas, capa, captura y ejecutor simulados. |
+| Permiso con F8 | 11 (antes 10) | La pregunta de pantalla usa el mismo mecanismo y el mismo vencimiento. |
+| Ajustes | 8 (antes 7) | La pantalla indicada se guarda solo si es válida y se puede borrar. |
+| Cableado del proceso principal | 26 (antes 16) | Electron ficticio con varias pantallas: la capa se mueve y se verifica, la captura se elige por identificador y, si no se puede, no se envía imagen; el ejecutor recibe el rectángulo físico; la elección se guarda; los cambios de pantallas se avisan a la ventana. |
+| Contrato de páginas | 11 (antes 8) | Selector de pantalla, su canal y la pregunta de pantalla en la ventana y en la capa. |
+| Ejecutor de acciones (nuevo, Python) | 28 | Escritorio simulado sin llamadas a Windows: DPI declarado antes de todo y verificado, negativa sin DPI confirmado, casos compartidos del punto y de la rueda, puntos en la pantalla vecina, lote validado antes de actuar, pantalla ausente o ambigua, puntero que no quedó en su sitio, rueda con el puntero en otra pantalla, combinaciones de teclas, esperas con tope y entrada UTF-8 bajo otra página de códigos. |
+
+Además se alteró el código a propósito para comprobar que las pruebas lo detectan: 30 de 31 alteraciones hicieron fallar alguna prueba; la restante era equivalente (la regla que quitaba ya quedaba cubierta por otra). Y se abrieron `live.html` y `overlay.html` en Chromium con un puente ficticio (20 comprobaciones con un guion aparte que no forma parte del repositorio): el selector oculto con una pantalla y visible con varias, la orden que envía al escoger, y la pregunta de pantalla en la ventana y en la capa.
+
+**Sin comprobar en Windows (todo lo nativo de este cambio).** Las pantallas que informa Electron y su conversión a píxeles físicos, sobre todo con escalas distintas por monitor; que la ventana de la capa, transparente y de tamaño fijo, acepte moverse a otra pantalla; que el identificador de cada captura coincida con el de su pantalla; las llamadas de DPI y la lectura de monitores del ejecutor; la colocación del puntero y los clics en pantallas con coordenadas negativas; el efecto real de una muesca de rueda en cada aplicación; y la codificación de la entrada y la salida entre Electron y Python. Las llamadas a Electron y a Win32 se escribieron sin consultar documentación externa nueva y ninguna se ha ejecutado. Todo eso necesita autorización y una corrida en Windows con más de un monitor.
+
+## AirPilot Live · la ventana activa antes de actuar (21 de diciembre de 2026)
+
+Rama de trabajo sobre el cambio anterior (`bf7dc0d`), que todavía no está en `main`. Fallo reproducido primero con pruebas: el ejecutor de Live nunca miraba cuál era la ventana activa. El texto y las teclas van a la ventana que esté activa en ese instante, que puede no ser la de la captura: la persona cambió de ventana, saltó un aviso, una acción anterior del mismo paso abrió o cerró una ventana, o la activa es la propia ventana de Live porque la instrucción se escribió allí o se pulsó «Permitir».
+
+La regla, repartida en tres sitios:
+
+1. **Ejecutor (`desktop/live_actions.py`).** Una consulta `{"probe": true}` nombra la ventana activa con un texto opaco, `identificador:proceso`, sin título ni contenido. Cada lote que toca el ratón o el teclado debe traer en `expect` el nombre que había al capturar; sin él no se hace nada. Justo antes de cada acción se vuelve a leer la ventana activa (hasta tres lecturas, porque Windows puede no tener ninguna un instante): si no se sabe o ya no es la esperada, esa acción y las que siguen no se ejecutan y la respuesta lleva el código `focus` y cuántas sí se hicieron. Si la activa pertenece al proceso de AirPilot (`own`), los clics, el movimiento, la rueda y los atajos con la tecla Windows pasan, y el texto y las demás teclas se rechazan con el código `self`. Entre dos acciones del mismo lote y al final espera 0,1 s antes de leer; la respuesta dice qué ventana quedó activa.
+2. **Bucle (`lib/live_loop.js`).** En modo Actuar lee la ventana activa antes de cada captura, nunca después; si no la obtiene, no captura, no consulta y no gasta. Le pasa ese nombre al ejecutor con cada acción y no lo actualiza dentro del paso. Si el ejecutor se niega, o si tras una acción queda activa otra ventana y aún quedaban acciones, descarta el resto del paso (no llega ni a pedir permiso), se lo cuenta al modelo y vuelve a capturar; un «terminé» del modelo no vale con acciones descartadas. Dos pasos seguidos sin ninguna acción hecha por este motivo terminan la instrucción con una explicación. En «Solo guía» no se consulta nada. El aviso al modelo explica la regla y le pide terminar el paso cuando un clic vaya a activar otra ventana.
+3. **Cableado (`live_main.js`).** Solo enlaza la consulta y añade `expect` y el número de su propio proceso al lote.
+
+Se descartó seguir el lote cuando el cambio de ventana lo causó la propia acción de AirPilot: depende de tiempos que no se pueden medir aquí y dejaría teclear en una ventana que el modelo no vio.
+
+Resultado en el mismo contenedor Linux (Node 22, Python 3.13): **254 pruebas de JavaScript** (234 anteriores y 20 nuevas) y **116 de Python** (100 anteriores y 16 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Ejecutor de acciones (Python) | 44 (antes 28) | Ventana activa simulada: consulta sola, lote sin `expect`, otra ventana y mismo identificador con otro proceso, ventana desconocida tras tres lecturas, lectura que acierta a la segunda, teclado nunca a la ventana de AirPilot, atajos con la tecla Windows y puntero que sí pasan, lote de varias líneas que se corta donde cambió, orden de pausas y lecturas, respuesta con la ventana final y lectura con las dos llamadas de Win32 inyectadas. Ninguna llamada real a Windows. |
+| Bucle de Live | 79 (antes 62) | Orden de lectura, captura y acción; corte tras una acción que cambia de ventana y sin pedir permisos de lo descartado; negativas `focus` y `self` que no son errores; texto a medias; aviso de F8 solo para la acción recién permitida; tope de dos pasos perdidos y su reinicio; fin de pasos con acciones sin hacer; sin lectura no hay captura ni consumo; Solo guía sin consulta; parada durante la lectura; texto del aviso al modelo. Modelo, captura y ejecutor simulados. |
+| Cableado del proceso principal | 29 (antes 26) | Electron ficticio y un ejecutor sustituto que anota lo que recibe: primero la consulta y después el lote con `expect` y el proceso propio; si la consulta falla no hay captura ni consulta al modelo; Solo guía no llama al ejecutor. |
+
+Además se alteró el código a propósito: en la primera pasada 41 de 45 alteraciones hicieron fallar alguna prueba. Las cuatro restantes llevaron a añadir tres pruebas y a quitar una comprobación que nada usaba; en la pasada final las 44 alteraciones restantes se detectaron.
+
+**Costes y límites conocidos.** Cada cambio de ventana a mitad de un paso cuesta una captura y una consulta más. Una instrucción escrita en la ventana de Live empieza con esa ventana activa, así que el modelo debe hacer clic en la ventana de destino antes de teclear; evitarlo requiere que el panel de Live no tome la activación o la devuelva, y eso solo se puede decidir probando en Windows. El botón «Permitir» también deja activa la ventana de Live; F8 no debería (sin comprobar). La comprobación es por ventana, no por campo de texto. No distingue una ventana con privilegios elevados, que puede ignorar la entrada simulada. La pausa de 0,1 s es un valor inicial sin medir.
+
+**Sin comprobar en Windows (todo lo nativo de este cambio).** `GetForegroundWindow` y `GetWindowThreadProcessId` llamadas desde Python, y que el nombre resultante sea estable entre dos procesos del ejecutor; que las ventanas de Electron pertenezcan al proceso cuyo número se envía como `own`; que un clic simulado active la ventana de destino cuando la activa es la de Live; que F8 global no cambie la ventana activa; si 0,1 s basta para que Windows termine de cambiar de ventana; y el tiempo que añade una consulta más por paso. Estas llamadas se escribieron sin consultar documentación externa nueva y ninguna se ha ejecutado. Todo eso necesita autorización y una corrida en Windows.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
