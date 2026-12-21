@@ -188,7 +188,11 @@ function setup() {
     place: placeOverlay,
     capture: capture,
     // El ejecutor recibe la pantalla capturada y se niega a mover el puntero fuera de ella.
-    act: (actions, target) => runPython('desktop.live_actions', JSON.stringify({ actions: actions, screen: target.px })),
+    // La ventana activa la nombra el ejecutor con un texto opaco que aquí solo se devuelve: si no la sabe, Live no actúa.
+    focus: () => runPython('desktop.live_actions', JSON.stringify({ probe: true }))
+      .then((r) => (r && r.ok && typeof r.focus === 'string' && r.focus ? r.focus : null)),
+    act: (actions, target, expect) => runPython('desktop.live_actions',
+      JSON.stringify({ actions: actions, screen: target.px, expect: expect, own: process.pid })),
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,

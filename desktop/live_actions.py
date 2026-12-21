@@ -1,11 +1,17 @@
 """Entrada de ratón y teclado por SendInput para AirPilot Live (solo Windows).
 
-Lee de la entrada estándar {"actions": [...], "screen": {"x", "y", "w", "h"}}. `screen` es la
-pantalla que Live capturó, en píxeles físicos. Antes de leer o usar una coordenada el proceso
-se declara consciente del DPI por monitor y comprueba que esa pantalla sigue conectada tal
+Lee de la entrada estándar {"actions": [...], "screen": {"x", "y", "w", "h"}, "expect": "...", "own": N}.
+`screen` es la pantalla que Live capturó, en píxeles físicos. Antes de leer o usar una coordenada el
+proceso se declara consciente del DPI por monitor y comprueba que esa pantalla sigue conectada tal
 cual: un clic, un movimiento o un desplazamiento fuera de ella no se ejecuta. El
 desplazamiento llega en muescas de la rueda (positivo sube) y aquí, y solo aquí, se convierte
 a WHEEL_DELTA. El contrato compartido con lib/live_policy.js está en tests/live-contract.json.
+
+`expect` es la ventana que estaba activa cuando Live miró la pantalla, tal como la nombró una
+consulta {"probe": true}. Justo antes de cada acción se vuelve a leer: si ya no es esa, la acción
+y las que le siguen no se ejecutan, porque el teclado iría a una ventana que el modelo no vio.
+`own` es el proceso de AirPilot: mientras su ventana sea la activa no se envía teclado. El nombre
+de una ventana es "identificador:proceso"; no lleva título ni contenido y no se guarda.
 """
 import ctypes as c
 from ctypes import wintypes as w
@@ -17,7 +23,10 @@ MAX_SCROLL = 10    # muescas por acción: el mismo tope que lib/live_policy.js
 WHEEL_DELTA = 120  # lo que Windows entiende por una muesca
 EDGE = 2           # píxeles de tolerancia al reconocer la pantalla entre los monitores
 PER_MONITOR = 2    # DPI_AWARENESS_PER_MONITOR_AWARE
+LOOKS = 3          # veces que se pregunta por la ventana activa antes de darla por desconocida
+SETTLE = 0.1       # segundos que se le dan a Windows para cambiar de ventana tras una acción; sin medir en un equipo real
 POINTER = ("move", "click")
+KEYBOARD = ("type", "key")
 ULONG_PTR = c.c_size_t
 
 NOT_AWARE = ("Windows no confirmó que este proceso ve los píxeles reales de cada pantalla (DPI por monitor), "
@@ -29,6 +38,19 @@ OUTSIDE = "El punto queda fuera de la pantalla capturada, así que no toqué el 
 STUCK = "Windows no dejó el puntero en el punto pedido, así que no hice nada más."
 AWAY = ("El puntero no está en la pantalla en la que trabajo, así que no desplacé nada. "
         "Pide primero un clic en la ventana que quieres desplazar.")
+NO_EXPECT = "Falta la ventana que estaba activa cuando miré la pantalla, así que no toqué nada."
+UNKNOWN = "Windows no dijo cuál es la ventana activa, así que no seguí."
+CHANGED = "La ventana activa ya no es la que estaba cuando miré la pantalla, así que no seguí."
+MINE = "La ventana activa es la de AirPilot, así que no envié teclas."
+
+
+class Refused(ValueError):
+    """La ventana activa no deja seguir. `code` es "focus" (cambió o no se sabe) o "self" (es la de AirPilot);
+    `done` cuenta las acciones del lote que sí se hicieron antes."""
+
+    def __init__(self, code, message, done):
+        super().__init__(message)
+        self.code, self.done = code, done
 
 
 class MOUSEINPUT(c.Structure):
@@ -107,6 +129,47 @@ def monitors(user):
         raise ValueError(NO_MONITORS) from None
 
 
+def read_foreground(front, owner):
+    """La ventana activa como (identificador, proceso), o None, con las llamadas de Win32 inyectadas."""
+    handle = front()
+    if not handle:
+        return None
+    process = w.DWORD(0)
+    if not owner(handle, c.byref(process)) or not process.value:
+        return None
+    return (int(handle), int(process.value))
+
+
+def look(desk):
+    """Pregunta por la ventana activa. Windows puede no tener ninguna un instante, mientras una pierde la activación."""
+    for again in range(LOOKS):
+        if again:
+            desk.sleep(0.05)
+        found = desk.foreground()
+        if found:
+            return found
+    return None
+
+
+def token(found):
+    """El nombre opaco de una ventana: "identificador:proceso". Dos lecturas iguales son la misma ventana."""
+    return "%d:%d" % found if found else None
+
+
+def guard(desk, a, expect, own, done):
+    """Deja pasar la acción solo si la ventana activa sigue siendo la que Live vio. No toca nada."""
+    found = look(desk)
+    if not found:
+        raise Refused("focus", UNKNOWN, done)
+    if found[1] == own:
+        # El panel de AirPilot quedó delante (por ejemplo, al pulsar «Permitir»): un clic va al punto y un atajo
+        # con la tecla Windows lo atiende el sistema, pero el texto y las demás teclas caerían en el propio panel.
+        if a["t"] in KEYBOARD and WIN not in a.get("vks", ()):
+            raise Refused("self", MINE, done)
+    elif token(found) != expect:
+        raise Refused("focus", CHANGED, done)
+
+
 def screen_rect(value):
     """La pantalla capturada tal como la envía Live, como (izquierda, arriba, derecha, abajo)."""
     if not isinstance(value, dict):
@@ -134,12 +197,13 @@ def notches(value):
 
 
 LEFTDOWN, LEFTUP, RIGHTDOWN, RIGHTUP, WHEEL = 0x2, 0x4, 0x8, 0x10, 0x800
+WIN = 0x5B  # la tecla Windows: sus atajos los atiende el sistema, no la ventana activa
 
 TABLE = {"enter": 0x0D, "tab": 0x09, "esc": 0x1B, "escape": 0x1B, "space": 0x20,
          "backspace": 0x08, "delete": 0x2E, "del": 0x2E, "up": 0x26, "down": 0x28,
          "left": 0x25, "right": 0x27, "home": 0x24, "end": 0x23, "pageup": 0x21,
          "pagedown": 0x22, "ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10,
-         "win": 0x5B, "meta": 0x5B, "printscreen": 0x2C}
+         "win": WIN, "meta": WIN, "printscreen": 0x2C}
 
 
 def _vk(name):
@@ -183,6 +247,16 @@ class Desk:
     def cursor(self):
         point = w.POINT()
         return (point.x, point.y) if self.user.GetCursorPos(c.byref(point)) else None
+
+    def foreground(self):
+        try:
+            front, owner = self.user.GetForegroundWindow, self.user.GetWindowThreadProcessId
+            front.restype = w.HWND
+            owner.argtypes = (w.HWND, c.POINTER(w.DWORD))
+            owner.restype = w.DWORD
+            return read_foreground(front, owner)
+        except (AttributeError, OSError, c.ArgumentError):
+            return None
 
     def send(self, *inputs):
         arr = (INPUT * len(inputs))(*inputs)
@@ -287,11 +361,20 @@ def perform(desk, a, rect):
 
 
 def run(data, desk):
-    """Valida el lote entero y solo entonces lo ejecuta. Devuelve cuántas acciones hizo."""
+    """Valida el lote entero y solo entonces lo ejecuta, mirando la ventana activa antes de cada acción.
+
+    Devuelve cuántas acciones hizo y qué ventana quedó activa. {"probe": true} solo responde esto último.
+    """
+    if isinstance(data, dict) and data.get("probe") is True:
+        return {"focus": token(look(desk))}
     actions = data.get("actions", []) if isinstance(data, dict) else None
     if not isinstance(actions, list):
         raise ValueError("JSON inválido")
     plan = [check(a) for a in actions]
+    touches = any(a["t"] != "wait" for a in plan)
+    expect, own = data.get("expect"), data.get("own")
+    if touches and not (isinstance(expect, str) and expect.strip()):
+        raise ValueError(NO_EXPECT)
     aware = desk.aware()  # antes de leer o usar cualquier coordenada
     rect = None
     if any(a["t"] in POINTER or a["t"] == "scroll" for a in plan):
@@ -302,9 +385,18 @@ def run(data, desk):
             raise ValueError(MOVED)
         if any(a["t"] in POINTER and not inside(rect, a["x"], a["y"]) for a in plan):
             raise ValueError(OUTSIDE)
-    for a in plan:
+    acted = False
+    for done, a in enumerate(plan):
+        if a["t"] != "wait":
+            if acted:
+                desk.sleep(SETTLE)  # la acción anterior pudo abrir o cerrar una ventana
+            guard(desk, a, expect, own, done)
+            acted = True
         perform(desk, a, rect)
-    return len(plan)
+    if not touches:
+        return {"count": len(plan), "focus": None}
+    desk.sleep(SETTLE)
+    return {"count": len(plan), "focus": token(look(desk))}
 
 
 def main():
@@ -318,7 +410,9 @@ def main():
         print(json.dumps({"ok": False, "error": "JSON inválido"}))
         return
     try:
-        print(json.dumps({"ok": True, "count": run(data, Desk())}))
+        print(json.dumps(dict(run(data, Desk()), ok=True)))
+    except Refused as stop:
+        print(json.dumps({"ok": False, "code": stop.code, "count": stop.done, "error": str(stop)}))
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
 

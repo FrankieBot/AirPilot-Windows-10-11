@@ -16,12 +16,19 @@ const realChildProcess = require('node:child_process');
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const mainPath = path.join(root, 'live_main.js');
 const PYTHON = process.platform === 'win32' ? 'python' : 'python3';
+// Anota lo que recibe y responde como el ejecutor real: la ventana activa es la que diga front.txt, o ninguna si no existe.
 const EXECUTOR_STUB = [
   'import json, os, sys',
   'raw = sys.stdin.read()',
-  'with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "acts.log"), "a", encoding="utf-8") as log:',
+  'backend = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)',
+  'with open(os.path.join(backend, "acts.log"), "a", encoding="utf-8") as log:',
   '    log.write(raw + "\\n")',
-  'print(json.dumps({"ok": True, "count": len(json.loads(raw)["actions"])}))',
+  'front = os.path.join(backend, "front.txt")',
+  'answer = {"ok": True, "focus": open(front, encoding="utf-8").read() if os.path.exists(front) else None}',
+  'data = json.loads(raw)',
+  'if not data.get("probe"):',
+  '    answer["count"] = len(data["actions"])',
+  'print(json.dumps(answer))',
   ''
 ].join('\n');
 
@@ -54,7 +61,8 @@ function boot(t, options = {}) {
   fs.mkdirSync(userData);
   fs.mkdirSync(path.join(backend, 'desktop'), { recursive: true });
   fs.writeFileSync(path.join(backend, 'desktop', '__init__.py'), '');
-  fs.writeFileSync(path.join(backend, 'desktop', 'live_actions.py'), EXECUTOR_STUB);
+  fs.writeFileSync(path.join(backend, 'desktop', 'live_actions.py'), options.executor || EXECUTOR_STUB);
+  if (options.front !== null) fs.writeFileSync(path.join(backend, 'front.txt'), options.front || 'W1');
   if (options.stored) fs.writeFileSync(path.join(userData, 'live-config.json'), JSON.stringify(options.stored));
 
   const r = {
@@ -154,10 +162,12 @@ function boot(t, options = {}) {
   r.lastEvent = () => { const all = r.events(); return all.length ? all[all.length - 1].type : ''; };
   r.overlaySent = (channel) => r.overlay.sent.filter((m) => m.channel === channel).map((m) => m.data);
   r.stored = () => JSON.parse(fs.readFileSync(path.join(userData, 'live-config.json'), 'utf8'));
-  r.acts = () => {
+  // Todo lo que recibió el ejecutor, en orden; `acts` son solo las acciones: qué hacer y en qué pantalla.
+  r.sent = () => {
     const file = path.join(backend, 'acts.log');
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((text) => JSON.parse(text)) : [];
   };
+  r.acts = () => r.sent().filter((data) => data.actions).map((data) => ({ actions: data.actions, screen: data.screen }));
   r.until = async (what, check) => {
     const limit = Date.now() + 8000;
     while (!check()) {
@@ -488,4 +498,35 @@ test('si Electron no informa las pantallas, no captura ni actúa', async (t) => 
   assert.match(r.texts('error').join(' '), /no informó las pantallas/);
   assert.equal(r.captures, 0);
   assert.deepEqual(r.acts(), []);
+});
+
+test('antes de capturar pregunta al ejecutor por la ventana activa y se la devuelve con cada acción, con su propio proceso', async (t) => {
+  const r = boot(t, { replies: [reply('Clic', [{ t: 'click', x: 100, y: 200 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.sent(), [
+    { probe: true },
+    { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }], screen: ONE, expect: 'W1', own: process.pid }
+  ]);
+});
+
+test('si el ejecutor no sabe cuál es la ventana activa, o falla, no captura ni consulta', async (t) => {
+  const failing = ['import json, sys', 'sys.stdin.read()', 'print(json.dumps({"ok": False, "focus": "W1", "error": "no"}))', ''].join('\n');
+  for (const options of [{ front: null }, { executor: failing }, { executor: 'print("{}")\n' }, { executor: 'raise SystemExit(3)\n' }]) {
+    const r = boot(t, Object.assign({ replies: [reply('Clic', [{ t: 'click', x: 100, y: 200 }])] }, options));
+    await r.invoke('live:start', 'haz clic');
+    await r.finished();
+    assert.equal(r.captures, 0);
+    assert.equal(r.asks.length, 0);
+    assert.match(r.texts('error')[0], /ventana activa/);
+    r.live.close();
+  }
+});
+
+test('en Solo guía no se le pregunta nada al ejecutor', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Mira', [{ t: 'annotate', shape: 'box', x: 10, y: 10, x2: 50, y2: 50 }])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.deepEqual(r.sent(), []);
 });

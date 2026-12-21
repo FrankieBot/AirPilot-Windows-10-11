@@ -19,6 +19,8 @@ const click = (x, y, extra) => Object.assign({ t: 'click', x: x, y: y }, extra);
 function rig(options = {}) {
   const r = {
     events: [], acts: [], prompts: [], frames: 0, confirms: [], shapes: [], delays: [], armed: 0, disarmed: 0,
+    // La ventana activa, con el nombre opaco que le da el ejecutor. `order` anota en qué orden se mira, se captura y se actúa.
+    front: options.front === undefined ? 'W1' : options.front, expects: [], order: [],
     displays: options.displays || SOLO, captured: [], onto: [], picked: [], placed: [], before: [],
     replies: (options.replies || []).slice(), answers: (options.answers || []).slice(),
     pointer: { x: 5, y: 5 }, clock: Date.UTC(2026, 11, 19),
@@ -40,16 +42,24 @@ function rig(options = {}) {
     place: (target) => { r.placed.push(target.number); return options.place === undefined ? undefined : options.place; },
     capture: async (target) => {
       if (options.onCapture) await options.onCapture(r, target);
+      r.order.push('capture');
       r.frames += 1;
       r.captured.push(target.number);
       return 'FRAME';
     },
-    act: async (actions, target) => {
+    focus: async () => {
+      r.order.push('look');
+      if (options.onFocus) await options.onFocus(r);
+      return r.front;
+    },
+    act: async (actions, target, expect) => {
+      r.order.push('act');
       r.acts.push(actions);
       r.onto.push(target.px);
+      r.expects.push(expect);
       const last = actions[actions.length - 1];
       if (last && typeof last.x === 'number') r.pointer = { x: last.x, y: last.y };
-      return (options.onAct && await options.onAct(r, actions)) || { ok: true };
+      return (options.onAct && await options.onAct(r, actions, expect)) || { ok: true, count: actions.length, focus: r.front };
     },
     cursor: () => (options.noCursor ? null : { x: r.pointer.x, y: r.pointer.y }),
     confirm: async (request, signal) => {
@@ -656,4 +666,195 @@ test('si las pantallas cambian mientras espera tu permiso, la acción permitida 
   assert.equal(r.confirms.length, 1);
   assert.equal(r.acts.length, 0);
   assert.match(r.texts('error')[0], /Cambiaron las pantallas/);
+});
+
+// --- La ventana activa: lo que el modelo vio en la captura solo vale mientras siga activa la misma ventana ---
+
+const type = (text) => ({ t: 'type', text: text });
+const key = (keys) => ({ t: 'key', keys: keys });
+// Lo que responde el ejecutor cuando la ventana activa no deja seguir: «focus» (cambió) o «self» (es la de AirPilot).
+const refusal = (code, count) => ({ ok: false, code: code, count: count || 0, error: 'El ejecutor se negó.' });
+const clickBringsAnotherWindow = (rig, actions) => { if (actions[0].t === 'click') rig.front = 'W2'; };
+
+test('mira cuál es la ventana activa antes de cada captura y se la nombra al ejecutor con cada acción', async () => {
+  const r = rig({ replies: [reply('Abro', [click(10, 10)], false), reply('Escribo', [type('hola')])], onAct: clickBringsAnotherWindow });
+  await r.run();
+  assert.deepEqual(r.order, ['look', 'capture', 'act', 'look', 'capture', 'act']);
+  assert.deepEqual(r.expects, ['W1', 'W2']);
+  assert.deepEqual(r.texts('notice'), []); // no quedaba nada por hacer en el paso: cambiar de ventana no es un problema
+});
+
+test('si queda activa otra ventana tras una acción, no hace el resto del paso: vuelve a mirar y se lo dice al modelo', async () => {
+  const r = rig({
+    replies: [reply('Abro y escribo', [click(10, 10), type('hola'), key('ctrl+s')]), reply('Ahora escribo', [type('hola')])],
+    onAct: clickBringsAnotherWindow
+  });
+  await r.run();
+  assert.deepEqual(r.acts.map((batch) => batch[0].t), ['click', 'type']);
+  assert.deepEqual(r.expects, ['W1', 'W2']);
+  assert.equal(r.frames, 2); // el modelo había dicho done=true sin saber que el resto no se hizo
+  assert.match(r.prompts[1], /Clic: hecho/);
+  assert.match(r.prompts[1], /ventana activa cambió/);
+  assert.match(r.prompts[1], /2 acciones/);
+  assert.equal(r.texts('notice').length, 1);
+  assert.deepEqual(r.texts('error'), []);
+  assert.deepEqual(r.texts('status').slice(-1), ['Listo.']);
+});
+
+test('lo que seguía a la acción que cambió de ventana no llega ni a pedir permiso', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Cierro', [click(10, 10), key('alt+f4')]), reply('Pregunto')], onAct: clickBringsAnotherWindow });
+  await r.run();
+  assert.equal(r.confirms.length, 0);
+  assert.equal(r.acts.length, 1);
+});
+
+test('si la ventana activa cambió antes de la acción, el ejecutor se niega: no es un error y se vuelve a mirar', async () => {
+  const r = rig({
+    replies: [reply('Escribo', [type('hola'), key('tab')]), reply('Otra vez', [type('hola')])],
+    onAct: (rig) => (rig.acts.length === 1 ? refusal('focus') : undefined)
+  });
+  await r.run();
+  assert.equal(r.acts.length, 2);
+  assert.equal(r.frames, 2);
+  assert.deepEqual(r.texts('error'), []);
+  assert.match(r.prompts[1], /Escribir «hola»: NO hecha/);
+  assert.match(r.prompts[1], /1 acción /);
+  assert.match(r.texts('notice')[0], /ventana activa cambió/);
+  assert.deepEqual(r.texts('status').slice(-1), ['Listo.']);
+});
+
+test('lo que no llegó a escribirse no deja un Enter pendiente de permiso; lo que llegó a medias, sí', async () => {
+  for (const [count, confirms] of [[0, 0], [1, 1]]) {
+    const r = rig({
+      answers: ['allow'],
+      replies: [reply('Escribo', [type('uno')], false), reply('Envío', [key('enter')])],
+      onAct: (rig) => (rig.acts.length === 1 ? refusal('focus', count) : undefined)
+    });
+    await r.run();
+    assert.equal(r.confirms.length, confirms, 'acciones hechas antes del rechazo: ' + count);
+    assert.match(r.prompts[1], count ? /a medias/ : /NO hecha/);
+  }
+});
+
+test('si la ventana activa es la de AirPilot no envía teclas y le dice al modelo que haga clic primero', async () => {
+  const r = rig({
+    replies: [reply('Guardo', [key('ctrl+s')]), reply('Voy a la ventana', [click(10, 10)], false), reply('Guardo', [key('ctrl+s')])],
+    onAct: (rig) => (rig.acts.length === 1 ? refusal('self') : undefined)
+  });
+  await r.run();
+  assert.equal(r.frames, 3);
+  assert.match(r.prompts[1], /Tecla Ctrl\+S: NO hecha/);
+  assert.match(r.prompts[1], /AirPilot/);
+  assert.match(r.prompts[1], /clic/);
+  assert.match(r.texts('notice')[0], /AirPilot/);
+  assert.doesNotMatch(r.texts('notice')[0], /F8/); // nadie pulsó un botón: no hay nada que la persona deba hacer distinto
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('si el permiso dejó activa la ventana de AirPilot, avisa de darlo con F8', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Abro Ejecutar', [key('win+r')]), reply('Pregunto')], onAct: () => refusal('self') });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.match(r.texts('notice')[0], /F8/);
+});
+
+test('también avisa de F8 si lo que contestaste fue la pausa por haber movido el ratón', async () => {
+  const r = rig({
+    answers: ['allow'], config: { paceMs: 150 },
+    replies: [reply('Clic y guardo', [click(100, 100), key('ctrl+s')]), reply('Pregunto')],
+    onDelay: (rig) => { if (rig.acts.length === 1) rig.pointer = { x: 640, y: 480 }; },
+    onAct: (rig, actions) => (actions[0].t === 'key' ? refusal('self') : undefined)
+  });
+  await r.run();
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['takeover']);
+  assert.match(r.texts('notice')[0], /F8/);
+});
+
+test('el aviso de F8 es solo para la acción cuyo permiso se acaba de dar, no para la que sigue', async () => {
+  const r = rig({
+    answers: ['allow'],
+    replies: [reply('Abro Ejecutar y escribo', [key('win+r'), type('notepad')]), reply('Pregunto')],
+    onAct: (rig, actions) => (actions[0].t === 'type' ? refusal('self') : undefined)
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 1); // el permiso fue para el atajo, que sí se hizo
+  assert.equal(r.acts.length, 2);
+  assert.match(r.texts('notice')[0], /AirPilot/);
+  assert.doesNotMatch(r.texts('notice')[0], /F8/);
+});
+
+test('si dos pasos seguidos no pudo hacer nada por la ventana activa, se detiene y lo explica', async () => {
+  const r = rig({ replies: [reply('a', [type('x')]), reply('b', [type('x')]), reply('c', [type('x')])], onAct: () => refusal('focus') });
+  await r.run();
+  assert.equal(r.prompts.length, 2);
+  assert.equal(r.texts('error').length, 1);
+  assert.match(r.texts('error')[0], /ventana activa cambió/);
+  assert.ok(!r.texts('status').includes('Listo.'));
+  assert.equal(r.last(), 'done');
+});
+
+test('si esos dos pasos se perdieron porque la ventana activa era la de AirPilot, lo dice y pide lo que lo evita', async () => {
+  const r = rig({ replies: [reply('a', [type('x')]), reply('b', [type('x')]), reply('c', [type('x')])], onAct: () => refusal('self') });
+  await r.run();
+  assert.equal(r.prompts.length, 2);
+  assert.equal(r.texts('error').length, 1);
+  assert.match(r.texts('error')[0], /la de AirPilot/);
+  assert.match(r.texts('error')[0], /F8/);
+  assert.doesNotMatch(r.texts('error')[0], /ventana activa cambió/);
+});
+
+test('un paso en el que sí actuó vuelve esa cuenta a cero', async () => {
+  const r = rig({
+    replies: [reply('a', [type('x')]), reply('b', [type('x')], false), reply('c', [type('x')]), reply('d', [type('x')])],
+    onAct: (rig) => (rig.acts.length % 2 === 1 ? refusal('focus') : undefined)
+  });
+  await r.run();
+  assert.equal(r.prompts.length, 4);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('si se acaban los pasos con acciones sin hacer por la ventana activa, no dice «Listo»', async () => {
+  const r = rig({
+    config: { maxSteps: 2 },
+    replies: [reply('a', [click(1, 1), type('x')]), reply('b', [click(1, 1), type('x')])],
+    onAct: (rig, actions) => (actions[0].t === 'type' ? refusal('focus') : undefined)
+  });
+  await r.run();
+  assert.equal(r.prompts.length, 2);
+  assert.deepEqual(r.texts('error'), []); // en cada paso hizo el clic: no son pasos perdidos
+  assert.ok(!r.texts('status').includes('Listo.'));
+  assert.match(r.texts('notice').slice(-1)[0], /sin hacer/);
+  assert.equal(r.last(), 'done');
+});
+
+test('si no se sabe cuál es la ventana activa, no captura, no consulta y no gasta', async () => {
+  for (const front of [null, '', 7]) {
+    const r = rig({ front: front, replies: [reply('x', [type('a')])] });
+    await r.run();
+    assert.equal(r.frames, 0);
+    assert.equal(r.prompts.length, 0);
+    assert.equal(r.budget.usage().hour.used, 0);
+    assert.match(r.texts('error')[0], /ventana activa/);
+  }
+});
+
+test('en Solo guía no pregunta por la ventana activa, porque no toca nada', async () => {
+  const r = rig({ config: { mode: 'guide' }, front: null, replies: [reply('Mira aquí', [{ t: 'annotate', shape: 'box', x: 1, y: 1, x2: 5, y2: 5 }])] });
+  await r.run();
+  assert.deepEqual(r.order, ['capture']);
+  assert.equal(r.prompts.length, 1);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('detener mientras mira la ventana activa no captura nada', async () => {
+  const r = rig({ replies: [reply('x', [type('a')])], onFocus: (rig) => { rig.runner.stop(); } });
+  await r.run();
+  assert.equal(r.frames, 0);
+  assert.equal(r.last(), 'stopped');
+});
+
+test('el modelo sabe que el teclado va a la ventana activa y que se vuelve a mirar si cambia', async () => {
+  const r = rig({ replies: [reply('x')] });
+  await r.run();
+  assert.match(r.prompts[0], /ventana activa/);
 });
