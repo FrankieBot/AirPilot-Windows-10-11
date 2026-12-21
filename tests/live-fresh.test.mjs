@@ -118,3 +118,42 @@ test('sin una mirada válida no afirma nada', () => {
     assert.equal(fresh.spot(look(), look(), ...point), 'unseen');
   }
 });
+
+// --- Resultado de una acción: ¿cambió algo a la vista entre la mirada de antes y la de después? ---
+
+test('si la pantalla quedó igual después de la acción, lo dice', () => {
+  assert.equal(fresh.effect(look(), look()), 'same');
+});
+
+test('un cambio en cualquier parte de la pantalla cuenta como efecto', () => {
+  assert.equal(fresh.effect(look(), paint(look(), 1200, 690, 6, 4)), 'changed');
+  assert.equal(fresh.effect(look(), paint(look(), 0, 0, 4, 3)), 'changed'); // una docena justa, al principio
+  assert.equal(fresh.effect(look(), paint(look(), W - 4, H - 3, 4, 3)), 'changed'); // y al final
+});
+
+test('menos de una docena de píxeles distintos no es un efecto, como un cursor de texto que parpadea', () => {
+  assert.equal(fresh.effect(look(), paint(look(), 640, 352, 1, 11)), 'same');
+});
+
+test('el ruido de color por debajo de la tolerancia no es un efecto y la transparencia tampoco', () => {
+  assert.equal(fresh.effect(look(), look(W, H, 60)), 'same');
+  assert.equal(fresh.effect(look(), look(W, H, 70)), 'changed');
+  const alpha = look();
+  for (let i = 3; i < alpha.data.length; i += 4) alpha.data[i] = 255;
+  assert.equal(fresh.effect(look(), alpha), 'same');
+  for (const channel of [0, 1, 2]) {
+    const tinted = look();
+    for (let i = 0; i < 4 * 12; i += 4) tinted.data[i + channel] = 200;
+    assert.equal(fresh.effect(look(), tinted), 'changed', 'canal ' + channel);
+  }
+});
+
+test('otra medida de pantalla es un cambio; sin dos miradas válidas no afirma nada', () => {
+  assert.equal(fresh.effect(look(), look(1024, 576)), 'changed');
+  assert.equal(fresh.effect(look(), look(W, 600)), 'changed');
+  assert.equal(fresh.effect(look(), look(1000, H)), 'changed');
+  for (const bad of [null, undefined, {}, { width: W, height: H, data: Buffer.alloc(10) }, 'imagen']) {
+    assert.equal(fresh.effect(bad, look()), 'unseen');
+    assert.equal(fresh.effect(look(), bad), 'unseen');
+  }
+});

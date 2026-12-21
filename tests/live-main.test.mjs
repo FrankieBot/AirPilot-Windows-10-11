@@ -54,6 +54,12 @@ const said = (number, displays, toPx) => screens.claim(screens.list(displays || 
 const jpeg = (id) => Buffer.from('jpeg-' + id).toString('base64');
 const ONE = { x: 0, y: 0, w: 1000, h: 1000 };
 
+function desk(shade, done) {
+  const data = Buffer.alloc(40 * 20 * 4, shade);
+  if (done) for (let y = 14; y <= 16; y++) for (let x = 28; x <= 35; x++) data.fill(60 + (done * 37) % 180, (y * 40 + x) * 4, (y * 40 + x) * 4 + 3);
+  return { width: 40, height: 20, data };
+}
+
 function boot(t, options = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'airpilot-live-'));
   const userData = path.join(tmp, 'userData');
@@ -108,9 +114,10 @@ function boot(t, options = {}) {
       getSources: async () => {
         r.captures += 1;
         r.overlaySeen.push(r.overlay ? r.overlay.visible : null);
-        // Lo que «se ve» en cada pantalla ficticia: 8 × 8 puntos de un gris liso, o lo que diga la prueba en cada captura.
-        const shade = options.shade ? options.shade(r.captures) : 40;
-        const seen = options.bitmap ? options.bitmap(r.captures) : { width: 8, height: 8, data: Buffer.alloc(8 * 8 * 4, shade) };
+        // Lo que «se ve» en cada pantalla ficticia: 40 × 20 puntos de un gris liso, o lo que diga la prueba en cada captura.
+        // Como un escritorio que reacciona, un bloque lejos de los puntos de las pruebas cambia con cada acción que
+        // recibió el ejecutor; con `still` se queda quieto.
+        const seen = options.bitmap ? options.bitmap(r.captures) : desk(options.shade ? options.shade(r.captures) : 40, options.still ? 0 : r.acts().length);
         return r.displays.map((d) => ({
           display_id: options.unlabeled ? '' : String(d.id),
           thumbnail: Object.assign({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg-' + d.id) },
@@ -533,12 +540,12 @@ test('si el ejecutor espera permiso por una ventana delicada, lo pide y solo ent
   assert.deepEqual(r.texts('error'), []);
 });
 
-test('antes de un clic vuelve a capturar esa pantalla, con la capa escondida, y la mirada no sale del equipo', async (t) => {
+test('antes y después de un clic vuelve a capturar esa pantalla, con la capa escondida, y las miradas no salen del equipo', async (t) => {
   const r = boot(t, { replies: [reply('Clic', [{ t: 'click', x: 500, y: 500 }])] });
   await r.invoke('live:start', 'haz clic');
   await r.finished();
-  assert.equal(r.captures, 2); // la captura para el modelo y la segunda mirada
-  assert.deepEqual(r.overlaySeen, [false, false]);
+  assert.equal(r.captures, 3); // la captura para el modelo, la mirada de antes del clic y la de después
+  assert.deepEqual(r.overlaySeen, [false, false, false]);
   assert.equal(r.overlay.visible, true);
   assert.equal(r.acts().length, 1);
   assert.equal(r.asks.length, 1);
@@ -572,6 +579,18 @@ test('la mirada conserva el ancho y el alto de la captura: el cambio se busca do
   await away.invoke('live:start', 'haz clic');
   await away.finished();
   assert.equal(away.acts().length, 1);
+});
+
+test('si la pantalla no cambia después de la última acción, la persona lo sabe y la acción no se repite', async (t) => {
+  const r = boot(t, { still: true, replies: [reply('Escribo', [{ t: 'type', text: 'hola' }])] });
+  await r.invoke('live:start', 'escribe hola');
+  await r.finished();
+  assert.equal(r.acts().length, 1);
+  assert.equal(r.captures, 2); // la captura para el modelo y la mirada de después
+  assert.equal(r.texts('notice').length, 1);
+  assert.match(r.texts('notice')[0], /Escribir «hola»/);
+  assert.match(r.texts('notice')[0], /no cambió/);
+  assert.deepEqual(r.texts('error'), []);
 });
 
 test('si Electron no entrega los píxeles de la captura, lo dice y no da la zona por buena ni por cambiada', async (t) => {

@@ -79,7 +79,11 @@ function rig(options = {}) {
       r.reviewed.push(reviewed);
       const last = actions[actions.length - 1];
       if (last && typeof last.x === 'number') r.pointer = { x: last.x, y: last.y };
-      return (options.onAct && await options.onAct(r, actions, expect, reviewed)) || { ok: true, count: actions.length, focus: r.front };
+      const result = (options.onAct && await options.onAct(r, actions, expect, reviewed)) || { ok: true, count: actions.length, focus: r.front };
+      // Un escritorio ficticio que reacciona: tras cada acción hecha cambia algo arriba a la derecha, lejos de los puntos
+      // que usan las pruebas. Con `still` se queda quieto, como cuando una acción no tuvo efecto a la vista.
+      if (result.ok && !options.still) paint(r.pixels, 990, 10, 3, 60 + (r.acts.length * 37) % 180);
+      return result;
     },
     cursor: () => (options.noCursor ? null : { x: r.pointer.x, y: r.pointer.y }),
     confirm: async (request, signal) => {
@@ -1007,7 +1011,7 @@ test('antes de cada clic vuelve a mirar esa pantalla y, si la zona sigue igual, 
   const r = rig({ displays: TRIO, config: { screen: said(2) }, replies: [reply('Dos clics', [click(100, 100), click(800, 800)])] });
   await r.run();
   assert.equal(r.acts.length, 2);
-  assert.deepEqual(r.glanced, [2, 2]);
+  assert.deepEqual(r.glanced, [2, 2, 2, 2]); // antes y después de cada clic
   assert.deepEqual(r.texts('notice'), []);
   assert.deepEqual(r.texts('error'), []);
 });
@@ -1169,6 +1173,116 @@ test('en Solo guía no hay nada que volver a mirar', async () => {
 
 test('el modelo sabe de antemano que un clic sobre algo que cambió no se hace', () => {
   assert.match(SYSTEM, /vuelve a mirar la pantalla antes de cada clic/);
+});
+
+// --- Resultado después de cada acción: AirPilot vuelve a mirar y dice si algo cambió a la vista ---
+
+test('después de cada acción vuelve a mirar: si algo cambió la da por hecha', async () => {
+  const r = rig({ replies: [reply('Clic y tecla', [click(500, 500), key('tab')], false), reply('Fin')] });
+  await r.run();
+  assert.equal(r.glances, 3); // antes y después del clic, y después de la tecla
+  assert.match(r.prompts[1], /Clic: hecho/);
+  assert.match(r.prompts[1], /Tecla Tab: hecho/i);
+  assert.deepEqual(r.texts('notice'), []);
+});
+
+test('si la pantalla no cambió después de una acción, se lo dice al modelo sin darla por hecha y no la repite', async () => {
+  const r = rig({ still: true, replies: [reply('Clic', [click(500, 500)], false), reply('Fin')] });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.match(r.prompts[1], /Clic: enviada, pero la pantalla no cambió/);
+  assert.doesNotMatch(r.prompts[1], /Clic: hecho/);
+  assert.deepEqual(r.texts('notice'), []); // el modelo volvió a mirar: decide él con la captura nueva
+  assert.deepEqual(r.texts('status').slice(-1), ['Listo.']);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('si termina justo después de una acción que no cambió nada, se lo dice a la persona', async () => {
+  const r = rig({ still: true, replies: [reply('Guardo', [type('hola'), key('ctrl+s')])] });
+  await r.run();
+  assert.equal(r.acts.length, 2);
+  assert.equal(r.texts('notice').length, 1);
+  assert.match(r.texts('notice')[0], /Tecla Ctrl\+S/i);
+  assert.match(r.texts('notice')[0], /no cambió/);
+  assert.deepEqual(r.texts('error'), []);
+  assert.equal(r.last(), 'done');
+});
+
+test('ese aviso es por la última acción: si esa sí cambió la pantalla, no hay aviso', async () => {
+  const r = rig({
+    still: true, replies: [reply('Copio y pulso', [key('ctrl+c'), click(500, 500)])],
+    onAct: (rig) => { if (rig.acts.length === 2) paint(rig.pixels, 900, 100); }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 2);
+  assert.deepEqual(r.texts('notice'), []);
+});
+
+test('el efecto de un clic se mide contra la mirada de justo antes, no contra la captura del modelo', async () => {
+  // Mientras el modelo pensaba cambió otra parte de la pantalla (un reloj); el clic, después, no cambió nada.
+  const r = rig({ still: true, replies: [reply('Clic', [click(500, 500)], false), reply('Fin')], onAsk: popsUp(900, 100) });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.match(r.prompts[1], /Clic: enviada, pero la pantalla no cambió/);
+});
+
+test('el efecto de cada acción se mide contra la mirada que dejó la anterior', async () => {
+  const r = rig({
+    still: true, replies: [reply('Clic y tecla', [click(500, 500), key('tab')], false), reply('Fin')],
+    onAct: (rig) => { if (rig.acts.length === 1) paint(rig.pixels, 900, 100); } // solo el clic cambia algo
+  });
+  await r.run();
+  assert.match(r.prompts[1], /Clic: hecho/);
+  assert.match(r.prompts[1], /Tecla Tab: enviada, pero la pantalla no cambió/i);
+});
+
+test('mover el puntero no se comprueba mirando: el ejecutor ya verifica dónde quedó', async () => {
+  const r = rig({ still: true, replies: [reply('Muevo', [{ t: 'move', x: 500, y: 500 }], false), reply('Fin')] });
+  await r.run();
+  assert.equal(r.glances, 0);
+  assert.match(r.prompts[1], /Mover el puntero: hecho/);
+});
+
+test('si no puede mirar después de actuar, dice que no comprobó el resultado y avisa una sola vez', async () => {
+  const r = rig({ noGlance: true, replies: [reply('Escribo', [type('hola'), key('tab')], false), reply('Fin')] });
+  await r.run();
+  assert.equal(r.acts.length, 2);
+  assert.match(r.prompts[1], /Escribir «hola»: enviada\. No pude mirar/);
+  assert.match(r.prompts[1], /Tecla Tab: enviada\. No pude mirar/i);
+  assert.doesNotMatch(r.prompts[1], /(»|Tab): hecho/i);
+  assert.equal(r.texts('notice').length, 1);
+  assert.match(r.texts('notice')[0], /No pude volver a mirar/);
+});
+
+test('si se detiene mientras mira el resultado, no sigue con lo demás', async () => {
+  const r = rig({ replies: [reply('Dos', [type('a'), type('b')])], onGlance: (rig) => rig.runner.stop() });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.last(), 'stopped');
+});
+
+test('si se detiene mientras mira el resultado y no pudo mirar, tampoco avisa de eso', async () => {
+  const r = rig({ noGlance: true, replies: [reply('Dos', [type('a'), type('b')])], onGlance: (rig) => rig.runner.stop() });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.deepEqual(r.texts('notice'), []);
+  assert.equal(r.last(), 'stopped');
+});
+
+test('si se acaban los pasos con acciones sin hacer, el aviso es ese y no el de la pantalla que no cambió', async () => {
+  const r = rig({
+    still: true, config: { maxSteps: 1 }, replies: [reply('Copio y pulso', [key('ctrl+c'), click(500, 500)])],
+    onAct: (rig, actions) => (actions[0].t === 'click' ? refusal('own') : undefined)
+  });
+  await r.run();
+  assert.equal(r.acts.length, 2);
+  assert.doesNotMatch(r.texts('notice').join(' '), /no cambió después/);
+  assert.match(r.texts('notice').join(' '), /quedaron acciones sin hacer/);
+});
+
+test('el modelo sabe de antemano qué significan esos resultados', () => {
+  assert.match(SYSTEM, /Después de cada acción AirPilot vuelve a mirar la pantalla/);
+  assert.match(SYSTEM, /no repitas/i);
 });
 
 test('si no se sabe cuál es la ventana activa, no captura, no consulta y no gasta', async () => {
