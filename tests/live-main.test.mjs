@@ -511,6 +511,23 @@ test('antes de capturar pregunta al ejecutor por la ventana activa y se la devue
   ]);
 });
 
+test('si el ejecutor espera permiso por una ventana delicada, lo pide y solo entonces la envía como revisada', async (t) => {
+  // Como el ejecutor real ante una consola: no toca nada hasta que la acción llega revisada.
+  const careful = EXECUTOR_STUB.replace('print(json.dumps(answer))',
+    'if not data.get("probe") and data.get("reviewed") is not True:\n    answer = {"ok": False, "code": "review", "count": 0, "place": "terminal", "error": "espera"}\nprint(json.dumps(answer))');
+  const r = boot(t, { executor: careful, replies: [reply('Listo', [{ t: 'type', text: 'dir' }])] });
+  await r.invoke('live:start', 'lista la carpeta');
+  await r.asked();
+  assert.match(r.question().reason, /consola/);
+  const action = { actions: [{ t: 'type', text: 'dir' }], screen: ONE, expect: 'W1', own: process.pid };
+  assert.deepEqual(r.sent(), [{ probe: true }, action]);
+  r.shortcuts.get('F8')();
+  await r.finished();
+  assert.deepEqual(r.sent(), [{ probe: true }, action, Object.assign({ reviewed: true }, action)]);
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.texts('error'), []);
+});
+
 test('si el ejecutor no sabe cuál es la ventana activa, o falla, no captura ni consulta', async (t) => {
   const failing = ['import json, sys', 'sys.stdin.read()', 'print(json.dumps({"ok": False, "focus": "W1", "error": "no"}))', ''].join('\n');
   for (const options of [{ front: null }, { executor: failing }, { executor: 'print("{}")\n' }, { executor: 'raise SystemExit(3)\n' }]) {

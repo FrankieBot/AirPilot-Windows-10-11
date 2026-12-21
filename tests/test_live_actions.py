@@ -28,6 +28,8 @@ class Desk:
     def __init__(self, screens=(SOLO,), aware=True, pointer=(5, 5), stuck=False, lost=False, front=FRONT, on=FRONT):
         self.calls = []
         self.on = on        # the window under a point: one (window, process) for every point, {(x, y): ...}, or None
+        self.apps = {}      # (program, title) of the windows that are not an ordinary one: {(window, process): (...)}
+        self.asked = []     # the windows whose program and title were read
         self.found = [edges(s) for s in screens]
         self.is_aware, self.pointer, self.stuck, self.lost = aware, pointer, stuck, lost
         self.front = front  # the active window; a list gives one answer per look and then repeats the last
@@ -42,6 +44,10 @@ class Desk:
     def under(self, x, y):
         self.calls.append(("under", x, y))
         return self.on.get((x, y), FRONT) if isinstance(self.on, dict) else self.on
+
+    def describe(self, found):
+        self.asked.append(found)
+        return self.apps.get(found, ("notepad.exe", "Notas: Bloc de notas"))
 
     def aware(self):
         self.calls.append(("aware",))
@@ -432,13 +438,13 @@ class PointTest(unittest.TestCase):
         la.run({"actions": others, "screen": SOLO, "expect": SEEN, "own": OWN}, desk)
         self.assertEqual(desk.did("under"), [])
 
-    def test_not_told_its_own_process_it_cannot_tell_and_does_not_ask(self):
+    def test_not_told_its_own_process_it_cannot_tell_which_windows_are_airpilot(self):
         for extra in ({}, {"own": "4242"}, {"own": True}):
             with self.subTest(extra=extra):
-                desk = Desk(on=self.PANEL)
-                data = dict({"actions": [click(10, 20)], "screen": SOLO, "expect": SEEN}, **extra)
-                self.assertEqual(la.run(data, desk)["count"], 1)
-                self.assertEqual(desk.did("under"), [])
+                desk = Desk(pointer=(40, 50), on=self.PANEL)
+                data = dict({"actions": [click(10, 20), {"t": "scroll", "dy": 1}], "screen": SOLO, "expect": SEEN}, **extra)
+                self.assertEqual(la.run(data, desk)["count"], 2)
+                self.assertEqual(desk.did("under"), [("under", 10, 20)])  # the click still needs to know where it lands
 
     def test_the_refusal_counts_what_was_already_done(self):
         desk = Desk(on=self.PANEL)
@@ -482,6 +488,147 @@ class PointTest(unittest.TestCase):
         answer = json.loads(out.getvalue())
         self.assertEqual((answer["ok"], answer["code"], answer["count"]), (False, "own", 0))
         self.assertIn("AirPilot", answer["error"])
+
+
+class PlaceTest(unittest.TestCase):
+    """Where the input would land decides whether the person must see it first: a console, a bank page, a password manager."""
+
+    SHELL = (555, 9)   # a console that is not the active window
+    INPUT = ("key", "mouse", "move")
+    KEYS = ({"t": "type", "text": "dir"}, {"t": "key", "keys": "ctrl+v"}, {"t": "key", "keys": "enter"})
+
+    def refused(self, data, desk):
+        with self.assertRaises(la.Refused) as stop:
+            la.run(dict({"expect": SEEN, "own": OWN, "screen": SOLO}, **data), desk)
+        return stop.exception.code, stop.exception.place, stop.exception.done
+
+    def test_the_keyboard_waits_for_the_person_when_the_active_window_is_delicate(self):
+        for app, title, kind in (("cmd.exe", "", "terminal"), ("chrome.exe", "Mi Banco Online", "money"), (None, "", "unknown")):
+            for action in self.KEYS:
+                with self.subTest(app=app, action=action):
+                    desk = Desk()
+                    desk.apps[FRONT] = (app, title)
+                    self.assertEqual(self.refused({"actions": [action]}, desk), ("review", kind, 0))
+                    self.assertEqual(desk.did(*self.INPUT), [])
+                    self.assertEqual(desk.asked, [FRONT])
+
+    def test_a_click_waits_when_the_window_under_the_point_is_delicate_even_if_it_is_not_the_active_one(self):
+        desk = Desk(on=self.SHELL)
+        desk.apps[self.SHELL] = ("powershell.exe", "")
+        self.assertEqual(self.refused({"actions": [click(10, 20)]}, desk), ("review", "terminal", 0))
+        self.assertEqual(desk.did(*self.INPUT), [])
+        self.assertEqual(desk.asked, [self.SHELL])
+
+    def test_a_click_on_an_ordinary_window_passes_while_a_delicate_one_is_active(self):
+        desk = Desk(on=self.SHELL)
+        desk.apps[FRONT] = ("cmd.exe", "")
+        self.assertEqual(la.run({"actions": [click(10, 20)], "screen": SOLO, "expect": SEEN, "own": OWN}, desk)["count"], 1)
+
+    def test_what_the_person_already_reviewed_is_not_asked_about_again(self):
+        for action in self.KEYS + (click(10, 20),):
+            with self.subTest(action=action):
+                desk = Desk()
+                desk.apps[FRONT] = ("cmd.exe", "")
+                done = la.run({"actions": [action], "screen": SOLO, "expect": SEEN, "own": OWN, "reviewed": True}, desk)
+                self.assertEqual(done["count"], 1)
+                self.assertEqual(desk.asked, [])  # neither the program nor the title is read when it is not needed
+
+    def test_only_the_exact_word_of_the_person_counts_as_reviewed(self):
+        for said in ("true", 1, "yes", [True], None):
+            with self.subTest(said=said):
+                desk = Desk()
+                desk.apps[FRONT] = ("cmd.exe", "")
+                self.assertEqual(self.refused({"actions": [{"t": "type", "text": "dir"}], "reviewed": said}, desk)[0], "review")
+
+    def test_a_review_does_not_lift_the_other_refusals(self):
+        desk = Desk(front=(701, 70))
+        self.assertEqual(self.refused({"actions": [{"t": "type", "text": "a"}], "reviewed": True}, desk)[0], "focus")
+        desk = Desk(on=(901, OWN))
+        self.assertEqual(self.refused({"actions": [click(10, 20)], "reviewed": True}, desk)[0], "own")
+        desk = Desk(front=(900, OWN))
+        self.assertEqual(self.refused({"actions": [{"t": "type", "text": "a"}], "reviewed": True, "expect": "900:%d" % OWN}, desk)[0], "self")
+
+    def test_moving_scrolling_and_waiting_never_wait_for_the_person(self):
+        desk = Desk(on=self.SHELL)
+        desk.apps[FRONT] = desk.apps[self.SHELL] = ("cmd.exe", "")
+        calm = [{"t": "move", "x": 10, "y": 20}, {"t": "scroll", "dy": 2}, {"t": "wait", "ms": 5}]
+        self.assertEqual(la.run({"actions": calm, "screen": SOLO, "expect": SEEN, "own": OWN}, desk)["count"], 3)
+        self.assertEqual(desk.asked, [])
+
+    def test_windows_key_shortcuts_go_to_the_system_not_to_the_active_window(self):
+        desk = Desk()
+        desk.apps[FRONT] = ("cmd.exe", "")
+        self.assertEqual(la.run({"actions": [{"t": "key", "keys": "win+r"}], "expect": SEEN, "own": OWN}, desk)["count"], 1)
+
+    def test_in_ordinary_windows_nothing_changes(self):
+        desk = Desk()
+        actions = [click(10, 20), {"t": "type", "text": "hola"}, {"t": "key", "keys": "ctrl+s"}]
+        self.assertEqual(la.run({"actions": actions, "screen": SOLO, "expect": SEEN, "own": OWN}, desk)["count"], 3)
+        self.assertEqual(desk.asked, [FRONT, FRONT, FRONT])
+
+    def test_it_counts_what_was_done_before_reaching_the_delicate_window(self):
+        desk = Desk(on=self.SHELL)
+        desk.apps[self.SHELL] = ("cmd.exe", "")
+        self.assertEqual(self.refused({"actions": [{"t": "type", "text": "a"}, click(10, 20)]}, desk), ("review", "terminal", 1))
+
+    def test_the_answer_names_the_kind_of_window_and_nothing_else_about_it(self):
+        desk = Desk()
+        desk.apps[FRONT] = ("chrome.exe", "Mi Banco Online - Cuenta 1234")
+        raw = json.dumps({"actions": [{"t": "type", "text": "a"}], "expect": SEEN, "own": OWN}).encode("utf-8")
+        stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252")
+        out = io.StringIO()
+        with patch.object(la.sys, "platform", "win32"), patch.object(la.sys, "stdin", stdin), \
+                patch.object(la.sys, "stdout", out), patch.object(la, "Desk", lambda: desk):
+            la.main()
+        answer = json.loads(out.getvalue())
+        self.assertEqual((answer["ok"], answer["code"], answer["count"], answer["place"]), (False, "review", 0, "money"))
+        for private in ("chrome", "Banco", "1234"):
+            self.assertNotIn(private, out.getvalue())
+
+    def test_other_refusals_carry_no_place(self):
+        raw = json.dumps({"actions": [{"t": "type", "text": "a"}], "expect": SEEN, "own": OWN}).encode("utf-8")
+        stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252")
+        out = io.StringIO()
+        with patch.object(la.sys, "platform", "win32"), patch.object(la.sys, "stdin", stdin), \
+                patch.object(la.sys, "stdout", out), patch.object(la, "Desk", lambda: Desk(front=(701, 70))):
+            la.main()
+        self.assertNotIn("place", json.loads(out.getvalue()))
+
+    def test_reads_the_program_of_a_process_through_injected_win32_calls(self):
+        log = []
+
+        def open_(access, inherit, pid):
+            log.append(("open", access, bool(inherit), pid))
+            return {70: 501, 71: 502}.get(pid)
+
+        def name(handle, flags, text, size):
+            self.assertGreater(size._obj.value, 200)
+            text.value = {501: "C:\\Windows\\System32\\CMD.EXE"}.get(handle, "")
+            return handle == 501
+
+        def close(handle):
+            log.append(("close", handle))
+            return 1
+
+        self.assertEqual(la.read_app(open_, name, close, 70), "cmd.exe")
+        self.assertEqual(log, [("open", la.QUERY_LIMITED, False, 70), ("close", 501)])
+        self.assertIsNone(la.read_app(open_, name, close, 71))   # opened, but Windows gave no name
+        self.assertEqual(log[-1], ("close", 502))                # and the handle is still given back
+        self.assertIsNone(la.read_app(open_, name, close, 99))   # a process that cannot be opened
+        self.assertEqual(log[-1], ("open", la.QUERY_LIMITED, False, 99))
+
+    def test_reads_the_title_of_the_window_that_owns_a_menu_or_a_dialog(self):
+        def root(handle, which):
+            self.assertEqual(which, la.GA_ROOTOWNER)
+            return {31: 7}.get(handle, 0)  # 31 is a drop-down of window 7; 8 has no owner to speak of
+
+        def text(handle, buffer, size):
+            buffer.value = {7: "Mi Banco Online", 8: "Notas"}.get(handle, "")
+            return len(buffer.value)
+
+        self.assertEqual(la.read_title(root, text, 31), "Mi Banco Online")
+        self.assertEqual(la.read_title(root, text, 8), "Notas")
+        self.assertEqual(la.read_title(root, text, 9), "")
 
 
 class KeysAndEntryTest(unittest.TestCase):

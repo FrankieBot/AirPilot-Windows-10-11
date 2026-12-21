@@ -20,7 +20,7 @@ function rig(options = {}) {
   const r = {
     events: [], acts: [], prompts: [], frames: 0, confirms: [], shapes: [], delays: [], armed: 0, disarmed: 0,
     // La ventana activa, con el nombre opaco que le da el ejecutor. `order` anota en qué orden se mira, se captura y se actúa.
-    front: options.front === undefined ? 'W1' : options.front, expects: [], order: [],
+    front: options.front === undefined ? 'W1' : options.front, expects: [], order: [], reviewed: [],
     displays: options.displays || SOLO, captured: [], onto: [], picked: [], placed: [], before: [],
     replies: (options.replies || []).slice(), answers: (options.answers || []).slice(),
     pointer: { x: 5, y: 5 }, clock: Date.UTC(2026, 11, 19),
@@ -52,14 +52,15 @@ function rig(options = {}) {
       if (options.onFocus) await options.onFocus(r);
       return r.front;
     },
-    act: async (actions, target, expect) => {
+    act: async (actions, target, expect, reviewed) => {
       r.order.push('act');
       r.acts.push(actions);
       r.onto.push(target.px);
       r.expects.push(expect);
+      r.reviewed.push(reviewed);
       const last = actions[actions.length - 1];
       if (last && typeof last.x === 'number') r.pointer = { x: last.x, y: last.y };
-      return (options.onAct && await options.onAct(r, actions, expect)) || { ok: true, count: actions.length, focus: r.front };
+      return (options.onAct && await options.onAct(r, actions, expect, reviewed)) || { ok: true, count: actions.length, focus: r.front };
     },
     cursor: () => (options.noCursor ? null : { x: r.pointer.x, y: r.pointer.y }),
     confirm: async (request, signal) => {
@@ -864,6 +865,119 @@ test('si dos pasos seguidos el punto cayó sobre AirPilot, se detiene y pide mov
 
 test('el modelo sabe de antemano que AirPilot no toca sus propias ventanas', () => {
   assert.match(SYSTEM, /nunca hace clic ni usa la rueda sobre sus propias ventanas/);
+});
+
+// --- Ventanas delicadas: el ejecutor no toca una consola, un banco o un gestor de contraseñas sin que la persona lo vea ---
+
+const delicate = (place, count) => ({ ok: false, code: 'review', count: count || 0, place: place, error: 'El ejecutor espera permiso.' });
+// Un ejecutor que solo deja pasar en la ventana delicada lo que la persona ya revisó.
+const guarded = (place) => (rig, actions, expect, reviewed) => (reviewed === true ? undefined : delicate(place));
+
+test('si la acción caería en una ventana delicada, pide permiso con el motivo y la repite una sola vez como revisada', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Listo el directorio', [type('dir')])], onAct: guarded('terminal') });
+  await r.run();
+  assert.deepEqual(r.acts, [[{ t: 'type', text: 'dir' }], [{ t: 'type', text: 'dir' }]]);
+  assert.deepEqual(r.reviewed, [false, true]);
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.confirms[0].kind, 'action');
+  assert.equal(r.confirms[0].title, 'Escribir «dir»');
+  assert.match(r.confirms[0].reason, /consola/);
+  assert.deepEqual(r.texts('error'), []);
+  assert.deepEqual(r.texts('action'), ['Escribir «dir»']);
+  assert.deepEqual(r.texts('status').slice(-1), ['Listo.']);
+});
+
+test('sin ese permiso no la repite y termina la instrucción', async () => {
+  for (const answer of ['deny', 'timeout']) {
+    const r = rig({ answers: [answer], replies: [reply('Pago', [click(10, 10), type('100')]), reply('Sigo', [type('x')])], onAct: guarded('money') });
+    await r.run();
+    assert.equal(r.acts.length, 1, answer);
+    assert.equal(r.prompts.length, 1, answer);
+    assert.match(r.confirms[0].reason, /banco/);
+    assert.match(r.texts('notice').join(' '), /ventana delicada/);
+    assert.ok(!r.texts('status').includes('Listo.'));
+  }
+});
+
+test('lo que la persona ya autorizó por otra regla llega revisado y no se pregunta dos veces', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Cierro', [key('alt+f4')])], onAct: guarded('terminal') });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.deepEqual(r.reviewed, [true]);
+  assert.equal(r.acts.length, 1);
+});
+
+test('si llegó revisada y el ejecutor aun así espera permiso, no pregunta otra vez', async () => {
+  const r = rig({ answers: ['allow', 'allow'], replies: [reply('Cierro', [key('alt+f4')]), reply('Otra', [key('alt+f4')])], onAct: () => delicate('terminal') });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.texts('error').length, 1);
+});
+
+test('el modelo no puede darse por revisado a sí mismo', async () => {
+  const r = rig({ answers: ['deny'], replies: [reply('Escribo', [{ t: 'type', text: 'dir', reviewed: true, confirm: false }])], onAct: guarded('terminal') });
+  await r.run();
+  assert.deepEqual(r.reviewed, [false]);
+  assert.equal(r.confirms.length, 1);
+  assert.deepEqual(r.acts[0], [{ t: 'type', text: 'dir' }]);
+});
+
+test('en una ventana delicada cada acción pide su propio permiso', async () => {
+  const r = rig({ answers: ['allow', 'allow'], replies: [reply('Dos cosas', [click(10, 10), type('dir')])], onAct: guarded('system') });
+  await r.run();
+  assert.equal(r.confirms.length, 2);
+  assert.deepEqual(r.reviewed, [false, true, false, true]);
+});
+
+test('si el ejecutor sigue esperando permiso después de darlo, no insiste: lo cuenta como error', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Escribo', [type('dir')]), reply('Otra vez', [type('dir')])], onAct: () => delicate('terminal') });
+  await r.run();
+  assert.equal(r.acts.length, 2);
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.texts('error').length, 1);
+  assert.equal(r.prompts.length, 1);
+});
+
+test('nunca repite una entrada que ya llegó a medias', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Escribo', [type('dir')]), reply('Otra vez', [type('dir')])], onAct: () => delicate('terminal', 1) });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.confirms.length, 0);
+  assert.equal(r.texts('error').length, 1);
+});
+
+test('si las pantallas cambian mientras espera ese permiso, no actúa', async () => {
+  const r = rig({
+    replies: [reply('Escribo', [type('dir')])], onAct: guarded('terminal'),
+    onConfirm: (rig) => { rig.displays = [display(1, 0, 0), display(2, 1000, 0)]; return 'allow'; }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.match(r.texts('error').join(' '), /pantallas/);
+});
+
+test('si se detiene mientras espera ese permiso, no actúa', async () => {
+  const r = rig({ replies: [reply('Escribo', [type('dir')])], onAct: guarded('terminal'), onConfirm: (rig) => { rig.runner.stop(); return 'allow'; } });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.deepEqual(r.texts('notice'), []); // se detuvo: no es que faltara un permiso
+  assert.equal(r.last(), 'stopped');
+});
+
+test('tras ese permiso, mover el ratón después cuenta desde donde quedó', async () => {
+  const r = rig({
+    answers: ['allow'], replies: [reply('Dos', [click(10, 10), click(20, 20)])],
+    onAct: (rig, actions, expect, reviewed) => (rig.acts.length === 1 && reviewed !== true ? delicate('vault') : undefined),
+    onConfirm: (rig) => { rig.pointer = { x: 700, y: 700 }; return 'allow'; }
+  });
+  await r.run();
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['action']); // la persona movió el ratón para contestar: no es una toma de control
+  assert.equal(r.acts.length, 3);
+});
+
+test('el modelo sabe de antemano dónde AirPilot pedirá permiso', () => {
+  assert.match(SYSTEM, /consolas.*bancos.*permiso/);
 });
 
 test('si no se sabe cuál es la ventana activa, no captura, no consulta y no gasta', async () => {

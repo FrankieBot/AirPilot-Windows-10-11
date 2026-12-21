@@ -232,6 +232,74 @@ test('la marca del modelo no rebaja una regla fija', () => {
   assert.equal(verdict(items[0]), 'block');
 });
 
+const typed = (text) => policy.normalize([{ t: 'type', text }], SCREEN).items[0];
+// Datos inventados con la forma de los reales: ninguno es una clave ni una tarjeta de nadie.
+const SECRETS = [
+  'sk-' + 'a1B2'.repeat(5), 'ghp_' + 'x9Y8'.repeat(5), 'github_pat_' + 'Ab12'.repeat(5), 'xoxb-1234-5678-' + 'abcd'.repeat(4),
+  'AKIA' + 'ABCD1234'.repeat(2), 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLWZpY3RpY2lh',
+  'Authorization: Bearer abcdefghij0123456789', '-----BEGIN RSA PRIVATE KEY-----',
+  'password: perro-azul-42', 'Contraseña = perroazul', 'clave: 1234abcd', 'api_key=abc123', 'PIN: 4321', 'cvv: 123',
+  '4111 1111 1111 1111', '4111-1111-1111-1111', 'mi tarjeta es 5500005555555559 y vence en mayo',
+  '123-45-6789', 'd41d8cd98f00b204e9800998ecf8427e', 'Zx9Qw3Er7Ty1Ui5Op2As4Df6Gh8Jk0Lz'
+];
+const ORDINARY = [
+  'hola mundo', 'Reunión mañana a las 3:00 pm', '787-555-0100', '1234 5678 9012 3456', 'pedido 20261221-000123',
+  'cambia la contraseña cuando puedas', 'la clave del éxito es la constancia', 'sk-', 'token', 'https://example.com/docs/guia-de-inicio-rapido-para-nuevos-usuarios-2026',
+  'this-is-a-very-long-article-slug-2026-edition', 'Total: $1,234.56', 'autoclave: 121 grados', 'spin: 1200 rpm', 'C:\\Users\\Public\\Documents\\informe-final-2026.docx', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+];
+
+test('un texto que parece una clave, un token o una tarjeta espera el permiso de la persona', () => {
+  for (const text of SECRETS) {
+    const ruling = policy.classify(typed(text), policy.newState());
+    assert.equal(ruling.verdict, 'confirm', text);
+    assert.match(ruling.reason, /clave|tarjeta/, text);
+  }
+});
+
+test('el texto corriente se escribe sin preguntar', () => {
+  for (const text of ORDINARY) assert.equal(verdict(typed(text)), 'allow', text);
+});
+
+test('un dato que parece secreto no se muestra entero en la pregunta, en el registro ni al pulsar Enter después', () => {
+  for (const text of SECRETS) {
+    const item = typed(text);
+    const ruling = policy.classify(item, policy.newState());
+    const label = policy.describe(item);
+    assert.match(label, /parece secreto/, text);
+    assert.match(label, new RegExp(text.length + ' caracteres'));
+    const hidden = text.slice(6);
+    for (const shown of [label, ruling.reason, ruling.detail || '']) assert.ok(!shown.includes(hidden), shown);
+    const state = policy.newState();
+    policy.track(state, item);
+    const enter = policy.classify(key('enter'), state);
+    assert.equal(enter.verdict, 'confirm');
+    assert.ok(!enter.detail.includes(hidden), enter.detail);
+    assert.match(enter.detail, /secreto/);
+  }
+});
+
+test('lo que se le envía al ejecutor sigue siendo el texto real', () => {
+  const item = typed(SECRETS[0]);
+  assert.deepEqual(policy.toExecutor(item), [{ t: 'type', text: SECRETS[0] }]);
+});
+
+test('con varias líneas, un secreto manda sobre el aviso de los saltos de línea y no se muestra', () => {
+  const ruling = policy.classify(typed('usuario\nclave: perroazul42\n'), policy.newState());
+  assert.equal(ruling.verdict, 'confirm');
+  assert.match(ruling.reason, /clave/);
+  assert.ok(!(ruling.detail || '').includes('perroazul42'));
+});
+
+test('cada clase de ventana delicada tiene su explicación, y una desconocida recibe la general', () => {
+  const general = policy.placeReason('otra-cosa');
+  assert.match(general, /delicada/);
+  const said = contract.places.kinds.map((kind) => policy.placeReason(kind));
+  assert.equal(new Set(said.concat([general])).size, contract.places.kinds.length + 1);
+  for (const odd of [undefined, null, 7, 'constructor', '__proto__', 'toString']) assert.equal(policy.placeReason(odd), general);
+  assert.match(policy.placeReason('terminal'), /consola/);
+  assert.match(policy.placeReason('money'), /banco/);
+});
+
 test('en Solo guía no queda ninguna acción que toque el equipo', () => {
   const raw = [{ t: 'click', x: 1, y: 1 }, { t: 'type', text: 'a' }, { t: 'key', keys: 'ctrl+s' }, { t: 'scroll', dy: 2 },
     { t: 'move', x: 1, y: 1 }, { t: 'annotate', shape: 'arrow', x: 1, y: 1, x2: 5, y2: 5 }, { t: 'wait', ms: 100 }];

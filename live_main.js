@@ -191,8 +191,9 @@ function setup() {
     // La ventana activa la nombra el ejecutor con un texto opaco que aquí solo se devuelve: si no la sabe, Live no actúa.
     focus: () => runPython('desktop.live_actions', JSON.stringify({ probe: true }))
       .then((r) => (r && r.ok && typeof r.focus === 'string' && r.focus ? r.focus : null)),
-    act: (actions, target, expect) => runPython('desktop.live_actions',
-      JSON.stringify({ actions: actions, screen: target.px, expect: expect, own: process.pid })),
+    // `reviewed` solo va cuando la persona ya dio permiso para esa acción: el ejecutor no lo acepta de otra forma.
+    act: (actions, target, expect, reviewed) => runPython('desktop.live_actions',
+      JSON.stringify(Object.assign({ actions: actions, screen: target.px, expect: expect, own: process.pid }, reviewed === true ? { reviewed: true } : {}))),
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,
