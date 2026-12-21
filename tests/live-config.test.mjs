@@ -8,7 +8,7 @@ const { DEFAULTS, PACES, merge } = require('../lib/live_config.js');
 test('los ajustes de fábrica actúan con permiso, a ritmo normal y dictan en español', () => {
   assert.deepEqual(merge(), {
     provider: 'claude', model: 'claude-opus-5-5', effort: 'max',
-    mode: 'act', paceMs: 400, voiceLanguage: 'es', screen: null, limits: { perHour: 40, perDay: 200 }
+    mode: 'act', paceMs: 400, voiceLanguage: 'es', screen: null, shield: true, limits: { perHour: 40, perDay: 200 }
   });
   assert.deepEqual(PACES, [150, 400, 1000]);
   assert.ok(Object.isFrozen(DEFAULTS));
@@ -17,7 +17,7 @@ test('los ajustes de fábrica actúan con permiso, a ritmo normal y dictan en es
 test('acepta los cambios válidos sin tocar el original', () => {
   const before = merge();
   const after = merge(before, { provider: 'codex', model: '  gpt-6.3-astra  ', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 5, perDay: 9 } });
-  assert.deepEqual(after, { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', screen: null, limits: { perHour: 5, perDay: 9 } });
+  assert.deepEqual(after, { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', screen: null, shield: true, limits: { perHour: 5, perDay: 9 } });
   assert.equal(before.mode, 'act');
   assert.notEqual(after.limits, before.limits);
 });
@@ -43,7 +43,7 @@ test('los topes se corrigen y se pueden cambiar de uno en uno', () => {
 
 test('ignora ajustes que no existen y recorta textos largos', () => {
   const after = merge(undefined, { maxSteps: 99, admin: true, model: 'm'.repeat(300), effort: 'e'.repeat(300) });
-  assert.deepEqual(Object.keys(after).sort(), ['effort', 'limits', 'mode', 'model', 'paceMs', 'provider', 'screen', 'voiceLanguage']);
+  assert.deepEqual(Object.keys(after).sort(), ['effort', 'limits', 'mode', 'model', 'paceMs', 'provider', 'screen', 'shield', 'voiceLanguage']);
   assert.equal(after.model.length, 80);
   assert.equal(after.effort.length, 20);
 });
@@ -65,4 +65,12 @@ test('recuerda la pantalla indicada junto con su disposición, y solo si está b
   assert.equal(merge(after, { screen: null }).screen, null);
   assert.equal(merge(after, { mode: 'guide' }).screen.number, 2);
   assert.equal(merge({ screen: 'dañado' }).screen, null);
+});
+
+test('dejar las ventanas de AirPilot fuera de las capturas viene activado y solo se cambia con sí o no', () => {
+  assert.equal(merge().shield, true);
+  assert.equal(merge(undefined, { shield: false }).shield, false);
+  assert.equal(merge({ shield: false }, { shield: true }).shield, true);
+  for (const odd of [0, 'no', null, undefined, 'false', {}]) assert.equal(merge({ shield: false }, { shield: odd }).shield, false, String(odd));
+  for (const odd of [0, 'no', null, 'false']) assert.equal(merge(undefined, { shield: odd }).shield, true, String(odd));
 });

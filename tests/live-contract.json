@@ -212,5 +212,182 @@
       "signin",
       "unknown"
     ]
+  },
+  "shield": {
+    "unit": "identificadores de las ventanas de AirPilot como texto decimal; el ejecutor responde, en el mismo orden, si Windows confirmó que cada una queda fuera de las capturas",
+    "request": {
+      "windows": [
+        "65538",
+        "4295098116"
+      ]
+    },
+    "handles": [
+      65538,
+      4295098116
+    ],
+    "affinity": [
+      {
+        "value": 17,
+        "excluded": true
+      },
+      {
+        "value": 1,
+        "excluded": false
+      },
+      {
+        "value": 0,
+        "excluded": false
+      },
+      {
+        "value": null,
+        "excluded": false
+      },
+      {
+        "value": 16,
+        "excluded": false
+      },
+      {
+        "value": true,
+        "excluded": false
+      }
+    ],
+    "answers": [
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            true,
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          true,
+          true
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            true,
+            false
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          true,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            false,
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          true
+        ]
+      },
+      {
+        "answer": {
+          "ok": false,
+          "error": "AirPilot Live solo funciona en Windows."
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": false,
+          "excluded": [
+            true,
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": null,
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            true,
+            true,
+            true
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": [
+            1,
+            "true"
+          ]
+        },
+        "count": 2,
+        "excluded": [
+          false,
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true,
+          "excluded": "sí"
+        },
+        "count": 1,
+        "excluded": [
+          false
+        ]
+      },
+      {
+        "answer": {
+          "ok": true
+        },
+        "count": 1,
+        "excluded": [
+          false
+        ]
+      }
+    ]
   }
 }

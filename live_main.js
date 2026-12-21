@@ -15,6 +15,7 @@ const { createBudget } = require('./lib/live_budget');
 const { createConfirm, CONFIRM_KEY } = require('./lib/live_confirm');
 const liveConfig = require('./lib/live_config');
 const screens = require('./lib/live_screens');
+const shield = require('./lib/live_shield');
 const voice = require('./lib/voice');
 
 const STOP_KEY = 'Escape';
@@ -29,6 +30,8 @@ let budget = null;
 let confirm = null;
 let runner = null;
 let listening = false;
+let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
+let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
 function delay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
@@ -123,10 +126,39 @@ function showPrompt(view) {
   send({ type: 'confirm', request: view });
 }
 
+function protect(win, on) {
+  try { win.setContentProtection(on); return true; } catch { return false; }
+}
+
+/**
+ * Pide a Windows que deje la capa y la ventana de Live fuera de las capturas y lee de vuelta, con
+ * desktop/live_shield.py, si lo aplicó. Sin una confirmación para una ventana se le retira la petición
+ * (en un Windows antiguo saldría en negro) y se trata como visible: la capa se esconde al capturar.
+ */
+async function shieldWindows() {
+  const wins = [overlayWin, liveWin];
+  let verdict = [false, false];
+  if (config.shield && wins.every((win) => win && !win.isDestroyed())) {
+    const handles = wins.map((win) => {
+      try { return protect(win, true) ? shield.handle(win.getNativeWindowHandle()) : ''; } catch { return ''; }
+    });
+    if (handles.every(Boolean)) verdict = shield.read(await runPython('desktop.live_shield', shield.request(handles)), handles.length);
+  }
+  wins.forEach((win, index) => { if (!verdict[index] && win && !win.isDestroyed()) protect(win, false); });
+  const state = { overlay: verdict[0], panel: verdict[1] };
+  const text = config.shield && !shieldTold ? shield.notice(state) : '';
+  if (text) { shieldTold = true; send({ type: 'notice', text: text }); }
+  return state;
+}
+
 /** La imagen de la pantalla de destino, reconocida por su identificador y sin la capa de AirPilot. Si no aparece, no usa otra. */
 async function snap(target) {
-  if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) overlayWin.hide();
-  await delay(80);
+  if (!shielded) shielded = await shieldWindows();
+  const hide = !shielded.overlay; // Windows no confirmó que la capa queda fuera: se esconde mientras se captura
+  if (hide) {
+    if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) overlayWin.hide();
+    await delay(80);
+  }
   try {
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
     const src = screens.pickSource(sources, target);
@@ -134,7 +166,7 @@ async function snap(target) {
     if (!src.thumbnail || src.thumbnail.isEmpty()) throw new Error('No se pudo capturar la pantalla.');
     return src.thumbnail;
   } finally {
-    if (overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive();
+    if (hide && overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive();
   }
 }
 
@@ -278,7 +310,10 @@ function registerIpc() {
   ipcReady = true;
   ipcMain.handle('live:getConfig', () => loadConfig());
   ipcMain.handle('live:setConfig', (_e, patch) => saveConfig(patch));
-  ipcMain.handle('live:start', (_e, instruction) => runner.start(instruction));
+  ipcMain.handle('live:start', (_e, instruction) => {
+    shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
+    return runner.start(instruction);
+  });
   ipcMain.handle('live:stop', () => { stopLoop(); return { ok: true }; });
   ipcMain.handle('live:clear', () => { runner.clear(); return { ok: true }; });
   ipcMain.handle('live:confirm', (_e, reply) => ({ ok: Boolean(reply && typeof reply === 'object' && confirm.answer(reply.id, reply.allow === true)) }));
