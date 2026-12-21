@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createRunner, sleep } = require('../lib/live_loop.js');
+const { createRunner, sleep, SYSTEM } = require('../lib/live_loop.js');
 const { createBudget } = require('../lib/live_budget.js');
 const screens = require('../lib/live_screens.js');
 
@@ -825,6 +825,45 @@ test('si se acaban los pasos con acciones sin hacer por la ventana activa, no di
   assert.ok(!r.texts('status').includes('Listo.'));
   assert.match(r.texts('notice').slice(-1)[0], /sin hacer/);
   assert.equal(r.last(), 'done');
+});
+
+test('si el punto cae sobre una ventana de AirPilot no hace clic: no es un error, descarta el resto y pide otro punto', async () => {
+  const r = rig({
+    replies: [reply('Pulso y escribo', [click(10, 10), type('hola')]), reply('Pulso en otro sitio', [click(500, 500)])],
+    onAct: (rig) => (rig.acts.length === 1 ? refusal('own') : undefined)
+  });
+  await r.run();
+  assert.deepEqual(r.acts.map((batch) => batch[0].t), ['click', 'click']);
+  assert.equal(r.frames, 2); // el modelo había dicho done=true sin saber que el clic no se hizo
+  assert.match(r.prompts[1], /Clic: NO hecha/);
+  assert.match(r.prompts[1], /sobre una ventana de AirPilot/);
+  assert.match(r.prompts[1], /1 acción /);
+  assert.doesNotMatch(r.prompts[1], /ventana activa cambió/);
+  assert.equal(r.texts('notice').length, 1);
+  assert.match(r.texts('notice')[0], /sobre una ventana de AirPilot/);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('un clic rechazado sobre AirPilot no culpa al botón de permiso', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Clic', [click(10, 10, { confirm: 'Borra el archivo' })]), reply('Pregunto')], onAct: () => refusal('own') });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.doesNotMatch(r.texts('notice').join(' '), /F8/);
+});
+
+test('si dos pasos seguidos el punto cayó sobre AirPilot, se detiene y pide mover su ventana', async () => {
+  const r = rig({ replies: [reply('a', [click(1, 1)]), reply('b', [click(1, 1)]), reply('c', [click(1, 1)])], onAct: () => refusal('own') });
+  await r.run();
+  assert.equal(r.prompts.length, 2);
+  assert.equal(r.texts('error').length, 1);
+  assert.match(r.texts('error')[0], /sobre una ventana de AirPilot/);
+  assert.match(r.texts('error')[0], /[Mm]ueve/);
+  assert.doesNotMatch(r.texts('error')[0], /ventana activa/);
+  assert.equal(r.last(), 'done');
+});
+
+test('el modelo sabe de antemano que AirPilot no toca sus propias ventanas', () => {
+  assert.match(SYSTEM, /nunca hace clic ni usa la rueda sobre sus propias ventanas/);
 });
 
 test('si no se sabe cuál es la ventana activa, no captura, no consulta y no gasta', async () => {

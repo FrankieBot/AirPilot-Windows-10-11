@@ -25,8 +25,9 @@ def edges(screen):
 class Desk:
     """Stands in for desktop.live_actions.Desk and records what the executor would have done."""
 
-    def __init__(self, screens=(SOLO,), aware=True, pointer=(5, 5), stuck=False, lost=False, front=FRONT):
+    def __init__(self, screens=(SOLO,), aware=True, pointer=(5, 5), stuck=False, lost=False, front=FRONT, on=FRONT):
         self.calls = []
+        self.on = on        # the window under a point: one (window, process) for every point, {(x, y): ...}, or None
         self.found = [edges(s) for s in screens]
         self.is_aware, self.pointer, self.stuck, self.lost = aware, pointer, stuck, lost
         self.front = front  # the active window; a list gives one answer per look and then repeats the last
@@ -37,6 +38,10 @@ class Desk:
         if isinstance(self.front, list):
             return self.front.pop(0) if len(self.front) > 1 else self.front[0]
         return self.front
+
+    def under(self, x, y):
+        self.calls.append(("under", x, y))
+        return self.on.get((x, y), FRONT) if isinstance(self.on, dict) else self.on
 
     def aware(self):
         self.calls.append(("aware",))
@@ -75,6 +80,10 @@ class Desk:
 
 def click(x, y, **extra):
     return dict({"t": "click", "x": x, "y": y, "button": "left", "count": 1}, **extra)
+
+
+def token(found):
+    return "%d:%d" % found
 
 
 def run(data, desk):
@@ -366,6 +375,113 @@ class FocusTest(unittest.TestCase):
         self.assertIsNone(la.read_foreground(lambda: 7, lambda handle, ref: 55))  # answered, but wrote no process
         for front in (lambda: None, lambda: 0):  # with no window there is nothing to ask the owner of
             self.assertIsNone(la.read_foreground(front, lambda handle, ref: self.fail("asked about no window")))
+
+
+class PointTest(unittest.TestCase):
+    """A click or a turn of the wheel goes to whatever window lies under the point, active or not: never to AirPilot itself."""
+
+    PANEL = (901, OWN)  # a window of AirPilot: its Live panel or the card that asks for permission
+    INPUT = ("mouse", "move")
+
+    def refused(self, data, desk):
+        with self.assertRaises(la.Refused) as stop:
+            la.run(dict({"expect": SEEN, "own": OWN, "screen": SOLO}, **data), desk)
+        return stop.exception.code, stop.exception.done
+
+    def test_a_click_never_lands_on_a_window_of_airpilot(self):
+        for front in (FRONT, (900, OWN)):  # whichever window is the active one
+            for action in (click(10, 20), click(10, 20, button="right"), click(10, 20, count=2)):
+                with self.subTest(front=front, action=action):
+                    desk = Desk(front=front, on=self.PANEL)
+                    self.assertEqual(self.refused({"actions": [action], "expect": token(front)}, desk), ("own", 0))
+                    self.assertEqual(desk.did(*self.INPUT), [])  # the pointer is not even taken there
+
+    def test_it_asks_about_the_exact_point_and_before_moving_the_pointer(self):
+        desk = Desk(screens=(SOLO, LEFT), on={(-900, 200): self.PANEL})
+        self.assertEqual(self.refused({"actions": [click(-900, 200)], "screen": LEFT}, desk), ("own", 0))
+        self.assertEqual(desk.did("under", *self.INPUT), [("under", -900, 200)])
+        desk = Desk(screens=(SOLO, LEFT), on={(-900, 200): self.PANEL})
+        la.run({"actions": [click(-901, 200)], "screen": LEFT, "expect": SEEN, "own": OWN}, desk)
+        self.assertEqual([call[0] for call in desk.did("under", "move")], ["under", "move"])
+
+    def test_the_wheel_never_turns_over_a_window_of_airpilot(self):
+        desk = Desk(pointer=(40, 50), on={(40, 50): self.PANEL})
+        self.assertEqual(self.refused({"actions": [{"t": "scroll", "dy": -3}]}, desk), ("own", 0))
+        self.assertEqual(desk.did("under", "mouse"), [("under", 40, 50)])
+
+    def test_a_click_on_the_window_of_another_program_goes_through(self):
+        for on in (FRONT, (555, 9)):  # the active window, or another one: clicking it is how Live changes window
+            with self.subTest(on=on):
+                desk = Desk(on=on)
+                done = la.run({"actions": [click(10, 20), {"t": "scroll", "dy": 1}], "screen": SOLO, "expect": SEEN, "own": OWN}, desk)
+                self.assertEqual(done["count"], 2)
+                self.assertEqual(len(desk.did("mouse")), 3)
+
+    def test_a_point_with_no_window_windows_can_name_is_not_clicked(self):
+        for action in (click(10, 20), {"t": "scroll", "dy": 1}):
+            with self.subTest(action=action["t"]):
+                desk = Desk(on=None)
+                with self.assertRaisesRegex(ValueError, "bajo el punto") as stop:
+                    la.run({"actions": [action], "screen": SOLO, "expect": SEEN, "own": OWN}, desk)
+                self.assertNotIsInstance(stop.exception, la.Refused)  # nothing to look at again: the instruction ends
+                self.assertEqual(desk.did(*self.INPUT), [])
+
+    def test_only_a_click_and_the_wheel_ask_what_is_under_the_point(self):
+        desk = Desk(on=self.PANEL)
+        others = [{"t": "move", "x": 10, "y": 20}, {"t": "type", "text": "a"}, {"t": "key", "keys": "ctrl+s"}, {"t": "wait", "ms": 5}]
+        la.run({"actions": others, "screen": SOLO, "expect": SEEN, "own": OWN}, desk)
+        self.assertEqual(desk.did("under"), [])
+
+    def test_not_told_its_own_process_it_cannot_tell_and_does_not_ask(self):
+        for extra in ({}, {"own": "4242"}, {"own": True}):
+            with self.subTest(extra=extra):
+                desk = Desk(on=self.PANEL)
+                data = dict({"actions": [click(10, 20)], "screen": SOLO, "expect": SEEN}, **extra)
+                self.assertEqual(la.run(data, desk)["count"], 1)
+                self.assertEqual(desk.did("under"), [])
+
+    def test_the_refusal_counts_what_was_already_done(self):
+        desk = Desk(on=self.PANEL)
+        self.assertEqual(self.refused({"actions": [{"t": "type", "text": "a"}, click(10, 20)]}, desk), ("own", 1))
+
+    def test_the_active_window_is_checked_first(self):
+        desk = Desk(front=(701, 70), on=self.PANEL)
+        self.assertEqual(self.refused({"actions": [click(10, 20)]}, desk), ("focus", 0))
+        self.assertEqual(desk.did("under"), [])
+
+    def test_reads_the_window_under_a_point_through_injected_win32_calls(self):
+        asked = []
+
+        def at(point):
+            asked.append((point.x, point.y))
+            return {(10, 20): 31, (30, 40): 32, (50, 60): 33}.get((point.x, point.y))
+
+        def root(handle, which):
+            self.assertTrue(handle, "asked for the top window of no window")
+            self.assertEqual(which, la.GA_ROOT)
+            return {31: 7, 32: 8}.get(handle, 0)  # 31 is a button inside window 7; nothing answers for 33
+
+        def owner(handle, ref):
+            ref._obj.value = 123 if handle == 7 else 0
+            return 55 if handle == 7 else 0
+
+        self.assertEqual(la.read_under(at, root, owner, 10, 20), (7, 123))
+        self.assertEqual(asked, [(10, 20)])
+        for x, y in ((30, 40), (50, 60), (70, 80)):  # a window already gone, no top window, no window at all
+            self.assertIsNone(la.read_under(at, root, owner, x, y))
+        self.assertIsNone(la.read_under(at, root, lambda handle, ref: 55, 10, 20))  # answered, but wrote no process
+
+    def test_the_refusal_comes_back_through_the_entry_with_its_own_code(self):
+        raw = json.dumps({"actions": [click(10, 20)], "screen": SOLO, "expect": SEEN, "own": OWN}).encode("utf-8")
+        stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252")
+        out = io.StringIO()
+        with patch.object(la.sys, "platform", "win32"), patch.object(la.sys, "stdin", stdin), \
+                patch.object(la.sys, "stdout", out), patch.object(la, "Desk", lambda: Desk(on=self.PANEL)):
+            la.main()
+        self.assertTrue(out.getvalue().isascii())
+        answer = json.loads(out.getvalue())
+        self.assertEqual((answer["ok"], answer["code"], answer["count"]), (False, "own", 0))
+        self.assertIn("AirPilot", answer["error"])
 
 
 class KeysAndEntryTest(unittest.TestCase):

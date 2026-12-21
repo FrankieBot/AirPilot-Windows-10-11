@@ -12,6 +12,10 @@ consulta {"probe": true}. Justo antes de cada acción se vuelve a leer: si ya no
 y las que le siguen no se ejecutan, porque el teclado iría a una ventana que el modelo no vio.
 `own` es el proceso de AirPilot: mientras su ventana sea la activa no se envía teclado. El nombre
 de una ventana es "identificador:proceso"; no lleva título ni contenido y no se guarda.
+
+Un clic y la rueda van a la ventana que haya bajo el punto, sea o no la activa. Por eso, justo antes
+de cada uno se pregunta a Windows de qué proceso es esa ventana: si es de AirPilot (su panel o la
+tarjeta de permiso), no se hace, porque el modelo estaría pulsando los controles de AirPilot.
 """
 import ctypes as c
 from ctypes import wintypes as w
@@ -24,6 +28,7 @@ WHEEL_DELTA = 120  # lo que Windows entiende por una muesca
 EDGE = 2           # píxeles de tolerancia al reconocer la pantalla entre los monitores
 PER_MONITOR = 2    # DPI_AWARENESS_PER_MONITOR_AWARE
 LOOKS = 3          # veces que se pregunta por la ventana activa antes de darla por desconocida
+GA_ROOT = 2        # GetAncestor: la ventana de primer nivel que contiene a la que está bajo el punto
 SETTLE = 0.1       # segundos que se le dan a Windows para cambiar de ventana tras una acción; sin medir en un equipo real
 POINTER = ("move", "click")
 KEYBOARD = ("type", "key")
@@ -42,10 +47,13 @@ NO_EXPECT = "Falta la ventana que estaba activa cuando miré la pantalla, así q
 UNKNOWN = "Windows no dijo cuál es la ventana activa, así que no seguí."
 CHANGED = "La ventana activa ya no es la que estaba cuando miré la pantalla, así que no seguí."
 MINE = "La ventana activa es la de AirPilot, así que no envié teclas."
+ON_AIRPILOT = "Ese punto cae sobre una ventana de AirPilot, así que no lo toqué."
+NO_POINT = "Windows no dijo qué ventana hay bajo el punto, así que no lo toqué."
 
 
 class Refused(ValueError):
-    """La ventana activa no deja seguir. `code` es "focus" (cambió o no se sabe) o "self" (es la de AirPilot);
+    """El equipo no está como para hacer la acción. `code` es "focus" (la ventana activa cambió o no se sabe),
+    "self" (la activa es la de AirPilot y serían teclas) u "own" (el punto cae sobre una ventana de AirPilot);
     `done` cuenta las acciones del lote que sí se hicieron antes."""
 
     def __init__(self, code, message, done):
@@ -140,6 +148,18 @@ def read_foreground(front, owner):
     return (int(handle), int(process.value))
 
 
+def read_under(at, root, owner, x, y):
+    """La ventana de primer nivel bajo un punto como (identificador, proceso), o None, con Win32 inyectado."""
+    window = at(w.POINT(int(x), int(y)))
+    top = root(window, GA_ROOT) if window else None
+    if not top:
+        return None
+    process = w.DWORD(0)
+    if not owner(top, c.byref(process)) or not process.value:
+        return None
+    return (int(top), int(process.value))
+
+
 def look(desk):
     """Pregunta por la ventana activa. Windows puede no tener ninguna un instante, mientras una pierde la activación."""
     for again in range(LOOKS):
@@ -168,6 +188,20 @@ def guard(desk, a, expect, own, done):
             raise Refused("self", MINE, done)
     elif token(found) != expect:
         raise Refused("focus", CHANGED, done)
+
+
+def reach(desk, a, own, done):
+    """Un clic o la rueda nunca caen sobre una ventana de AirPilot. Sin saber cuál es su proceso, no pregunta."""
+    if type(own) is not int or a["t"] not in ("click", "scroll"):
+        return
+    point = (a["x"], a["y"]) if a["t"] == "click" else desk.cursor()
+    if not point:
+        return  # sin puntero no hay rueda: perform lo dice
+    found = desk.under(point[0], point[1])
+    if not found:
+        raise ValueError(NO_POINT)
+    if found[1] == own:
+        raise Refused("own", ON_AIRPILOT, done)
 
 
 def screen_rect(value):
@@ -255,6 +289,16 @@ class Desk:
             owner.argtypes = (w.HWND, c.POINTER(w.DWORD))
             owner.restype = w.DWORD
             return read_foreground(front, owner)
+        except (AttributeError, OSError, c.ArgumentError):
+            return None
+
+    def under(self, x, y):
+        try:
+            at, root, owner = self.user.WindowFromPoint, self.user.GetAncestor, self.user.GetWindowThreadProcessId
+            at.argtypes, at.restype = (w.POINT,), w.HWND
+            root.argtypes, root.restype = (w.HWND, w.UINT), w.HWND
+            owner.argtypes, owner.restype = (w.HWND, c.POINTER(w.DWORD)), w.DWORD
+            return read_under(at, root, owner, x, y)
         except (AttributeError, OSError, c.ArgumentError):
             return None
 
@@ -391,6 +435,7 @@ def run(data, desk):
             if acted:
                 desk.sleep(SETTLE)  # la acción anterior pudo abrir o cerrar una ventana
             guard(desk, a, expect, own, done)
+            reach(desk, a, own, done)
             acted = True
         perform(desk, a, rect)
     if not touches:
