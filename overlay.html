@@ -5,10 +5,27 @@
 <style>
   html, body { margin:0; padding:0; width:100%; height:100%; background:transparent; overflow:hidden; }
   canvas { position:absolute; left:0; top:0; }
+  [hidden] { display:none !important; }
+  #prompt { position:fixed; top:28px; left:50%; transform:translateX(-50%); width:min(720px, 86vw); display:flex; flex-direction:column; gap:6px;
+    padding:14px 18px; border-radius:14px; border:2px solid #fbbf24; background:rgba(11,13,18,0.95); color:#e6eaf2;
+    font-family:"Segoe UI",system-ui,sans-serif; box-shadow:0 10px 40px rgba(0,0,0,0.55); }
+  #promptKind { font-size:12px; letter-spacing:.04em; text-transform:uppercase; color:#fbbf24; }
+  #promptTitle { font-size:22px; font-weight:700; }
+  #promptReason { font-size:15px; line-height:1.4; }
+  #promptDetail { margin:0; max-height:150px; overflow:hidden; white-space:pre-wrap; word-break:break-word; padding:8px 10px; border-radius:8px;
+    background:#06080c; border:1px solid #1f2633; font:14px Consolas,monospace; }
+  #promptKeys { font-size:15px; font-weight:600; color:#fde68a; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="prompt" hidden>
+  <div id="promptKind"></div>
+  <div id="promptTitle"></div>
+  <div id="promptReason"></div>
+  <pre id="promptDetail" hidden></pre>
+  <div id="promptKeys"></div>
+</div>
 <script>
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
@@ -57,6 +74,16 @@
         ctx.stroke();
       } else if (s.shape === 'arrow') {
         arrow(x, y, x2, y2);
+      } else if (s.shape === 'target') {
+        // Dónde va a actuar AirPilot en un momento; ámbar para no confundirla con las marcas del modelo.
+        ctx.strokeStyle = '#fbbf24';
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(x, y, 22, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, Math.PI * 2);
+        ctx.fill();
       } else if (s.shape === 'text' && s.text) {
         ctx.font = 'bold 24px "Segoe UI", sans-serif';
         const width = ctx.measureText(s.text).width + 20;
@@ -69,6 +96,30 @@
         ctx.fillText(s.text, x + 6, y + 4);
       }
     }
+  });
+
+  // Pregunta de permiso. El texto viene del modelo o de la pantalla: siempre se escribe como texto.
+  const KINDS = { action: 'AirPilot pide permiso', takeover: 'AirPilot se detuvo', budget: 'Tope de consumo', screen: 'AirPilot necesita saber la pantalla' };
+  const part = function (id) { return document.getElementById(id); };
+  let countdown = null;
+  window.overlayApi.onPrompt(function (view) {
+    clearInterval(countdown);
+    countdown = null;
+    part('prompt').hidden = !view;
+    if (!view) return;
+    part('promptKind').textContent = KINDS[view.kind] || KINDS.action;
+    part('promptTitle').textContent = view.title;
+    part('promptReason').textContent = view.reason;
+    part('promptDetail').textContent = view.detail || '';
+    part('promptDetail').hidden = !view.detail;
+    let left = view.seconds;
+    const tick = function () {
+      const which = view.kind === 'screen';
+      part('promptKeys').textContent = (view.key ? (which ? 'F8 = usar la pantalla donde está el puntero' : 'F8 = permitir') : 'Contesta en la ventana de AirPilot Live') +
+        ' · Esc = detener · si no contestas, no se ' + (which ? 'captura nada' : 'hace') + ' (' + left + ' s)';
+    };
+    tick();
+    countdown = setInterval(function () { left = Math.max(0, left - 1); tick(); }, 1000);
   });
 </script>
 </body>

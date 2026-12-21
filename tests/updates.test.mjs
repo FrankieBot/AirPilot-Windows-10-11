@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, delimiter } from 'node:path';
 import { Readable } from 'node:stream';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { candidate, assetRedirect, storeVerified, matches, createUpdater } = require('../lib/updates.js');
+const { pythonPath } = require('../lib/python.js');
 const root = 'https://github.com/FrankieBot/AirPilot-Windows-10-11/releases/';
 const bytes = Buffer.from('inert test fixture');
 const digest = createHash('sha256').update(bytes).digest('hex');
@@ -150,4 +151,64 @@ test('la compilación incluye el selector y mantiene la identidad del instalador
   assert.equal(pkg.build.nsis.perMachine,false);
   assert.ok(pkg.build.files.includes('launcher.js'));
   assert.ok(pkg.build.files.includes('lib/*.js'));
+});
+
+test('development resolves Python from an absolute directory without passing PATH to the child', () => {
+  const folder = join(tmpdir(), 'fake-python');
+  const expected = join(folder, 'python.exe');
+  const search = ['.', 'relative', '"' + folder + '"'].join(delimiter);
+  const seen = [];
+  const result = pythonPath(tmpdir(), false, search, file => {
+    seen.push(file);
+    return file === expected;
+  });
+  assert.equal(result, expected);
+  assert.equal(seen.length, 2); // bundled, then the only absolute directory
+});
+
+test('production never falls back to a system runtime and development prefers the bundled one', () => {
+  const dir = tmpdir();
+  const bundled = join(dir, 'runtime', 'python', 'python.exe');
+  assert.equal(pythonPath(dir, true, dir, () => assert.fail('unexpected lookup')), bundled);
+  assert.equal(pythonPath(dir, false, dir, () => true), bundled);
+  assert.equal(pythonPath(dir, false, dir, () => { throw new Error('missing'); }), bundled);
+});
+
+test('retira descargas anteriores verificadas después de abrir una versión superior', async t => {
+  const { directory, options, api } = fixture(t);
+  const file = ver => join(directory, 'installers', 'AirPilot-Setup-' + ver + '.exe');
+  await api.check();
+  const old = file('2.10.0');
+  const current = file('2.11.0');
+  const future = file('2.12.0');
+  assert.ok(existsSync(old + '.verified'));
+  const next = createUpdater({ ...options, version: '2.10.0', getRelease: async () => release('2.11.0') });
+  await next.check();
+  assert.ok(existsSync(old));
+  const unmanaged = file('2.8.0');
+  writeFileSync(unmanaged, bytes);
+  writeFileSync(old + '.part', 'pending');
+  const last = createUpdater({ ...options, version: '2.11.0', getRelease: async () => release('2.12.0') });
+  assert.equal((await last.check()).state, 'ready');
+  assert.ok(!existsSync(old));
+  assert.ok(!existsSync(old + '.verified'));
+  for (const item of [unmanaged, old + '.part', current, future]) assert.ok(existsSync(item));
+});
+
+test('conserva contenido alterado, recibos inválidos y descargas cuando el usuario desactiva las actualizaciones', async t => {
+  const { directory, options, api } = fixture(t);
+  await api.check();
+  const file = join(directory, 'installers', 'AirPilot-Setup-2.10.0.exe');
+  api.setEnabled(false);
+  const newer = createUpdater({ ...options, version: '2.11.0' });
+  assert.equal((await newer.check()).state, 'off');
+  assert.ok(existsSync(file));
+  writeFileSync(file, Buffer.alloc(bytes.length, 1));
+  newer.setEnabled(true);
+  await newer.check();
+  assert.ok(existsSync(file));
+  writeFileSync(file, bytes);
+  writeFileSync(file + '.verified', 'not-json');
+  await createUpdater({ ...options, version: '2.12.0' }).check();
+  assert.deepEqual(readFileSync(file), bytes);
 });
