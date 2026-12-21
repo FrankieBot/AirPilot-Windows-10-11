@@ -32,6 +32,22 @@ const EXECUTOR_STUB = [
   ''
 ].join('\n');
 
+// El lector de la exclusión, de mentira: anota la consulta y responde lo que la prueba dejó en shield.json
+// (por defecto, que Windows confirmó todas las ventanas, como en un Windows 10 de la versión 2004 o posterior).
+const SHIELD_STUB = [
+  'import json, os, sys',
+  'raw = sys.stdin.read()',
+  'backend = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)',
+  'with open(os.path.join(backend, "shield.log"), "a", encoding="utf-8") as log:',
+  '    log.write(raw + "\\n")',
+  'prepared = os.path.join(backend, "shield.json")',
+  'if os.path.exists(prepared):',
+  '    print(open(prepared, encoding="utf-8").read())',
+  'else:',
+  '    print(json.dumps({"ok": True, "excluded": [True] * len(json.loads(raw)["windows"])}))',
+  ''
+].join('\n');
+
 let current = null;
 const loadModule = Module._load;
 Module._load = function (request, parent, isMain) {
@@ -54,6 +70,12 @@ const said = (number, displays, toPx) => screens.claim(screens.list(displays || 
 const jpeg = (id) => Buffer.from('jpeg-' + id).toString('base64');
 const ONE = { x: 0, y: 0, w: 1000, h: 1000 };
 
+function desk(shade, done) {
+  const data = Buffer.alloc(40 * 20 * 4, shade);
+  if (done) for (let y = 14; y <= 16; y++) for (let x = 28; x <= 35; x++) data.fill(60 + (done * 37) % 180, (y * 40 + x) * 4, (y * 40 + x) * 4 + 3);
+  return { width: 40, height: 20, data };
+}
+
 function boot(t, options = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'airpilot-live-'));
   const userData = path.join(tmp, 'userData');
@@ -62,13 +84,15 @@ function boot(t, options = {}) {
   fs.mkdirSync(path.join(backend, 'desktop'), { recursive: true });
   fs.writeFileSync(path.join(backend, 'desktop', '__init__.py'), '');
   fs.writeFileSync(path.join(backend, 'desktop', 'live_actions.py'), options.executor || EXECUTOR_STUB);
+  fs.writeFileSync(path.join(backend, 'desktop', 'live_shield.py'), SHIELD_STUB);
+  if (options.shield !== undefined) fs.writeFileSync(path.join(backend, 'shield.json'), typeof options.shield === 'string' ? options.shield : JSON.stringify(options.shield));
   if (options.front !== null) fs.writeFileSync(path.join(backend, 'front.txt'), options.front || 'W1');
   if (options.stored) fs.writeFileSync(path.join(userData, 'live-config.json'), JSON.stringify(options.stored));
 
   const r = {
     tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
     pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
-    displays: options.displays || SOLO, screenEvents: {}
+    displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: []
   };
 
   class FakeWindow {
@@ -78,16 +102,26 @@ function boot(t, options = {}) {
       this.listeners = {};
       this.destroyed = false;
       this.visible = false;
+      this.protected = null; // lo último que se le pidió a Windows para esta ventana: fuera de las capturas o no
+      this.handle = 65538 + r.windows.length * 2; // un identificador inventado por ventana
       this.webContents = { send: (channel, data) => this.sent.push({ channel: channel, data: data }), once: () => {} };
       r.windows.push(this);
     }
     loadFile(file) { this.file = file; }
     on(name, listener) { this.listeners[name] = listener; }
-    once(name, listener) { this.listeners[name] = listener; }
+    // Como en Electron, la ventana avisa de que está lista para mostrarse poco después de crearla.
+    once(name, listener) { this.listeners[name] = listener; if (name === 'ready-to-show') setImmediate(() => { if (!this.destroyed) listener(); }); }
     isDestroyed() { return this.destroyed; }
     isVisible() { return this.visible; }
     hide() { this.visible = false; }
     showInactive() { this.visible = true; }
+    setContentProtection(on) { if (options.noProtection) throw new Error('sin protección'); this.protected = on; }
+    getNativeWindowHandle() {
+      if (options.noHandle) return Buffer.alloc(0);
+      const buffer = Buffer.alloc(8);
+      buffer.writeBigUInt64LE(BigInt(this.handle));
+      return buffer;
+    }
     setIgnoreMouseEvents() {}
     setAlwaysOnTop() {}
     setBounds(bounds) { if (!options.stuckOverlay) this.bounds = Object.assign({}, bounds); }
@@ -107,9 +141,16 @@ function boot(t, options = {}) {
     desktopCapturer: {
       getSources: async () => {
         r.captures += 1;
+        r.overlaySeen.push(r.overlay ? r.overlay.visible : null);
+        r.shieldSeen.push(r.overlay ? r.overlay.protected : null);
+        // Lo que «se ve» en cada pantalla ficticia: 40 × 20 puntos de un gris liso, o lo que diga la prueba en cada captura.
+        // Como un escritorio que reacciona, un bloque lejos de los puntos de las pruebas cambia con cada acción que
+        // recibió el ejecutor; con `still` se queda quieto.
+        const seen = options.bitmap ? options.bitmap(r.captures) : desk(options.shade ? options.shade(r.captures) : 40, options.still ? 0 : r.acts().length);
         return r.displays.map((d) => ({
           display_id: options.unlabeled ? '' : String(d.id),
-          thumbnail: { isEmpty: () => false, toJPEG: () => Buffer.from('jpeg-' + d.id) }
+          thumbnail: Object.assign({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg-' + d.id) },
+            options.noBitmap ? {} : { getSize: () => ({ width: seen.width, height: seen.height }), toBitmap: () => seen.data })
         }));
       }
     },
@@ -165,6 +206,10 @@ function boot(t, options = {}) {
   // Todo lo que recibió el ejecutor, en orden; `acts` son solo las acciones: qué hacer y en qué pantalla.
   r.sent = () => {
     const file = path.join(backend, 'acts.log');
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((text) => JSON.parse(text)) : [];
+  };
+  r.shields = () => {
+    const file = path.join(backend, 'shield.log');
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((text) => JSON.parse(text)) : [];
   };
   r.acts = () => r.sent().filter((data) => data.actions).map((data) => ({ actions: data.actions, screen: data.screen }));
@@ -289,11 +334,11 @@ test('si no puede reservar Esc, no consulta ni actúa', async (t) => {
 test('guarda los ajustes corregidos y los vuelve a leer', async (t) => {
   const r = boot(t, { stored: { provider: 'codex', mode: 'libre', limits: { perHour: 3 } } });
   assert.deepEqual(await r.invoke('live:getConfig'), {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true
   });
   const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, admin: true });
   assert.deepEqual(saved, {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true
   });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8')), saved);
   assert.deepEqual((await r.invoke('live:usage')).day, { used: 0, limit: 9 });
@@ -509,6 +554,177 @@ test('antes de capturar pregunta al ejecutor por la ventana activa y se la devue
     { probe: true },
     { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }], screen: ONE, expect: 'W1', own: process.pid }
   ]);
+});
+
+test('si el ejecutor espera permiso por una ventana delicada, lo pide y solo entonces la envía como revisada', async (t) => {
+  // Como el ejecutor real ante una consola: no toca nada hasta que la acción llega revisada.
+  const careful = EXECUTOR_STUB.replace('print(json.dumps(answer))',
+    'if not data.get("probe") and data.get("reviewed") is not True:\n    answer = {"ok": False, "code": "review", "count": 0, "place": "terminal", "error": "espera"}\nprint(json.dumps(answer))');
+  const r = boot(t, { executor: careful, replies: [reply('Listo', [{ t: 'type', text: 'dir' }])] });
+  await r.invoke('live:start', 'lista la carpeta');
+  await r.asked();
+  assert.match(r.question().reason, /consola/);
+  const action = { actions: [{ t: 'type', text: 'dir' }], screen: ONE, expect: 'W1', own: process.pid };
+  assert.deepEqual(r.sent(), [{ probe: true }, action]);
+  r.shortcuts.get('F8')();
+  await r.finished();
+  assert.deepEqual(r.sent(), [{ probe: true }, action, Object.assign({ reviewed: true }, action)]);
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('antes y después de un clic vuelve a capturar esa pantalla, con la capa escondida, y las miradas no salen del equipo', async (t) => {
+  const r = boot(t, { replies: [reply('Clic', [{ t: 'click', x: 500, y: 500 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.captures, 3); // la captura para el modelo, la mirada de antes del clic y la de después
+  assert.deepEqual(r.overlaySeen, [true, true, true]); // Windows confirmó que la capa no sale: no hace falta esconderla
+  assert.equal(r.overlay.visible, true);
+  assert.equal(r.acts().length, 1);
+  assert.equal(r.asks.length, 1);
+  assert.equal(r.asks[0].frame, jpeg(1));
+  assert.deepEqual(r.events('frame').map((e) => e.frame), [jpeg(1)]);
+  assert.deepEqual(r.texts('notice'), []);
+});
+
+test('si lo que se ve en el punto cambió entre la captura y la segunda mirada, el clic no llega al ejecutor', async (t) => {
+  const r = boot(t, { shade: (n) => (n === 1 ? 40 : 220), replies: [reply('Clic', [{ t: 'click', x: 500, y: 500 }]), reply('Mejor no', [])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.deepEqual(r.acts(), []);
+  assert.equal(r.captures, 3); // captura, segunda mirada y la captura nueva para decidir otra vez
+  assert.match(r.texts('notice')[0], /cambió/);
+  assert.match(r.asks[1].prompt, /Clic: NO hecha/);
+});
+
+test('la mirada conserva el ancho y el alto de la captura: el cambio se busca donde está el punto', async (t) => {
+  // Una captura ficticia de 40 × 10. Entre la captura y la segunda mirada solo cambia la esquina de arriba a la derecha.
+  const corner = (n) => {
+    const data = Buffer.alloc(40 * 10 * 4, 40);
+    if (n > 1) for (let y = 0; y <= 2; y++) for (let x = 37; x <= 39; x++) data.fill(220, (y * 40 + x) * 4, (y * 40 + x) * 4 + 3);
+    return { width: 40, height: 10, data };
+  };
+  const there = boot(t, { bitmap: corner, replies: [reply('Clic', [{ t: 'click', x: 1000, y: 0 }]), reply('Mejor no', [])] });
+  await there.invoke('live:start', 'haz clic');
+  await there.finished();
+  assert.deepEqual(there.acts(), []);
+  const away = boot(t, { bitmap: corner, replies: [reply('Clic', [{ t: 'click', x: 0, y: 1000 }])] });
+  await away.invoke('live:start', 'haz clic');
+  await away.finished();
+  assert.equal(away.acts().length, 1);
+});
+
+test('si la pantalla no cambia después de la última acción, la persona lo sabe y la acción no se repite', async (t) => {
+  const r = boot(t, { still: true, replies: [reply('Escribo', [{ t: 'type', text: 'hola' }])] });
+  await r.invoke('live:start', 'escribe hola');
+  await r.finished();
+  assert.equal(r.acts().length, 1);
+  assert.equal(r.captures, 2); // la captura para el modelo y la mirada de después
+  assert.equal(r.texts('notice').length, 1);
+  assert.match(r.texts('notice')[0], /Escribir «hola»/);
+  assert.match(r.texts('notice')[0], /no cambió/);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('si Electron no entrega los píxeles de la captura, lo dice y no da la zona por buena ni por cambiada', async (t) => {
+  const r = boot(t, { noBitmap: true, replies: [reply('Clic', [{ t: 'click', x: 500, y: 500 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.acts().length, 1);
+  assert.match(r.texts('notice')[0], /No pude volver a mirar/);
+});
+
+// --- Ventanas de AirPilot fuera de las capturas: se pide a Windows y se lee de vuelta antes de fiarse ---
+
+const CLICK = () => reply('Clic', [{ t: 'click', x: 500, y: 500 }]);
+
+test('pide a Windows que deje sus ventanas fuera de las capturas y, si lo confirma, ya no esconde la capa', async (t) => {
+  const r = boot(t, { replies: [CLICK()] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.deepEqual(r.shields(), [{ windows: [String(r.overlay.handle), String(r.panel.handle)] }]);
+  assert.equal(r.overlay.protected, true);
+  assert.equal(r.panel.protected, true);
+  assert.deepEqual(r.shieldSeen, [true, true, true]); // ya estaba pedido y confirmado antes de la primera captura
+  assert.deepEqual(r.overlaySeen, [true, true, true]);
+  assert.deepEqual(r.texts('notice'), []);
+});
+
+test('lo comprueba una vez por instrucción, no en cada captura', async (t) => {
+  const r = boot(t, { replies: [CLICK(), CLICK()] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.shields().length, 1);
+  await r.invoke('live:start', 'otra vez');
+  await r.until('la segunda instrucción', () => r.events('done').length === 2);
+  assert.equal(r.shields().length, 2);
+  assert.equal(r.captures, 6);
+});
+
+test('si Windows no lo confirma para la capa, la esconde en cada captura como antes y lo dice una sola vez', async (t) => {
+  const r = boot(t, { shield: { ok: true, excluded: [false, true] }, replies: [CLICK(), CLICK()] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.deepEqual(r.overlaySeen, [false, false, false]);
+  assert.equal(r.overlay.visible, true);
+  assert.equal(r.overlay.protected, false); // sin confirmación se retira la petición: en un Windows antiguo saldría en negro
+  assert.equal(r.panel.protected, true);
+  assert.equal(r.texts('notice').length, 1);
+  assert.match(r.texts('notice')[0], /la capa/);
+  await r.invoke('live:start', 'otra vez');
+  await r.until('la segunda instrucción', () => r.events('done').length === 2);
+  assert.equal(r.texts('notice').length, 1);
+  assert.deepEqual(r.overlaySeen, [false, false, false, false, false, false]);
+});
+
+test('si no lo confirma para la ventana de Live, retira la petición solo de esa y avisa de que puede salir', async (t) => {
+  const r = boot(t, { shield: { ok: true, excluded: [true, false] }, replies: [CLICK()] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.overlay.protected, true);
+  assert.equal(r.panel.protected, false);
+  assert.deepEqual(r.overlaySeen, [true, true, true]);
+  assert.match(r.texts('notice')[0], /ventana de AirPilot Live/);
+});
+
+test('si el lector falla, responde otra cosa o Electron no coopera, ninguna ventana cuenta como excluida', async (t) => {
+  const cases = [{ shield: { ok: false, error: 'no' } }, { shield: 'esto no es JSON' }, { shield: { ok: true, excluded: [true] } }, { noHandle: true }, { noProtection: true }];
+  for (const options of cases) {
+    const r = boot(t, Object.assign({ replies: [CLICK()] }, options));
+    await r.invoke('live:start', 'haz clic');
+    await r.finished();
+    assert.deepEqual(r.overlaySeen, [false, false, false], JSON.stringify(options));
+    assert.notEqual(r.overlay.protected, true, JSON.stringify(options));
+    assert.notEqual(r.panel.protected, true, JSON.stringify(options));
+    assert.equal(r.acts().length, 1, JSON.stringify(options)); // Live sigue trabajando, con la capa escondida al capturar
+    assert.equal(r.texts('notice').length, 1, JSON.stringify(options));
+    if (options.noHandle || options.noProtection) assert.deepEqual(r.shields(), [], JSON.stringify(options));
+  }
+});
+
+test('con ese ajuste apagado no le pide nada a Windows y esconde la capa como antes, sin avisos', async (t) => {
+  const r = boot(t, { stored: { shield: false }, replies: [CLICK()] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.deepEqual(r.shields(), []);
+  assert.notEqual(r.overlay.protected, true);
+  assert.notEqual(r.panel.protected, true);
+  assert.deepEqual(r.overlaySeen, [false, false, false]);
+  assert.deepEqual(r.texts('notice'), []);
+});
+
+test('si se apaga el ajuste después de haberlo usado, la siguiente instrucción retira la petición', async (t) => {
+  const r = boot(t, { replies: [CLICK(), CLICK()] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  assert.equal(r.overlay.protected, true);
+  await r.invoke('live:setConfig', { shield: false });
+  await r.invoke('live:start', 'otra vez');
+  await r.until('la segunda instrucción', () => r.events('done').length === 2);
+  assert.equal(r.overlay.protected, false);
+  assert.equal(r.panel.protected, false);
+  assert.deepEqual(r.overlaySeen.slice(3), [false, false, false]);
+  assert.equal(r.shields().length, 1);
 });
 
 test('si el ejecutor no sabe cuál es la ventana activa, o falla, no captura ni consulta', async (t) => {

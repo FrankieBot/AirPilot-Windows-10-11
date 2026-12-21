@@ -12,6 +12,15 @@ consulta {"probe": true}. Justo antes de cada acción se vuelve a leer: si ya no
 y las que le siguen no se ejecutan, porque el teclado iría a una ventana que el modelo no vio.
 `own` es el proceso de AirPilot: mientras su ventana sea la activa no se envía teclado. El nombre
 de una ventana es "identificador:proceso"; no lleva título ni contenido y no se guarda.
+
+Un clic y la rueda van a la ventana que haya bajo el punto, sea o no la activa. Por eso, justo antes
+de cada uno se pregunta a Windows de qué proceso es esa ventana: si es de AirPilot (su panel o la
+tarjeta de permiso), no se hace, porque el modelo estaría pulsando los controles de AirPilot.
+
+Si esa ventana, o la activa cuando lo que llega es teclado, es delicada (una consola, un banco, un
+gestor de contraseñas: ver desktop/live_places.py), la acción espera a que la persona la revise:
+se rechaza con el código "review" y la categoría, y Live la repite con "reviewed": true solo
+después de su permiso. El programa y el título se leen en memoria y de aquí solo sale la categoría.
 """
 import ctypes as c
 from ctypes import wintypes as w
@@ -19,15 +28,23 @@ import json
 import sys
 import time
 
+from desktop import live_places as places
+
 MAX_SCROLL = 10    # muescas por acción: el mismo tope que lib/live_policy.js
 WHEEL_DELTA = 120  # lo que Windows entiende por una muesca
 EDGE = 2           # píxeles de tolerancia al reconocer la pantalla entre los monitores
 PER_MONITOR = 2    # DPI_AWARENESS_PER_MONITOR_AWARE
 LOOKS = 3          # veces que se pregunta por la ventana activa antes de darla por desconocida
+GA_ROOT = 2        # GetAncestor: la ventana de primer nivel que contiene a la que está bajo el punto
+GA_ROOTOWNER = 3   # GetAncestor: la ventana dueña de un menú, un desplegable o un diálogo
+QUERY_LIMITED = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION: lo justo para leer el nombre del programa
 SETTLE = 0.1       # segundos que se le dan a Windows para cambiar de ventana tras una acción; sin medir en un equipo real
 POINTER = ("move", "click")
 KEYBOARD = ("type", "key")
 ULONG_PTR = c.c_size_t
+# Marca ("AIRP") que lleva cada evento que AirPilot inyecta, en el campo que Windows reserva para eso (dwExtraInfo).
+# Todavía nadie la lee: es lo que le permitirá a un vigilante distinguir la entrada de AirPilot de la de la persona.
+MARK = 0x41495250
 
 NOT_AWARE = ("Windows no confirmó que este proceso ve los píxeles reales de cada pantalla (DPI por monitor), "
              "así que no toqué el ratón.")
@@ -42,15 +59,20 @@ NO_EXPECT = "Falta la ventana que estaba activa cuando miré la pantalla, así q
 UNKNOWN = "Windows no dijo cuál es la ventana activa, así que no seguí."
 CHANGED = "La ventana activa ya no es la que estaba cuando miré la pantalla, así que no seguí."
 MINE = "La ventana activa es la de AirPilot, así que no envié teclas."
+ON_AIRPILOT = "Ese punto cae sobre una ventana de AirPilot, así que no lo toqué."
+NO_POINT = "Windows no dijo qué ventana hay bajo el punto, así que no lo toqué."
+DELICATE = "La ventana donde caería es delicada, así que espero tu permiso."
 
 
 class Refused(ValueError):
-    """La ventana activa no deja seguir. `code` es "focus" (cambió o no se sabe) o "self" (es la de AirPilot);
+    """El equipo no está como para hacer la acción. `code` es "focus" (la ventana activa cambió o no se sabe),
+    "self" (la activa es la de AirPilot y serían teclas), "own" (el punto cae sobre una ventana de AirPilot)
+    o "review" (caería en una ventana delicada, de la categoría `place`, sin que la persona lo haya revisado);
     `done` cuenta las acciones del lote que sí se hicieron antes."""
 
-    def __init__(self, code, message, done):
+    def __init__(self, code, message, done, place=None):
         super().__init__(message)
-        self.code, self.done = code, done
+        self.code, self.done, self.place = code, done, place
 
 
 class MOUSEINPUT(c.Structure):
@@ -140,6 +162,40 @@ def read_foreground(front, owner):
     return (int(handle), int(process.value))
 
 
+def read_under(at, root, owner, x, y):
+    """La ventana de primer nivel bajo un punto como (identificador, proceso), o None, con Win32 inyectado."""
+    window = at(w.POINT(int(x), int(y)))
+    top = root(window, GA_ROOT) if window else None
+    if not top:
+        return None
+    process = w.DWORD(0)
+    if not owner(top, c.byref(process)) or not process.value:
+        return None
+    return (int(top), int(process.value))
+
+
+def read_app(open_, name, close, pid):
+    """El programa de un proceso (su ejecutable, en minúsculas y sin carpeta), o None, con Win32 inyectado."""
+    handle = open_(QUERY_LIMITED, False, pid)
+    if not handle:
+        return None
+    try:
+        size = w.DWORD(1024)
+        text = c.create_unicode_buffer(size.value)
+        if not name(handle, 0, text, c.byref(size)) or not text.value:
+            return None
+        return text.value.replace("/", "\\").rsplit("\\", 1)[-1].lower()
+    finally:
+        close(handle)
+
+
+def read_title(root, text, handle):
+    """El título de la ventana dueña de esta (la misma, si no tiene), con Win32 inyectado. "" si no hay."""
+    buffer = c.create_unicode_buffer(512)
+    text(root(handle, GA_ROOTOWNER) or handle, buffer, 512)
+    return buffer.value
+
+
 def look(desk):
     """Pregunta por la ventana activa. Windows puede no tener ninguna un instante, mientras una pierde la activación."""
     for again in range(LOOKS):
@@ -157,7 +213,7 @@ def token(found):
 
 
 def guard(desk, a, expect, own, done):
-    """Deja pasar la acción solo si la ventana activa sigue siendo la que Live vio. No toca nada."""
+    """Deja pasar la acción solo si la ventana activa sigue siendo la que Live vio, y la devuelve. No toca nada."""
     found = look(desk)
     if not found:
         raise Refused("focus", UNKNOWN, done)
@@ -168,6 +224,36 @@ def guard(desk, a, expect, own, done):
             raise Refused("self", MINE, done)
     elif token(found) != expect:
         raise Refused("focus", CHANGED, done)
+    return found
+
+
+def reach(desk, a, own, done):
+    """La ventana bajo el punto de un clic, que nunca es de AirPilot. La rueda tampoco gira sobre una suya."""
+    mine = type(own) is int
+    if a["t"] != "click" and not (a["t"] == "scroll" and mine):
+        return None
+    point = (a["x"], a["y"]) if a["t"] == "click" else desk.cursor()
+    if not point:
+        return None  # sin puntero no hay rueda: perform lo dice
+    found = desk.under(point[0], point[1])
+    if not found:
+        raise ValueError(NO_POINT)
+    if mine and found[1] == own:
+        raise Refused("own", ON_AIRPILOT, done)
+    return found
+
+
+def review(desk, a, active, hit, done):
+    """El teclado en una ventana delicada, o un clic sobre una, esperan a que la persona lo revise."""
+    if a["t"] == "click":
+        where = hit
+    elif a["t"] in KEYBOARD and WIN not in a.get("vks", ()):
+        where = active  # un atajo con la tecla Windows lo atiende el sistema, no la ventana activa
+    else:
+        return
+    kind = places.kind(*desk.describe(where))
+    if kind:
+        raise Refused("review", DELICATE, done, kind)
 
 
 def screen_rect(value):
@@ -229,6 +315,7 @@ class Desk:
 
     def __init__(self):
         self.user = c.WinDLL("user32", use_last_error=True)
+        self.kernel = c.WinDLL("kernel32", use_last_error=True)
         try:
             self.shell = c.WinDLL("shcore", use_last_error=True)
         except OSError:
@@ -258,6 +345,30 @@ class Desk:
         except (AttributeError, OSError, c.ArgumentError):
             return None
 
+    def under(self, x, y):
+        try:
+            at, root, owner = self.user.WindowFromPoint, self.user.GetAncestor, self.user.GetWindowThreadProcessId
+            at.argtypes, at.restype = (w.POINT,), w.HWND
+            root.argtypes, root.restype = (w.HWND, w.UINT), w.HWND
+            owner.argtypes, owner.restype = (w.HWND, c.POINTER(w.DWORD)), w.DWORD
+            return read_under(at, root, owner, x, y)
+        except (AttributeError, OSError, c.ArgumentError):
+            return None
+
+    def describe(self, found):
+        """(programa, título) de una ventana, solo para saber si es delicada: no se guardan ni salen de aquí."""
+        try:
+            open_, name, close = self.kernel.OpenProcess, self.kernel.QueryFullProcessImageNameW, self.kernel.CloseHandle
+            open_.argtypes, open_.restype = (w.DWORD, w.BOOL, w.DWORD), w.HANDLE
+            name.argtypes, name.restype = (w.HANDLE, w.DWORD, w.LPWSTR, c.POINTER(w.DWORD)), w.BOOL
+            close.argtypes, close.restype = (w.HANDLE,), w.BOOL
+            root, text = self.user.GetAncestor, self.user.GetWindowTextW
+            root.argtypes, root.restype = (w.HWND, w.UINT), w.HWND
+            text.argtypes, text.restype = (w.HWND, w.LPWSTR, c.c_int), c.c_int
+            return (read_app(open_, name, close, found[1]), read_title(root, text, found[0]))
+        except (AttributeError, OSError, c.ArgumentError):
+            return (None, "")
+
     def send(self, *inputs):
         arr = (INPUT * len(inputs))(*inputs)
         if self.user.SendInput(len(inputs), arr, c.sizeof(INPUT)) != len(inputs):
@@ -267,14 +378,14 @@ class Desk:
 def _mouse(desk, flags, data=0):
     i = INPUT()
     i.type = 0
-    i.u.mi = MOUSEINPUT(0, 0, data, flags, 0, 0)
+    i.u.mi = MOUSEINPUT(0, 0, data, flags, 0, MARK)
     desk.send(i)
 
 
 def _key(desk, flags, vk, scan=0):
     i = INPUT()
     i.type = 1
-    i.u.ki = KEYBDINPUT(vk, scan, flags, 0, 0)
+    i.u.ki = KEYBDINPUT(vk, scan, flags, 0, MARK)
     desk.send(i)
 
 
@@ -293,10 +404,10 @@ def _type_text(desk, text):
             unit = int.from_bytes(data[idx:idx + 2], "little")
             down = INPUT()
             down.type = 1
-            down.u.ki = KEYBDINPUT(0, unit, 0x4, 0, 0)
+            down.u.ki = KEYBDINPUT(0, unit, 0x4, 0, MARK)
             up = INPUT()
             up.type = 1
-            up.u.ki = KEYBDINPUT(0, unit, 0x4 | 0x2, 0, 0)
+            up.u.ki = KEYBDINPUT(0, unit, 0x4 | 0x2, 0, MARK)
             desk.send(down, up)
 
 
@@ -373,6 +484,7 @@ def run(data, desk):
     plan = [check(a) for a in actions]
     touches = any(a["t"] != "wait" for a in plan)
     expect, own = data.get("expect"), data.get("own")
+    reviewed = data.get("reviewed") is True  # solo lo dice Live, después del permiso de la persona
     if touches and not (isinstance(expect, str) and expect.strip()):
         raise ValueError(NO_EXPECT)
     aware = desk.aware()  # antes de leer o usar cualquier coordenada
@@ -390,7 +502,10 @@ def run(data, desk):
         if a["t"] != "wait":
             if acted:
                 desk.sleep(SETTLE)  # la acción anterior pudo abrir o cerrar una ventana
-            guard(desk, a, expect, own, done)
+            active = guard(desk, a, expect, own, done)
+            hit = reach(desk, a, own, done)
+            if not reviewed:
+                review(desk, a, active, hit, done)
             acted = True
         perform(desk, a, rect)
     if not touches:
@@ -412,7 +527,10 @@ def main():
     try:
         print(json.dumps(dict(run(data, Desk()), ok=True)))
     except Refused as stop:
-        print(json.dumps({"ok": False, "code": stop.code, "count": stop.done, "error": str(stop)}))
+        answer = {"ok": False, "code": stop.code, "count": stop.done, "error": str(stop)}
+        if stop.place:
+            answer["place"] = stop.place
+        print(json.dumps(answer))
     except Exception as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
 

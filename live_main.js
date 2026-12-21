@@ -15,6 +15,7 @@ const { createBudget } = require('./lib/live_budget');
 const { createConfirm, CONFIRM_KEY } = require('./lib/live_confirm');
 const liveConfig = require('./lib/live_config');
 const screens = require('./lib/live_screens');
+const shield = require('./lib/live_shield');
 const voice = require('./lib/voice');
 
 const STOP_KEY = 'Escape';
@@ -29,6 +30,8 @@ let budget = null;
 let confirm = null;
 let runner = null;
 let listening = false;
+let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
+let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
 function delay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
@@ -123,19 +126,67 @@ function showPrompt(view) {
   send({ type: 'confirm', request: view });
 }
 
-/** Captura solo la pantalla de destino, reconocida por su identificador. Si no aparece, no envía otra. */
-async function capture(target) {
-  if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) overlayWin.hide();
-  await delay(80);
+function protect(win, on) {
+  try { win.setContentProtection(on); return true; } catch { return false; }
+}
+
+/**
+ * Pide a Windows que deje la capa y la ventana de Live fuera de las capturas y lee de vuelta, con
+ * desktop/live_shield.py, si lo aplicó. Sin una confirmación para una ventana se le retira la petición
+ * (en un Windows antiguo saldría en negro) y se trata como visible: la capa se esconde al capturar.
+ */
+async function shieldWindows() {
+  const wins = [overlayWin, liveWin];
+  let verdict = [false, false];
+  if (config.shield && wins.every((win) => win && !win.isDestroyed())) {
+    const handles = wins.map((win) => {
+      try { return protect(win, true) ? shield.handle(win.getNativeWindowHandle()) : ''; } catch { return ''; }
+    });
+    if (handles.every(Boolean)) verdict = shield.read(await runPython('desktop.live_shield', shield.request(handles)), handles.length);
+  }
+  wins.forEach((win, index) => { if (!verdict[index] && win && !win.isDestroyed()) protect(win, false); });
+  const state = { overlay: verdict[0], panel: verdict[1] };
+  const text = config.shield && !shieldTold ? shield.notice(state) : '';
+  if (text) { shieldTold = true; send({ type: 'notice', text: text }); }
+  return state;
+}
+
+/** La imagen de la pantalla de destino, reconocida por su identificador y sin la capa de AirPilot. Si no aparece, no usa otra. */
+async function snap(target) {
+  if (!shielded) shielded = await shieldWindows();
+  const hide = !shielded.overlay; // Windows no confirmó que la capa queda fuera: se esconde mientras se captura
+  if (hide) {
+    if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) overlayWin.hide();
+    await delay(80);
+  }
   try {
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
     const src = screens.pickSource(sources, target);
     if (!src) throw new Error('No pude identificar la captura de la pantalla ' + target.number + ', así que no envié ninguna imagen.');
     if (!src.thumbnail || src.thumbnail.isEmpty()) throw new Error('No se pudo capturar la pantalla.');
-    return src.thumbnail.toJPEG(68).toString('base64');
+    return src.thumbnail;
   } finally {
-    if (overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive();
+    if (hide && overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive();
   }
+}
+
+/** Los píxeles de una imagen para compararla aquí mismo (lib/live_fresh.js), o null. Nunca se envían ni se guardan. */
+function pixelsOf(image) {
+  try {
+    const size = image.getSize();
+    return { width: size.width, height: size.height, data: image.toBitmap() };
+  } catch { return null; }
+}
+
+/** La captura que va al modelo y esa misma imagen sin comprimir, para la segunda mirada. */
+async function capture(target) {
+  const image = await snap(target);
+  return { frame: image.toJPEG(68).toString('base64'), pixels: pixelsOf(image) };
+}
+
+/** Otra mirada a la misma pantalla, solo para comparar. Si falla, el bucle avisa de que no pudo mirar. */
+async function glance(target) {
+  try { return pixelsOf(await snap(target)); } catch { return null; }
 }
 
 function runPython(moduleName, input) {
@@ -187,12 +238,14 @@ function setup() {
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
     place: placeOverlay,
     capture: capture,
+    glance: glance,
     // El ejecutor recibe la pantalla capturada y se niega a mover el puntero fuera de ella.
     // La ventana activa la nombra el ejecutor con un texto opaco que aquí solo se devuelve: si no la sabe, Live no actúa.
     focus: () => runPython('desktop.live_actions', JSON.stringify({ probe: true }))
       .then((r) => (r && r.ok && typeof r.focus === 'string' && r.focus ? r.focus : null)),
-    act: (actions, target, expect) => runPython('desktop.live_actions',
-      JSON.stringify({ actions: actions, screen: target.px, expect: expect, own: process.pid })),
+    // `reviewed` solo va cuando la persona ya dio permiso para esa acción: el ejecutor no lo acepta de otra forma.
+    act: (actions, target, expect, reviewed) => runPython('desktop.live_actions',
+      JSON.stringify(Object.assign({ actions: actions, screen: target.px, expect: expect, own: process.pid }, reviewed === true ? { reviewed: true } : {}))),
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,
@@ -257,7 +310,10 @@ function registerIpc() {
   ipcReady = true;
   ipcMain.handle('live:getConfig', () => loadConfig());
   ipcMain.handle('live:setConfig', (_e, patch) => saveConfig(patch));
-  ipcMain.handle('live:start', (_e, instruction) => runner.start(instruction));
+  ipcMain.handle('live:start', (_e, instruction) => {
+    shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
+    return runner.start(instruction);
+  });
   ipcMain.handle('live:stop', () => { stopLoop(); return { ok: true }; });
   ipcMain.handle('live:clear', () => { runner.clear(); return { ok: true }; });
   ipcMain.handle('live:confirm', (_e, reply) => ({ ok: Boolean(reply && typeof reply === 'object' && confirm.answer(reply.id, reply.allow === true)) }));
