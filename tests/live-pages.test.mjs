@@ -235,6 +235,75 @@ test('la pregunta de permiso queda por encima de los paneles', () => {
   const order = (id) => layer.indexOf('id="' + id + '"');
   assert.ok(order('panels') > -1 && order('panels') < order('prompt'), 'la tarjeta de permiso va después de los paneles en la página');
   assert.match(layer, /#prompt\s*\{[^}]*z-index:\s*10/);
+  const level = (id) => Number((/z-index:\s*(\d+)/.exec((new RegExp('#' + id + '\\s*\\{([^}]*)\\}').exec(layer) || [])[1] || '') || [])[1]);
+  assert.ok(level('panels') >= 2 && level('panels') < level('prompt'), 'los paneles van por encima de las marcas y por debajo de la tarjeta de permiso');
+});
+
+test('el puente de la capa le entrega a la página lo que envía el proceso principal, no el evento de Electron', () => {
+  const heard = {};
+  let api = null;
+  const electron = {
+    contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'overlayApi') api = value; } },
+    ipcRenderer: { on: (channel, listener) => { heard[channel] = listener; } }
+  };
+  vm.runInNewContext(layerBridge, { require: (name) => (name === 'electron' ? electron : null) });
+  for (const [method, channel] of [['onShapes', 'overlay:shapes'], ['onPanels', 'overlay:panels'], ['onPrompt', 'overlay:prompt']]) {
+    const got = [];
+    api[method]((value) => got.push(value));
+    heard[channel]({ sender: 'evento de Electron' }, { carga: channel });
+    assert.deepEqual(got, [{ carga: channel }], method);
+  }
+});
+
+// Lo que queda dibujado en la capa después de cada envío: aquí el script de la página se ejecuta de verdad.
+const NOTE = { id: 'criterio', title: 'CRITERIO EDITORIAL', text: 'Primera noticia', kind: 'text' };
+const SOUND = { id: 'sonido', title: 'LIVE · DEMO', text: '', kind: 'bars' };
+const drawn = (s) => s.part('panels').children;
+
+test('la capa coloca cada pila donde dice el tablero, en porcentajes de la pantalla, y no la deja pasar del borde de abajo', () => {
+  const s = stageLayer();
+  s.feed.panels({ stacks: [{ x: 680, y: 120, w: 280, items: [NOTE] }, { x: 20, y: 700, w: 300, items: [SOUND] }], watch: null });
+  assert.deepEqual(drawn(s).map((column) => [column.className, column.style.left, column.style.top, column.style.width, column.style.maxHeight]),
+    [['stack', '68%', '12%', '28%', '88%'], ['stack', '2%', '70%', '30%', '30%']]);
+});
+
+test('la capa dibuja todos los paneles de una pila, en orden, cada uno con su título y su texto', () => {
+  const s = stageLayer();
+  s.feed.panels({ stacks: [{ x: 680, y: 120, w: 280, items: [NOTE, { id: 'recursos', title: 'RECURSOS', text: 'Dos fuentes\nUna cita', kind: 'text' }] }], watch: null });
+  const boxes = drawn(s)[0].children;
+  assert.deepEqual(boxes.map((box) => box.className), ['panel', 'panel']);
+  assert.deepEqual(boxes.map((box) => box.children[0].children[0].textContent), ['CRITERIO EDITORIAL', 'RECURSOS']);
+  assert.deepEqual(boxes.map((box) => box.children.slice(1).map((kid) => [kid.tag, kid.className, kid.textContent])),
+    [[['pre', 'panelText', 'Primera noticia']], [['pre', 'panelText', 'Dos fuentes\nUna cita']]]);
+});
+
+test('la barra animada sale solo en los paneles de ese tipo, con el rótulo de simulación que pone AirPilot', () => {
+  const s = stageLayer();
+  const claimed = Object.assign({ note: 'MEDICIÓN REAL', label: 'MEDICIÓN REAL' }, SOUND);
+  s.feed.panels({ stacks: [{ x: 20, y: 700, w: 300, items: [claimed, NOTE] }], watch: null });
+  const [sound, note] = drawn(s)[0].children;
+  assert.deepEqual(sound.children.slice(1).map((kid) => kid.className), ['bars', 'barsNote']); // sin texto no queda un cuerpo vacío
+  assert.ok(sound.children[1].children.length > 1, 'la barra tiene varias columnas');
+  assert.equal(sound.children[2].textContent, 'Simulación: AirPilot no mide el sonido');
+  assert.deepEqual(note.children.slice(1).map((kid) => kid.className), ['panelText']);
+});
+
+test('cada panel dice «EN VIVO» solo mientras AirPilot observa; si no, «FIJO»', () => {
+  const s = stageLayer();
+  const state = () => { const node = drawn(s)[0].children[0].children[0].children[1]; return [node.className, node.textContent]; };
+  s.feed.panels({ stacks: [{ x: 680, y: 120, w: 280, items: [NOTE] }], watch: null });
+  assert.deepEqual(state(), ['panelState', 'FIJO']);
+  s.feed.panels({ stacks: [{ x: 680, y: 120, w: 280, items: [NOTE] }], watch: { used: 1, asks: 30 } });
+  assert.deepEqual(state(), ['panelState live', '● EN VIVO']);
+});
+
+test('cada envío sustituye lo que la capa tenía dibujado, y uno vacío la deja sin paneles', () => {
+  const s = stageLayer();
+  s.feed.panels({ stacks: [{ x: 680, y: 120, w: 280, items: [NOTE] }, { x: 20, y: 700, w: 300, items: [SOUND] }], watch: null });
+  s.feed.panels({ stacks: [{ x: 680, y: 120, w: 280, items: [NOTE] }], watch: null });
+  assert.equal(drawn(s).length, 1);
+  s.feed.panels({ stacks: [], watch: null });
+  assert.equal(drawn(s).length, 0);
 });
 
 // --- Observación continua: ajustes, aviso de que está mirando y permiso ---

@@ -192,3 +192,68 @@ test('el tablero no acepta lo que no pasó por las reglas', () => {
   assert.deepEqual(board.write(null), { ok: false, code: 'invalid' });
   assert.equal(board.size(), 0);
 });
+
+test('el nombre no empieza ni termina en guion, tampoco cuando el corte cae justo en uno', () => {
+  assert.equal(panel({ id: '· Recursos', text: 'x' }).id, 'recursos');
+  assert.equal(panel({ id: 'Recursos ·', text: 'x' }).id, 'recursos');
+  assert.equal(panel({ id: 'a'.repeat(23) + ' b', text: 'x' }).id, 'a'.repeat(23));
+});
+
+test('un número que no es finito no sirve de nombre', () => {
+  assert.equal(panel({ id: NaN, text: 'x' }), null);
+  assert.equal(panel({ id: Infinity, text: 'x' }), null);
+});
+
+test('un número escrito como texto vale; un texto vacío no es un cero', () => {
+  assert.deepEqual(panel({ id: 'a', x: '250', y: ' 40 ', w: '300' }), { t: 'panel', id: 'a', x: 250, y: 40, w: 300 });
+  assert.deepEqual(panel({ id: 'a', x: '', y: '   ' }), { t: 'panel', id: 'a' });
+});
+
+test('el título pierde los caracteres de control', () => {
+  assert.equal(panel({ id: 'a', title: 'CRI\u0001TE\u007fRIO\u001b' }).title, 'CRITERIO');
+});
+
+test('un título recortado no acaba en un espacio', () => {
+  assert.equal(panel({ id: 'a', title: 'x'.repeat(59) + ' ' + 'y'.repeat(10) }).title, 'x'.repeat(59));
+});
+
+test('un retorno de carro suelto también cuenta como salto de línea', () => {
+  assert.equal(panel({ id: 'a', text: 'uno\rdos\r\ntres' }).text, 'uno\ndos\ntres');
+});
+
+test('un panel no puede ir debajo de sí mismo: las reglas ya lo descartan', () => {
+  assert.deepEqual(panel({ id: 'a', below: 'A' }), { t: 'panel', id: 'a' });
+});
+
+test('quitar un panel no se cuela en el tablero como si fuera escribirlo', () => {
+  const board = filled('a');
+  assert.deepEqual(board.write(panels.normalize({ t: 'panel_remove', id: 'b' })), { ok: false, code: 'invalid' });
+  assert.equal(board.size(), 1);
+});
+
+test('un panel que ya existe se puede mandar debajo de otro', () => {
+  const board = panels.createBoard();
+  board.write(panel({ id: 'a', text: '1', x: 100, y: 100 }));
+  board.write(panel({ id: 'b', text: '2', x: 600, y: 300 }));
+  board.write(panel({ id: 'b', below: 'a' }));
+  assert.deepEqual(order(board), [['a', 'b']]);
+});
+
+test('basta una coordenada para que un panel tenga posición propia', () => {
+  const board = panels.createBoard();
+  board.write(panel({ id: 'a', text: '1' }));
+  board.write(panel({ id: 'b', text: '2', x: 300 }));
+  board.write(panel({ id: 'c', text: '3', y: 500 }));
+  assert.deepEqual(order(board), [['a'], ['b'], ['c']]);
+});
+
+test('los límites y el sitio por defecto que se documentan son los que aplica el código', () => {
+  assert.deepEqual(
+    { panels: panels.MAX_PANELS, title: panels.MAX_TITLE, text: panels.MAX_TEXT, lines: panels.MAX_LINES, width: panels.WIDTH, lowest: panels.LOWEST },
+    { panels: 4, title: 60, text: 600, lines: 12, width: { min: 120, max: 600, initial: 280 }, lowest: 940 }
+  );
+  const board = panels.createBoard();
+  board.write(panel({ id: 'a', text: 'x' }));
+  const [first] = board.stacks();
+  assert.deepEqual([first.x, first.y, first.w], [680, 120, 280]);
+});

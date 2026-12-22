@@ -817,6 +817,15 @@ test('un panel del modelo llega a la capa sin pasar por el ejecutor, también en
   assert.deepEqual(r.acts(), []);
 });
 
+test('si la capa ya no existe, un panel del modelo no se le envía y la instrucción termina igual', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Lo anoto', [CRITERIO])] });
+  r.overlay.destroyed = true; // la capa se cerró por su cuenta: Electron no deja enviarle nada a una ventana destruida
+  await r.invoke('live:start', 'pon un panel al lado del video');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.overlaySent('overlay:panels'), []);
+});
+
 test('borrar desde la ventana de Live quita también los paneles de la capa', async (t) => {
   const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Lo anoto', [CRITERIO])] });
   await r.invoke('live:start', 'pon un panel');
