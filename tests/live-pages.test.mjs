@@ -4,7 +4,7 @@
 // no lo detecta ninguna prueba de la lógica.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -95,4 +95,24 @@ test('la ventana y la capa distinguen la pregunta por la pantalla de un permiso'
 
 test('una orden que solo cambia de pantalla no deja la ventana en «ocupada»', () => {
   assert.match(renderer, /res\.handled/);
+});
+
+test('la ventana refleja el modo que cambió una orden escrita y distingue «detenido» de «listo»', () => {
+  // Sin esto el selector seguiría diciendo «Actuar» y el siguiente ajuste guardado devolvería ese modo.
+  assert.match(renderer, /ev\.type === 'mode'\) \{ \$\('#mode'\)\.value = ev\.mode === 'guide' \? 'guide' : 'act'; \}/);
+  assert.match(renderer, /res\.order === 'stop' \? 'Detenido' : 'Listo'/);
+  assert.match(main, /setMode: \(mode\) => \{ saveConfig\(\{ mode: mode \}\); send\(\{ type: 'mode', mode: config\.mode \}\); \}/);
+});
+
+test('la comprobación del paquete exige por nombre cada módulo de Live que existe', () => {
+  // Un módulo nuevo que falte en el instalador deja a Live sin arrancar, y eso solo se vería en el equipo de la persona.
+  const listed = /const liveModules = \[([^\]]*)\]/.exec(read('scripts/verify-package.cjs'));
+  assert.ok(listed, 'no encontré la lista de módulos de Live en scripts/verify-package.cjs');
+  const required = [...listed[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+  const present = readdirSync(path.join(root, 'lib')).map((name) => /^live_([a-z_]+)\.js$/.exec(name)).filter(Boolean).map((m) => m[1]).sort();
+  assert.deepEqual(required, present);
+});
+
+test('la ventana muestra la traza de cada instrucción como una línea discreta', () => {
+  assert.match(renderer, /ev\.type === 'trace'\) \{ addLine\('info', ev\.text\); \}/);
 });

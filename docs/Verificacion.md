@@ -146,6 +146,104 @@ Además se alteró el código a propósito unas 180 veces. Las primeras pasadas 
 
 **Sin comprobar en Windows (todo lo nativo de este cambio).** `WindowFromPoint`, `GetAncestor`, `OpenProcess`, `QueryFullProcessImageNameW` y `GetWindowTextW` llamadas desde Python; que `WindowFromPoint` ignore la capa transparente que deja pasar los clics (si no la ignora, todo clic se rechazaría: falla hacia el lado seguro); que todas las ventanas de Electron pertenezcan al proceso principal; que `toBitmap()` entregue los píxeles con el tamaño esperado y que las capturas no incluyan el puntero del ratón (si lo incluyen, todo clic que mueva el puntero contará como cambio); que el capturador de Chromium respete la exclusión; que una ventana transparente siga dibujándose bien con la exclusión puesta; que `GetWindowDisplayAffinity` responda para la ventana de Live, que no es *layered* (si no responde, esa ventana se trata como visible); que la marca en `dwExtraInfo` llegue intacta a quien la lea; y el tiempo real que añaden las capturas y los procesos extra. Ninguna de estas llamadas se ha ejecutado. Todo eso necesita autorización y una corrida en Windows.
 
+## AirPilot Live · banco de prueba para la primera corrida en Windows (22 de diciembre de 2026)
+
+Todo lo nativo de Live está en las listas «Sin comprobar en Windows» de los apartados anteriores y no había una forma repetible de comprobarlo. `desktop/live_bench.py` es esa forma para la parte que habla con Windows desde Python. Abre dos ventanas propias y desechables, la muestra y el señuelo, y lanza contra ellas el mismo ejecutor que usa Live, con la misma orden (`python -B -m desktop.live_actions` y `desktop.live_shield`, JSON por la entrada). El señuelo aparece en las mismas coordenadas que la muestra, de modo que un clic decidido antes de que apareciera caería en su botón.
+
+Hace doce comprobaciones en orden: la ventana activa, la negativa a tocar una ventana de AirPilot con el ratón y con el teclado, el clic, la revisión de una ventana delicada y su permiso, el texto con acentos, un atajo, la rueda, la lectura de vuelta de la exclusión de capturas, el clic y el texto decididos antes del señuelo, y un clic de control sobre el señuelo. Una comprobación solo corre si pasaron las que necesita: si el primer clic no cae donde debe, no se envía nada más. Sin argumentos el banco solo imprime el plan; actúa únicamente con `--run`.
+
+Precauciones propias del banco, que no dependen del ejecutor: antes de enviar un punto le pregunta a Windows qué ventana hay debajo y, si no es una de las suyas, no lo envía; pide la activación de cada ventana una sola vez y no la recupera a la fuerza; no captura la pantalla, no consulta ningún modelo y no guarda nada; sus ventanas se cierran solas a los 120 segundos, con Esc o al cerrarlas.
+
+Resultado en el contenedor Linux (Python 3.13 con Tk simulado): **206 pruebas de Python** (164 anteriores y 42 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. JavaScript no cambió: 399 pruebas en la base de esta rama.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Banco de prueba de Live (Python, nuevo) | 42 | La secuencia completa contra un Windows de mentira que contiene las dos ventanas y reacciona a la entrada; el ejecutor y el lector de la exclusión son los reales. Once maneras de que Windows no se comporte como se supone (ventana que no queda activa, puntos desplazados, otra ventana encima, botón, rueda o atajos que no responden, acentos que se pierden, señuelo en otro sitio o sin activar, exclusión que no se aplica) y doce ejecutores defectuosos (deja pasar lo viejo, toca ventanas de AirPilot, se salta la revisión, miente al negarse o al nombrar la ventana activa, no responde) terminan en «falló» o «sin ejecutar», nunca en «pasó», y en ninguno el banco envía entrada fuera de sus ventanas. Informe, plan sin ejecutar, negativa fuera de Windows y lanzamiento del ejecutor como proceso. |
+
+Se alteró el banco a propósito 36 veces (quitar cada precaución y cada comparación) y las 36 alteraciones hicieron fallar alguna prueba.
+
+**Lo que no cubre.** Lo que vive en la aplicación Electron: la captura y la segunda mirada, el permiso con F8, la parada con Esc, la capa de anotaciones, la exclusión aplicada a las ventanas reales de Live y la marca en `dwExtraInfo`. Tampoco mide tiempos. Que el banco pase no demuestra que Live funcione sobre otras aplicaciones: demuestra que el ejecutor hace y rechaza lo que debe sobre dos ventanas sencillas de Tk.
+
+**Sin comprobar (el escenario real, `TkStage`).** Ninguna línea de `TkStage` se ha ejecutado: en la nube no hay Windows ni Tk. Lo primero que habrá que mirar es si el banco abre sus dos ventanas y las sitúa: que Tk y Windows den las mismas coordenadas con el proceso declarado consciente del DPI por monitor, que `focus_force` deje activa la ventana recién abierta, que la rueda llegue a la lista de Tk, que `SetWindowDisplayAffinity` funcione sobre una ventana de Tk, que lanzar el ejecutor no le quite la activación a la muestra y que el Python que trae el instalador incluya Tk. Si algo de eso falla, las comprobaciones salen «sin ejecutar» y no se envía entrada. Queda un riesgo pequeño que el banco no elimina: que otra ventana aparezca justo en ese punto entre la pregunta a Windows y el clic. Por eso las ventanas van al centro de la pantalla principal y siempre encima, y por eso no hay que tocar el ratón ni el teclado mientras corre.
+
+Ejecutarlo en un equipo es entrada real de ratón y teclado, aunque solo sobre ventanas propias: necesita la autorización de Frankie.
+
+## Comprobador de documentos (22 de diciembre de 2026)
+
+Las cifras y los nombres de archivo de este documento y del README se mantenían a mano, ahora entre dos líneas de trabajo a la vez. `scripts/check-claims.mjs` los contrasta con el repositorio. Solo lee archivos locales; no usa la red.
+
+Reglas rápidas, que corren dentro de `npm run test:node`:
+
+1. Todo archivo que el README o este documento nombran entre comillas invertidas existe en el repositorio (un nombre sin carpeta vale si algún archivo se llama así).
+2. El comando `test:node` de `package.json` corre todos los archivos `tests/*.test.mjs`. Un archivo de pruebas que el comando no nombra no se ejecuta nunca.
+3. Ninguna frase dice que algo se probó, validó, verificó o comprobó en un equipo o un Windows real, que equivale a Skydive o tiene paridad con él, que lleva un tanto por ciento de avance o que está listo para producción, salvo que la misma frase lo niegue.
+
+Regla de cifras, que corre con `npm run check:claims` porque tiene que ejecutar las pruebas de JavaScript para contarlas (algunas se crean en un bucle; unos 20 segundos):
+
+4. La última cifra que este documento da para cada grupo de pruebas de Live y el último total de cada lenguaje coinciden con las pruebas que hay. Los apartados anteriores son históricos y no se comparan.
+
+Al correrlo por primera vez encontró tres diferencias reales: la fila «Pantallas de Live» decía 18 y el archivo tiene 19 (el cambio «frenos y resultados» de la otra línea de trabajo añadió una prueba sin tocar la fila); el último total de JavaScript de este documento era 344 y la suite tenía 399 antes de este cambio; y el comando `test:node` no nombraba el archivo de pruebas del propio comprobador. Las tres quedan corregidas aquí.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **424 pruebas de JavaScript** (399 en la base de esta rama y 25 nuevas) y **206 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Comprobador de documentos (nuevo) | 25 | Cada regla con textos de ejemplo que debe señalar y que no debe señalar, las cuatro reglas sobre un repositorio de mentira, el conteo real de un archivo con pruebas creadas en un bucle, y las reglas rápidas sobre este repositorio. |
+| Pantallas de Live | 19 (antes 18) | Cifra corregida; la prueba añadida es «una fuente con identificador contrario no sustituye al destino aunque esté sola». |
+
+**Límites.** Las reglas 3 y 4 reconocen pocas formas a propósito, porque un aviso falso estorba más que uno que falta: una frase exagerada dicha de otra manera pasa, y una frase correcta que use esas palabras sin negarlas habría que reescribirla. El comprobador no entiende lo que lee y no sustituye revisar los documentos. La regla 4 obliga a que cada cambio que añada o quite pruebas deje aquí su cifra; no corre en la suite ni en la integración continua, así que solo avisa cuando alguien la ejecuta. Las pruebas de Python se cuentan por sus métodos `test_` sin ejecutarlas.
+
+## AirPilot Live · órdenes que se resuelven sin consultar al modelo (22 de diciembre de 2026)
+
+Live enviaba al modelo todo lo que la persona escribía, también «detente»: detenía la instrucción en marcha y a continuación gastaba una captura y una consulta en la palabra. Ahora `lib/live_orders.js` reconoce tres órdenes y `lib/live_loop.js` las resuelve antes de capturar: detener, borrar las marcas que dibujó AirPilot y pasar a «Solo guía». Es una implementación propia; de Hover se tomó solo la idea de resolver en local lo que no necesita mirar la pantalla.
+
+Reglas que fijan las pruebas:
+
+1. **Solo la frase entera.** Se comparan minúsculas, sin acentos ni puntuación, y se quita la cortesía de alrededor como palabras enteras. Una frase con algo más («para el video», «borra las marcas del documento») va al modelo sin tocar. Un texto de más de 80 caracteres no se examina.
+2. **Ninguna orden amplía lo que AirPilot puede hacer.** Las tres detienen, borran lo propio o quitan permiso. No hay frase que vuelva a «Actuar».
+3. **Sin captura, sin consulta, sin gasto, sin tecla reservada.** Funcionan sin sesión confirmada, sin pantallas, sin Esc disponible y con el tope agotado.
+4. **Llegan después de detener.** Como cualquier texto nuevo, la orden espera a que la instrucción anterior suelte el equipo; «solo guía» nunca deja a AirPilot actuando con el modo ya cambiado. Si otra instrucción más reciente la reemplaza mientras espera, no se aplica.
+5. **El modo se guarda y la ventana lo refleja.** «Solo guía» se escribe en `live-config.json` igual que al escogerlo en el selector, y el selector cambia; sin eso, el siguiente ajuste guardado desde la ventana devolvería el modo anterior.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **451 pruebas de JavaScript** (424 anteriores y 27 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Órdenes locales de Live (nuevo) | 13 | Las frases de cada orden en español e inglés, puntuación y mayúsculas, cortesía delante y detrás en cualquier orden y solo como palabra entera, frases con algo más, verbos y objetos de idiomas mezclados, borrar otra cosa, texto largo, y que ninguna frase vuelve a «Actuar». Lógica pura. |
+| Bucle de Live | 168 (antes 158) | Cada orden sin captura, consulta, gasto ni tecla reservada; «detente» con una instrucción en marcha y sin ninguna; «solo guía» con el modo ya puesto y cortando una instrucción que actuaba; orden tras «pantalla N»; orden reemplazada por otra más reciente; orden cuando Live no puede consultar; frase con algo más que llega entera al modelo. Modelo, pantalla y ejecutor simulados. |
+| Cableado del proceso principal | 44 (antes 42) | «Solo guía» escrita guarda el modo, avisa a la ventana y la instrucción siguiente sale en modo guía; «detente» y «borra las marcas» no capturan ni consultan y borrar vacía la capa. Electron de mentira. |
+| Contrato de páginas | 13 (antes 11) | La ventana refleja el modo que cambió una orden y distingue «Detenido» de «Listo»; `scripts/verify-package.cjs` exige por nombre cada módulo `lib/live_*.js` que existe (faltaba el nuevo). Lectura de archivos, sin navegador. |
+
+Fallos provocados a propósito en el código nuevo: 48, de los cuales las pruebas detectan 47. El que no detectan no cambia nada que se pueda observar: vaciar solo la capa en vez de vaciar también la lista interna de marcas da lo mismo, porque la orden llega con la instrucción anterior ya detenida y cada instrucción nueva empieza borrando.
+
+**Lo que no cubre.** La lista de frases es un punto de partida escogido sin datos de uso: una forma corriente que falte («stop it», «ya no sigas») va al modelo como antes, y eso cuesta una consulta, no un error. No se ha ensayado con dictado: el reconocedor puede entregar las frases con otras palabras. «Borra las marcas» dicho por alguien que se refería a las marcas de su documento borra las de AirPilot y lo dice; es inofensivo, pero no es lo que quería. La ventana de Live solo existe en español en esta parte.
+
+## AirPilot Live · traza de cada instrucción (22 de diciembre de 2026)
+
+Live tenía un tope de consumo y ningún detalle por instrucción: para saber cuánto tardó el modelo, cuántas consultas costó una tarea o cuántas acciones pedidas no llegaron al equipo había que leer el registro aviso por aviso. `lib/live_trace.js` lleva esa contabilidad y `lib/live_loop.js` la emite una vez por instrucción, justo antes del aviso de fin. Es una implementación propia; de Hover se tomó la idea de dejar constancia de qué se consultó, cuánto tardó y qué se saltó.
+
+La traza envuelve las cinco funciones por las que el bucle sale al exterior (consultar, capturar, mirar, enviar al ejecutor y preguntar a la persona) y mide cada llamada sin cambiar lo que entra ni lo que sale. Dentro del bucle solo hay una anotación más: cuántas acciones pidió el modelo, leyendo de cada una su tipo. El cambio en el bucle son ocho llamadas renombradas y siete líneas nuevas.
+
+Reglas que fijan las pruebas:
+
+1. **Sin contenido.** El informe solo tiene números, duraciones y valores de listas cerradas (proveedor, esfuerzo, modo, resultado y códigos del ejecutor). El nombre del modelo sale de los ajustes y solo si tiene forma de nombre de modelo. Una prueba pone marcas en la instrucción, la respuesta, el texto tecleado, la nota dibujada, el motivo del permiso, el nombre de la ventana y la captura, y ninguna aparece en la traza.
+2. **No estorba.** Las funciones envueltas reciben y devuelven lo mismo, y un fallo sigue siendo el mismo fallo. Un reloj que falla, una respuesta rara del ejecutor o un error al cerrar la traza cuestan la traza, nunca la instrucción: el aviso de fin sale igual y la tecla de parada se suelta.
+3. **Una por instrucción, antes del fin.** También cuando la instrucción se detiene, falla o no llega a consultar. Las órdenes locales no dejan traza.
+4. **No afirma lo que no sabe.** Junto al modelo y el esfuerzo dice «lo pedido». No calcula dinero ni cuota.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **481 pruebas de JavaScript** (451 anteriores y 30 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Traza de Live (nuevo) | 19 | Consultas con respuesta, sin respuesta y fallidas; capturas y miradas; clasificación de lo pedido por tipo; enviado, a medias y rechazado por código; permisos y espera; ajustes raros que no cuelan texto; informe sin marcas privadas; texto de la línea en cuatro casos; reloj que falla, retrocede o no existe; respuesta rara que no rompe la llamada; informe que no cambia después de cerrarse. Reloj y funciones de mentira. |
+| Bucle de Live | 177 (antes 168) | La traza sale una vez y antes del aviso de fin, también al detener, al fallar la consulta y sin sesión; cuenta la acción rechazada por cambio de ventana, lo no enviado en Solo guía, y el permiso con su espera; no lleva la instrucción, la respuesta, lo tecleado, la nota, el motivo, la ventana ni la captura; si falla al cerrarse, la instrucción termina igual. Modelo, pantalla y ejecutor simulados. |
+| Cableado del proceso principal | 45 (antes 44) | La traza llega a la ventana, una por instrucción y antes del fin, sin la instrucción, la respuesta ni la captura. Electron de mentira. |
+| Contrato de páginas | 14 (antes 13) | La ventana escribe la traza como texto, igual que los demás avisos. Lectura de archivos, sin navegador. |
+
+Fallos provocados a propósito: 66 en la primera pasada, de los que las pruebas detectaron 62. De los cuatro restantes, dos señalaban código que sobraba y se quitó (dos guardas que el informe en copia ya hacía innecesarias) y dos señalaban pruebas que faltaban y se añadieron (el reloj del sistema y el texto «a medias»). Pasada final: 64 de 64.
+
+**Lo que no cubre.** Los tiempos de las pruebas son de un reloj de mentira: no hay todavía ninguna medición de un modelo real. La traza no separa por qué AirPilot frenó una acción antes de enviarla al ejecutor (zona que cambió, regla local, permiso negado, parada): la cuenta como «sin enviar» y el motivo está en el aviso correspondiente del registro; separarlos pediría tocar una docena de puntos del bucle. No mide por separado el tiempo de las capturas ni del ejecutor. No se guarda: al cerrar la ventana se pierde, y no hay forma de exportar varias trazas para sacar la mediana y el percentil 95, que es lo que hará falta en la primera sesión autorizada. La línea sale siempre; no hay un ajuste para ocultarla.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.

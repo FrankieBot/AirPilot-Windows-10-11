@@ -47,6 +47,34 @@ La rueda se mide en muescas: positivo sube, negativo baja, entero entre −10 y 
 
 Nada de esto se ha probado todavía en Windows con monitores reales (ver `docs/Verificacion.md`).
 
+### Órdenes que Live resuelve sin consultar al modelo
+
+Tres órdenes cortas, escritas o dictadas, se resuelven en el propio equipo: Live no captura la pantalla, no consulta al modelo y no gasta del tope de consumo. Contesta en su registro qué hizo.
+
+| Dices | Qué hace |
+| --- | --- |
+| `detente`, `detén`, `para`, `alto`, `basta`, `cancela`, `no sigas`, `stop`, `cancel`, `halt` | Detiene la instrucción en marcha. Si no había ninguna, lo dice. |
+| `borra las marcas`, `limpia las anotaciones`, `quita los dibujos`, `clear the marks` | Borra lo que AirPilot dibujó sobre la pantalla. No toca ningún documento. |
+| `solo guía`, `modo guía`, `guide only` | Detiene lo que estuviera haciendo y pasa a **Solo guía**: desde ahí AirPilot indica y no toca nada. |
+
+- **Solo cuenta la frase entera.** `para el video` o `borra las marcas del documento` son instrucciones corrientes y van al modelo. Se admite cortesía alrededor (`por favor`, `oye`, `ya`, `gracias`, `please`).
+- **Ninguna le da más alcance a AirPilot.** Las tres detienen, borran lo suyo o le quitan permiso para actuar. No existe una frase para volver a **Actuar**: eso se escoge a mano en el selector, para que un dictado mal entendido no le devuelva el ratón y el teclado.
+- **Como cualquier texto nuevo, detienen la instrucción en marcha.** Escribir `borra las marcas` a mitad de una tarea también la corta; el botón «Limpiar marcas» de la ventana no.
+- `pantalla N` (apartado anterior) también se resuelve sin consultar y se puede combinar: `pantalla 2, detente`.
+
+La lista es corta a propósito y es un punto de partida. Con dictado real no se ha ensayado todavía (ver `docs/Verificacion.md`).
+
+### Traza de cada instrucción
+
+Al terminar cada instrucción, Live añade una línea a su registro con lo que pasó. Este ejemplo sale de una prueba simulada; los tiempos no son una medición:
+
+> Traza: 2 consultas a claude-opus-5-5 (esfuerzo max, lo pedido), 2,4 s en el modelo (1,2 s y 1,2 s). 2 capturas y 2 miradas. El modelo pidió 3 acciones sobre el equipo: 1 enviada y 2 sin enviar; el ejecutor rechazó 1 (ventana activa: 1). 1 marca o espera. 1 permiso pedido, 1 concedido, 5,0 s de espera. Duración total: 7,8 s.
+
+- **Qué cuenta**: las consultas y cuánto tardó cada una, las capturas y las miradas locales, las acciones que pidió el modelo y cuántas llegaron al equipo, las que rechazó el ejecutor y por cuál motivo, los permisos pedidos y cuánto se te esperó.
+- **Qué no lleva**: nada de lo que escribiste, de lo que contestó el modelo, de lo que se tecleó ni de la pantalla. Son cuentas, duraciones y valores de listas cerradas. No se guarda en ningún archivo: queda en el registro de la ventana hasta que la cierras.
+- **Cómo leerla**: el modelo y el esfuerzo son los que AirPilot pidió según tus ajustes, no una confirmación de lo que sirvió el proveedor. Las consultas son la cuenta propia de AirPilot, la misma del tope de consumo, no el gasto real de tu plan: AirPilot no conoce ese costo. «Sin enviar» incluye lo que AirPilot frenó antes de llegar al ejecutor (una zona que cambió, un permiso no concedido, una parada); el motivo de cada caso sale en su propio aviso del registro.
+- Las órdenes que Live resuelve sin consultar no dejan traza: su aviso ya dice que no hubo consulta.
+
 ### Frenos de Live
 
 - **Parada desde cualquier ventana**: mientras AirPilot trabaja, **Esc** lo detiene aunque el foco esté en otra aplicación. La acción que ya empezó termina (para no dejar una tecla o un botón del ratón a medias) y no se ejecuta ninguna más. Si Windows no le entrega la tecla Esc a AirPilot, Live se niega a actuar y lo dice; en ese caso solo queda disponible **Solo guía**.
@@ -89,6 +117,17 @@ La guía se apoya en las sesiones locales de Codex y Claude Code (`codex login s
 
 El ejecutable `AirPilot.exe` inicia el backend incluido (`resources\backend`, Python embebido con Tk) y abre la interfaz; incluye `resources\AirPilotRTC.dll` (componente AirPilotRTC 1.0.0).
 
+### Banco de prueba de Live
+
+Para comprobar en un equipo que las piezas de Live que hablan con Windows hacen y rechazan lo que deben, sin tocar ninguna aplicación tuya, hay un banco de prueba. Abre dos ventanas pequeñas y propias en el centro de la pantalla principal y, durante medio minuto, hace clic y escribe solo dentro de ellas: comprueba la ventana activa, el clic, el texto con acentos, un atajo, la rueda, la revisión de una ventana delicada, la exclusión de capturas y, sobre todo, que un clic o un texto decididos antes de que apareciera otra ventana en el mismo sitio no se envían.
+
+```powershell
+python -B -m desktop.live_bench          # solo enseña el plan; no abre ni toca nada
+python -B -m desktop.live_bench --run    # lo ejecuta y escribe el informe
+```
+
+Mientras corre no toques el ratón ni el teclado; Esc sobre una de sus ventanas lo corta. No captura la pantalla ni consulta ningún modelo. Todavía no se ha ejecutado en ningún equipo y no cubre lo que vive en la aplicación (captura, F8, Esc, capa); el detalle está en `docs/Verificacion.md`.
+
 ## Estructura del repositorio
 
 | Archivo | Función |
@@ -100,6 +139,9 @@ El ejecutable `AirPilot.exe` inicia el backend incluido (`resources\backend`, Py
 | `lib/rtc.js`, `native/airpilotrtc/`, `scripts/build-rtc.cmd` | Componente nativo AirPilotRTC 1.0.0. |
 | `scripts/build-backend.py` | Prepara `build/runtime/python` (Python embebido + Tk) para el instalador. |
 | `tests/` | 72 pruebas Python originales + pruebas JS de tablero, tareas y RTC. |
+| `lib/live_orders.js` | Órdenes que Live resuelve sin consultar al modelo: `detente`, `borra las marcas` y `solo guía`. Solo decide si un texto es una de ellas. |
+| `lib/live_trace.js` | Traza de cada instrucción de Live: consultas, segundos, acciones enviadas y sin enviar, permisos. Solo cuentas y duraciones; nada de contenido y nada en disco. |
+| `scripts/check-claims.mjs` | Contrasta este README y `docs/Verificacion.md` con el repositorio: archivos nombrados, comando de pruebas, afirmaciones sin respaldo y, con `npm run check:claims`, cifras de pruebas. |
 
 ### Compilar el instalador
 
@@ -111,6 +153,7 @@ npm run dist -- --publish never # release/AirPilot-Setup-2.1.0.exe
 npm start                       # desarrollo (usa el Python del sistema)
 python -B -m unittest discover -s tests
 npm run test:node
+npm run check:claims             # contrasta las cifras de los documentos con las pruebas que hay
 ```
 
 ## Prototipo y archivos de referencia

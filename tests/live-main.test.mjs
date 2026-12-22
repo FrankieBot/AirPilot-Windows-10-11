@@ -752,3 +752,45 @@ test('en Solo guía no se le pregunta nada al ejecutor', async (t) => {
   await r.finished();
   assert.deepEqual(r.sent(), []);
 });
+
+test('«solo guía» escrita guarda el modo y avisa a la ventana, sin capturar, consultar ni reservar teclas', async (t) => {
+  const r = boot(t, { replies: [reply('Pulsa aquí', [{ t: 'click', x: 30, y: 30 }])] });
+  assert.deepEqual(await r.invoke('live:start', 'Solo guía, por favor'), { ok: true, handled: true, order: 'guide' });
+  assert.equal(r.stored().mode, 'guide');
+  assert.deepEqual(r.events('mode'), [{ type: 'mode', mode: 'guide' }]);
+  assert.equal(r.captures, 0);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.shortcuts.size, 0);
+  assert.deepEqual(r.sent(), []);
+  assert.match(r.texts('notice').pop(), /Solo guía.*No consulté al modelo/);
+  await r.invoke('live:start', 'guarda el documento');
+  await r.finished();
+  assert.match(r.asks[0].prompt, /MODO SOLO GUÍA/);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('«detente» y «borra las marcas» escritas no capturan ni consultan, y borrar vacía la capa', async (t) => {
+  const r = boot(t, {});
+  assert.deepEqual(await r.invoke('live:start', 'detente'), { ok: true, handled: true, order: 'stop' });
+  assert.deepEqual(await r.invoke('live:start', 'borra las marcas'), { ok: true, handled: true, order: 'clear' });
+  assert.deepEqual(r.overlaySent('overlay:shapes').pop(), []);
+  assert.equal(r.captures, 0);
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual(r.sent(), []);
+  assert.deepEqual(r.events().map((e) => e.type), ['notice', 'notice']);
+});
+
+test('cada instrucción deja en la ventana una traza con cuentas y tiempos, sin nada de lo que se escribió o se contestó', async (t) => {
+  const r = boot(t, { replies: [reply('RESPUESTA-PRIVADA', [{ t: 'click', x: 30, y: 30 }])] });
+  await r.invoke('live:start', 'INSTRUCCION-PRIVADA');
+  await r.finished();
+  const traces = r.events('trace');
+  assert.equal(traces.length, 1);
+  assert.equal(traces[0].asks.length, 1);
+  assert.equal(traces[0].actions.sent, 1);
+  assert.ok(Number.isInteger(traces[0].ms) && traces[0].ms >= 0);
+  assert.match(traces[0].text, /^Traza: 1 consulta a /);
+  const text = JSON.stringify(traces[0]);
+  for (const mark of ['INSTRUCCION-PRIVADA', 'RESPUESTA-PRIVADA', 'jpeg-']) assert.ok(!text.includes(mark), mark);
+  assert.deepEqual(r.events().slice(-2).map((e) => e.type), ['trace', 'done']);
+});
