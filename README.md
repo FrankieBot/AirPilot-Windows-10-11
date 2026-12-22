@@ -89,6 +89,17 @@ La guía se apoya en las sesiones locales de Codex y Claude Code (`codex login s
 
 El ejecutable `AirPilot.exe` inicia el backend incluido (`resources\backend`, Python embebido con Tk) y abre la interfaz; incluye `resources\AirPilotRTC.dll` (componente AirPilotRTC 1.0.0).
 
+### Banco de prueba de Live
+
+Para comprobar en un equipo que las piezas de Live que hablan con Windows hacen y rechazan lo que deben, sin tocar ninguna aplicación tuya, hay un banco de prueba. Abre dos ventanas pequeñas y propias en el centro de la pantalla principal y, durante medio minuto, hace clic y escribe solo dentro de ellas: comprueba la ventana activa, el clic, el texto con acentos, un atajo, la rueda, la revisión de una ventana delicada, la exclusión de capturas y, sobre todo, que un clic o un texto decididos antes de que apareciera otra ventana en el mismo sitio no se envían.
+
+```powershell
+python -B -m desktop.live_bench          # solo enseña el plan; no abre ni toca nada
+python -B -m desktop.live_bench --run    # lo ejecuta y escribe el informe
+```
+
+Mientras corre no toques el ratón ni el teclado; Esc sobre una de sus ventanas lo corta. No captura la pantalla ni consulta ningún modelo. Todavía no se ha ejecutado en ningún equipo y no cubre lo que vive en la aplicación (captura, F8, Esc, capa); el detalle está en `docs/Verificacion.md`.
+
 ## Estructura del repositorio
 
 | Archivo | Función |
