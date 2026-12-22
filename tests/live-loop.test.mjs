@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createRunner, sleep, SYSTEM } = require('../lib/live_loop.js');
+const { createRunner, sleep, SYSTEM, buildPrompt, buildWatchPrompt } = require('../lib/live_loop.js');
 const { createBudget } = require('../lib/live_budget.js');
 const screens = require('../lib/live_screens.js');
 const tracing = require('../lib/live_trace.js');
@@ -1787,6 +1787,14 @@ test('«pantalla 2, detente» elige la pantalla y resuelve la orden sin consulta
   assert.equal(r.prompts.length, 0);
 });
 
+test('«pantalla 2, solo guía» elige la pantalla además de cambiar el modo', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(3) } });
+  assert.deepEqual(await r.run('pantalla 2, solo guía'), { ok: true, handled: true, order: 'guide' });
+  assert.deepEqual(r.picked, [said(2)]);
+  assert.deepEqual(r.modes, ['guide']);
+  assert.equal(r.prompts.length, 0);
+});
+
 test('una frase que contiene una orden y algo más va al modelo como cualquier instrucción', async () => {
   for (const text of ['para el video', 'borra las marcas del documento', 'solo guía para exportar']) {
     const r = rig({ replies: [reply('ok')] });
@@ -2556,4 +2564,470 @@ test('la traza de una observación cuenta sus consultas y no guarda nada de lo q
   assert.deepEqual([trace.outcome, trace.asks.length, trace.captures, trace.skipped, trace.actions.panels], ['ended', 3, 4, 1, 2]);
   assert.deepEqual(trace.questions.asked, 1);
   for (const secret of ['PRIVADO', 'INSTRUCCION', 'FRAME']) assert.ok(!JSON.stringify(trace).includes(secret), secret);
+});
+
+// Instrucciones que se suman. Una instrucción nueva ya no borra a la anterior si esta sigue viva: mientras AirPilot observa,
+// la nueva se suma; a mitad de los pasos de otra, la interrumpe pero hereda lo pedido; y Detener lo corta todo.
+const STOPPED_WATCH = 'Dejé de mirar y quité de la pantalla los paneles y las marcas.';
+const FINISHED_WATCH = 'El modelo dio por terminada la observación. Los paneles quedan como están.';
+const EARLIER = 'Antes, en esta misma conversación, la persona pidió';
+const ends = (r) => r.events.filter((e) => e.type === 'done' || e.type === 'stopped').map((e) => (e.type === 'done' ? e.outcome : 'stopped'));
+// La instrucción que llega justo en una pausa de la observación. No se espera aquí: la pausa tiene que terminar primero.
+const adding = (text, pause) => ({ at: { [pause || 1]: (r) => { r.second = r.runner.start(text); } } });
+const added = async (r) => { const result = await r.second; await r.runner.idle(); return result; };
+
+test('una instrucción que llega mientras AirPilot observa se suma: los paneles se quedan y no vuelve a pedir permiso', async () => {
+  const r = watcher({
+    screen: adding('añade un panel con los recursos'),
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Añadí los recursos', [panel('recursos', { text: 'Fuentes' })]),
+      seen([panel('criterio', { text: 'Dos' })]), over()]
+  });
+  await r.run('comenta el video mientras avanza');
+  assert.deepEqual(await added(r), { ok: true });
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch']); // el permiso que ya dio sigue valiendo
+  assert.deepEqual(ends(r), ['joined', 'ended']);
+  assert.deepEqual(traces(r).map((trace) => trace.outcome), ['joined', 'ended']); // cada instrucción deja su traza
+  assert.ok(!r.texts('notice').includes(STOPPED_WATCH));
+  assert.deepEqual(shown(r).sort(), ['criterio=Dos', 'recursos=Fuentes']);
+  assert.equal(r.prompts.length, 4);
+  // La consulta de la instrucción nueva y las miradas que siguen llevan las dos: la de antes como contexto y la nueva al final.
+  for (const prompt of r.prompts.slice(1)) {
+    assert.ok(prompt.includes(EARLIER), prompt.slice(-400));
+    assert.ok(prompt.includes('1. «comenta el video mientras avanza» (ya atendida)'));
+    assert.ok(prompt.includes('Instrucción de la persona: añade un panel con los recursos\n'));
+  }
+  assert.ok(!r.prompts[0].includes(EARLIER));
+  assert.match(r.prompts[1], /seguirás observando con el mismo permiso/);
+  assert.equal(r.texts('notice').filter((text) => /Sumé tu instrucción/.test(text)).length, 1);
+  assert.equal(r.texts('notice').filter((text) => /Sigo mirando .* con el mismo permiso/.test(text)).length, 1);
+  assert.equal(r.texts('notice').filter((text) => text === FINISHED_WATCH).length, 1); // y termina una sola vez
+});
+
+test('el tope de la observación sigue contando a través de una instrucción que se suma', async () => {
+  const r = watcher({
+    config: { watch: { asks: 2 } }, answers: ['allow', 'deny'], screen: adding('añade otro panel', 2),
+    replies: [keep('Listo'), seen(), reply('Añadido'), seen()]
+  });
+  await r.run();
+  await added(r);
+  // Una mirada antes de la instrucción nueva y otra después: con eso se gastaron las dos del permiso y vuelve a preguntar.
+  assert.equal(r.prompts.length, 4);
+  assert.equal(r.confirms.length, 2);
+  assert.match(r.confirms[1].reason, /2 consultas/);
+  assert.deepEqual(r.panels.filter((view) => view.watch).map((view) => view.watch.used), [0, 1, 1, 2]);
+  assert.deepEqual(ends(r), ['joined', 'ended']);
+});
+
+test('la instrucción que se suma puede cerrar la observación: con "watch":false AirPilot no sigue mirando', async () => {
+  const r = watcher({
+    screen: adding('ya no hace falta que sigas el video'),
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), JSON.stringify({ say: 'Dejo de mirar', actions: [], done: true, watch: false })]
+  });
+  await r.run();
+  await added(r);
+  assert.equal(r.prompts.length, 2);
+  assert.equal(looks(r).length, 1);
+  assert.equal(r.texts('notice').at(-1), 'El modelo dio por terminada la observación. Los paneles quedan como están.');
+  assert.deepEqual(shown(r), ['criterio=Uno']);
+  assert.equal(r.panels.at(-1).watch, null);
+  assert.deepEqual(ends(r), ['joined', 'complete']);
+});
+
+test('si la instrucción que se suma no termina bien, AirPilot no sigue mirando y lo dice', async () => {
+  const r = watcher({ screen: adding('añade algo raro'), replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), 'No puedo hacer eso.'] });
+  await r.run();
+  await added(r);
+  assert.equal(r.prompts.length, 2);
+  assert.equal(looks(r).length, 1);
+  assert.equal(r.texts('notice').at(-1),
+    'No seguí mirando porque la instrucción que sumaste no terminó bien. Los paneles quedan como están; repite lo que quieras mantener al día.');
+  assert.deepEqual(shown(r), ['criterio=Uno']);
+  assert.deepEqual(ends(r), ['joined', 'review']);
+});
+
+test('detener mientras se atiende una instrucción que se sumó lo detiene todo y quita los paneles', async () => {
+  const r = watcher({
+    screen: adding('añade un panel con los recursos'), replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })])],
+    onAsk: (rr) => { if (rr.prompts.length === 2) rr.runner.stop(); }
+  });
+  await r.run();
+  await added(r);
+  assert.equal(r.prompts.length, 2);
+  assert.deepEqual(r.panels.at(-1), { stacks: [], watch: null });
+  assert.equal(r.texts('notice').at(-1), STOPPED_WATCH);
+  assert.deepEqual(ends(r), ['joined', 'stopped']);
+  // Tras detener no queda conversación: lo siguiente empieza de cero.
+  r.replies.push(reply('ok'));
+  await r.run('otra cosa');
+  assert.ok(!r.prompts.at(-1).includes(EARLIER));
+});
+
+test('una instrucción a mitad de los pasos de otra la interrumpe, pero hereda lo pedido y lo que ya había en pantalla', async () => {
+  let release, reached;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const asking = new Promise((resolve) => { reached = resolve; });
+  const r = rig({
+    replies: [reply('Paso uno', [panel('a', { text: 'Uno' })], false), reply('segunda')],
+    onAsk: async (rr) => { if (rr.prompts.length === 2) { reached(); await gate; } }
+  });
+  await r.runner.start('busca un programa para medir el sonido');
+  await asking;
+  const second = r.runner.start('no, mejor simúlalo');
+  release();
+  assert.deepEqual(await second, { ok: true });
+  await r.runner.idle();
+  assert.deepEqual(ends(r), ['stopped', 'complete']);
+  assert.deepEqual(traces(r).map((trace) => trace.outcome), ['stopped', 'complete']);
+  assert.ok(r.prompts[2].includes('1. «busca un programa para medir el sonido» (interrumpida a medias por lo que la persona pidió después)'));
+  assert.ok(r.prompts[2].includes('Instrucción de la persona: no, mejor simúlalo\n'));
+  assert.ok(!/seguirás observando/.test(r.prompts[2]));
+  assert.deepEqual(shown(r), ['a=Uno']);
+  assert.equal(r.texts('notice').filter((text) => /Sumé tu instrucción.*Interrumpí/.test(text)).length, 1);
+  // Lo que venga después ve cada una como quedó: la primera, cortada; la segunda, atendida.
+  r.replies.push(reply('tercera'));
+  await r.run('y ponle un título');
+  assert.ok(r.prompts[3].includes('1. «busca un programa para medir el sonido» (interrumpida a medias por lo que la persona pidió después)\n2. «no, mejor simúlalo» (ya atendida)'));
+});
+
+test('de dos instrucciones que llegan seguidas mientras observa no se pierde ninguna', async () => {
+  const r = watcher({
+    screen: { at: { 1: (rr) => { rr.second = rr.runner.start('añade un panel con los recursos'); rr.third = rr.runner.start('y una barra de sonido de demostración'); } } },
+    replies: [keep('Abrí el panel'), reply('Hechas las dos'), over()]
+  });
+  await r.run('comenta el video');
+  assert.deepEqual(await r.second, { ok: true, joined: true });
+  assert.deepEqual(await r.third, { ok: true });
+  await r.runner.idle();
+  assert.equal(r.prompts.length, 3);
+  assert.ok(r.prompts[1].includes('1. «comenta el video» (ya atendida)\n2. «añade un panel con los recursos» (todavía sin atender: atiéndela también)'));
+  assert.ok(r.prompts[1].includes('Instrucción de la persona: y una barra de sonido de demostración\n'));
+  assert.ok(r.prompts[2].includes('2. «añade un panel con los recursos» (ya atendida)'));
+  assert.deepEqual(ends(r), ['joined', 'ended']);
+});
+
+test('Detener mientras una instrucción nueva espera su turno también la cancela', async () => {
+  let release, reached;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const asking = new Promise((resolve) => { reached = resolve; });
+  const r = rig({ replies: [reply('segunda')], onAsk: async (rr) => { if (rr.prompts.length === 1) { reached(); await gate; } } });
+  await r.runner.start('primera instrucción');
+  await asking;
+  const second = r.runner.start('segunda instrucción');
+  r.runner.stop();
+  release();
+  assert.deepEqual(await second, { ok: false, error: 'La detuviste antes de que empezara.' });
+  await r.runner.idle();
+  assert.equal(r.prompts.length, 1);
+  assert.deepEqual(ends(r), ['stopped']);
+  assert.equal(r.runner.running(), false);
+});
+
+test('Detener mientras espera la instrucción que se sumó a una observación quita también los paneles', async () => {
+  const r = watcher({
+    screen: { at: { 1: (rr) => { rr.second = rr.runner.start('añade un panel'); rr.runner.stop(); } } },
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })])]
+  });
+  await r.run();
+  assert.deepEqual(await r.second, { ok: false, error: 'La detuviste antes de que empezara.' });
+  await r.runner.idle();
+  assert.equal(r.prompts.length, 1);
+  assert.deepEqual(r.panels.at(-1), { stacks: [], watch: null });
+  assert.equal(r.texts('notice').filter((text) => text === STOPPED_WATCH).length, 1);
+  assert.deepEqual(ends(r), ['stopped']);
+});
+
+test('cuando una instrucción termina sola ya no hay nada en marcha: «detente» lo dice así', async () => {
+  const r = rig({ replies: [reply('Hecho')] });
+  await r.run('abre algo');
+  assert.equal(r.runner.running(), false);
+  assert.deepEqual(await r.runner.start('detente'), { ok: true, handled: true, order: 'stop' });
+  assert.match(r.texts('notice').at(-1), /^No había ninguna instrucción en marcha\./);
+});
+
+test('con paneles todavía en pantalla la instrucción siguiente continúa la conversación; sin ellos empieza de cero', async () => {
+  const r = rig({ replies: [reply('Abrí', [panel('a', { text: 'Uno' })]), reply('Otro', [panel('b', { text: 'Dos' })]), reply('ok'), reply('ok')] });
+  await r.run('abre un panel con el resumen');
+  await r.run('añade otro con las fuentes');
+  assert.ok(r.prompts[1].includes('1. «abre un panel con el resumen» (ya atendida)'));
+  assert.ok(!/seguirás observando/.test(r.prompts[1]));
+  assert.deepEqual(shown(r).sort(), ['a=Uno', 'b=Dos']);
+  assert.equal(r.texts('notice').filter((text) => /Tengo en cuenta lo que pediste antes/.test(text)).length, 1);
+  r.runner.clear(); // la ✕ de la ventana
+  await r.run('otra cosa');
+  assert.ok(!r.prompts[2].includes(EARLIER));
+  // Sin paneles, lo que se pidió antes no acompaña a la instrucción siguiente.
+  await r.run('y otra más');
+  assert.ok(!r.prompts[3].includes(EARLIER));
+  assert.deepEqual(ends(r), ['complete', 'complete', 'complete', 'complete']);
+});
+
+test('al continuar una conversación se borran las marcas de la instrucción anterior, no sus paneles', async () => {
+  const r = rig({ replies: [reply('Aquí', [{ t: 'annotate', shape: { kind: 'box', x: 100, y: 100, w: 50, h: 50 } }, panel('a', { text: 'Uno' })]), reply('ok')] });
+  await r.run('señala el botón y deja una nota');
+  assert.equal(r.shapes.at(-1).length, 1);
+  await r.run('ahora otra cosa');
+  assert.deepEqual(r.shapes.at(-1), []);
+  assert.deepEqual(shown(r), ['a=Uno']);
+});
+
+test('con otro proveedor o modelo la instrucción nueva no se suma: lo anterior se detiene y se empieza de cero', async () => {
+  const r = watcher({
+    screen: { at: { 1: (rr) => { rr.config = Object.assign({}, rr.config, { model: 'otro' }); rr.second = rr.runner.start('instrucción nueva'); } } },
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('ok')]
+  });
+  await r.run('comenta el video');
+  assert.deepEqual(await added(r), { ok: true });
+  assert.deepEqual(ends(r), ['stopped', 'complete']);
+  assert.equal(r.texts('notice').filter((text) => text === STOPPED_WATCH).length, 1);
+  assert.ok(!r.prompts[1].includes(EARLIER));
+  assert.ok(!r.prompts[1].includes('criterio'));
+  assert.equal(r.requests[1].model, 'otro');
+  assert.deepEqual(r.panels.at(-1), { stacks: [], watch: null });
+});
+
+test('una instrucción que indica otra pantalla tampoco se suma', async () => {
+  const r = watcher({
+    displays: TRIO, config: { screen: said(2) },
+    screen: { at: { 1: (rr) => { rr.second = rr.runner.start('en la pantalla 3, abre el menú'); } } },
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('ok')]
+  });
+  await r.run('comenta el video');
+  assert.deepEqual(await added(r), { ok: true });
+  assert.deepEqual(ends(r), ['stopped', 'complete']);
+  assert.ok(!r.prompts[1].includes(EARLIER));
+  assert.deepEqual(r.captured, [2, 3]);
+});
+
+test('«solo guía» mientras observa cambia el modo sin dejar de mirar', async () => {
+  const r = watcher({ screen: adding('solo guía'), replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), over()] });
+  await r.run();
+  // `running` le dice a la ventana que la orden no detuvo nada: AirPilot sigue observando.
+  assert.deepEqual(await r.second, { ok: true, handled: true, order: 'guide', running: true });
+  assert.deepEqual(r.modes, ['guide']);
+  assert.equal(r.prompts.length, 2);
+  assert.deepEqual(shown(r), ['criterio=Uno']);
+  assert.deepEqual(ends(r), ['ended']);
+});
+
+test('la conversación guarda como mucho ocho instrucciones y avisa cuando suelta la más antigua', async () => {
+  const r = rig({ replies: [reply('Abrí', [panel('a', { text: 'Uno' })])].concat(Array.from({ length: 9 }, () => reply('ok'))) });
+  for (let i = 1; i <= 10; i++) await r.run('instrucción número ' + i);
+  assert.ok(r.prompts[7].includes('1. «instrucción número 1» (ya atendida)'));
+  assert.ok(!r.prompts[8].includes('«instrucción número 1»'));
+  assert.ok(r.prompts[8].includes('1. «instrucción número 2» (ya atendida)'));
+  assert.ok(r.prompts[8].includes('7. «instrucción número 8» (ya atendida)'));
+  assert.ok(r.prompts[9].includes('1. «instrucción número 3» (ya atendida)'));
+  assert.equal(r.texts('notice').filter((text) => /más de 8 instrucciones/.test(text)).length, 2);
+  assert.equal(r.texts('notice').filter((text) => /Tengo en cuenta lo que pediste antes/.test(text)).length, 1); // solo al empezar a continuar
+});
+
+test('lo pedido antes viaja como contexto, recortado, y sin él la consulta es la de siempre', () => {
+  const target = { number: 1, total: 1, px: { width: 1920, height: 1080 } };
+  const plain = buildPrompt('haz algo', 1, 8, [], false, target, { panels: [] });
+  assert.equal(buildPrompt('haz algo', 1, 8, [], false, target, { panels: [], earlier: [] }), plain);
+  const long = 'x'.repeat(700);
+  const withTalk = buildPrompt('haz algo', 1, 8, [], false, target, { panels: [], earlier: [{ text: long, state: 'failed' }, { text: 'dos', state: 'cut' }], watching: true });
+  assert.ok(withTalk.includes('1. «' + 'x'.repeat(600) + '…» (no se pudo completar)\n2. «dos» (interrumpida a medias por lo que la persona pidió después)'));
+  assert.ok(withTalk.includes('La instrucción de ahora se suma a esas: conserva lo que ya hiciste por ellas y, si se contradicen, manda la más reciente.'));
+  assert.ok(withTalk.indexOf(EARLIER) < withTalk.indexOf('Instrucción de la persona: haz algo\n'));
+  const exact = buildPrompt('haz algo', 1, 8, [], false, target, { panels: [], earlier: [{ text: 'y'.repeat(600), state: 'done' }] });
+  assert.ok(exact.includes('1. «' + 'y'.repeat(600) + '» (ya atendida)')); // 600 caracteres caben enteros
+  const look = buildWatchPrompt('haz algo', 3, target, { panels: [], notes: [], earlier: [{ text: 'uno', state: 'done' }] });
+  assert.ok(look.includes('1. «uno» (ya atendida)'));
+  assert.ok(look.indexOf(EARLIER) < look.indexOf('Instrucción de la persona: haz algo\n'));
+  assert.ok(!/seguirás observando/.test(look));
+  assert.equal(buildWatchPrompt('haz algo', 3, target, { panels: [], notes: [], earlier: [] }), buildWatchPrompt('haz algo', 3, target, { panels: [], notes: [] }));
+});
+
+test('una tercera instrucción a mitad de los pasos de la que se sumó no pierde la observación', async () => {
+  let release, reached;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const asking = new Promise((resolve) => { reached = resolve; });
+  const r = watcher({
+    screen: adding('añade un panel con los recursos'),
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Hechas las dos'), over()],
+    onAsk: async (rr) => { if (rr.prompts.length === 2) { reached(); await gate; } }
+  });
+  await r.run('comenta el video');
+  await asking;
+  const third = r.runner.start('y una barra de sonido de demostración');
+  release();
+  assert.deepEqual(await r.second, { ok: true });
+  assert.deepEqual(await third, { ok: true });
+  await r.runner.idle();
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch']);
+  assert.deepEqual(ends(r), ['joined', 'stopped', 'ended']);
+  assert.equal(r.texts('notice').filter((text) => /Sumé tu instrucción.*Cuando la termine sigo mirando/.test(text)).length, 2);
+  assert.ok(r.prompts[2].includes('2. «añade un panel con los recursos» (interrumpida a medias por lo que la persona pidió después)'));
+  assert.match(r.prompts[2], /seguirás observando con el mismo permiso/);
+  assert.equal(r.prompts.length, 4); // el paso de la tercera y la mirada que cierra
+  assert.ok(!r.texts('notice').includes(STOPPED_WATCH));
+  assert.deepEqual(shown(r), ['criterio=Uno']);
+});
+
+test('los minutos del permiso también siguen contando a través de una instrucción que se suma', async () => {
+  const r = rig({
+    config: { watch: { minutes: 1 } }, answers: ['allow', 'deny'], replies: [keep('Listo'), seen(), reply('Añadido')],
+    onDelay: meanwhile(Object.assign({ clock: true }, adding('añade otro panel', 2)))
+  });
+  await r.run();
+  await added(r);
+  // 20 s y una mirada; a los 40 s llega la instrucción; a los 60 s, ya con ella, se cumple el minuto y vuelve a preguntar.
+  assert.equal(r.confirms.length, 2);
+  assert.match(r.confirms[1].reason, /Ya pasó el minuto de esta observación/);
+  assert.equal(r.prompts.length, 3);
+  assert.deepEqual(ends(r), ['joined', 'ended']);
+});
+
+test('si la persona cambió de pantalla antes de sumar la instrucción, el permiso anterior no vale para la nueva', async () => {
+  const r = watcher({
+    displays: TRIO, config: { screen: said(2) }, answers: ['allow', 'deny'],
+    screen: { at: { 1: (rr) => { rr.config = Object.assign({}, rr.config, { screen: said(3) }); rr.second = rr.runner.start('añade un panel'); } } },
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Añadido')]
+  });
+  await r.run('comenta el video');
+  await added(r);
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch', 'watch']);
+  assert.match(r.confirms[1].title, /pantalla 3/);
+  assert.deepEqual(r.captured, [2, 3]);
+  assert.equal(r.prompts.length, 2); // sin el segundo permiso no hay más miradas
+  assert.deepEqual(ends(r), ['joined', 'complete']);
+  assert.ok(!r.texts('notice').includes(FINISHED_WATCH)); // dijo que no al permiso: no hubo observación que terminar
+});
+
+test('con otro modelo, aunque sigan los paneles en pantalla, la instrucción siguiente empieza de cero y sin ellos', async () => {
+  const r = rig({ replies: [reply('Abrí', [panel('a', { text: 'Uno' })]), reply('ok')] });
+  await r.run('abre un panel con el resumen');
+  r.config = Object.assign({}, r.config, { model: 'otro' });
+  await r.run('otra cosa');
+  assert.ok(!r.prompts[1].includes(EARLIER));
+  assert.ok(!r.prompts[1].includes('Uno')); // lo que escribió un modelo no viaja a otro
+  assert.deepEqual(r.panels.at(-1), { stacks: [], watch: null });
+});
+
+test('una instrucción que no se pudo completar queda anotada así para la siguiente', async () => {
+  const r = rig({ replies: [reply('Paso uno', [panel('a', { text: 'Uno' })], false), 'No puedo seguir.', reply('ok')] });
+  await r.run('haz algo difícil');
+  await r.run('entonces otra cosa');
+  assert.deepEqual(ends(r), ['review', 'complete']);
+  assert.ok(r.prompts[2].includes('1. «haz algo difícil» (no se pudo completar)'));
+});
+
+test('«detente» escrito mientras observa detiene la observación y quita los paneles, igual que ■', async () => {
+  const r = watcher({ screen: adding('detente'), replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })])] });
+  await r.run('comenta el video');
+  assert.deepEqual(await added(r), { ok: true, handled: true, order: 'stop' });
+  assert.equal(r.prompts.length, 1);
+  assert.equal(looks(r).length, 1);
+  assert.deepEqual(r.panels.at(-1), { stacks: [], watch: null });
+  assert.equal(r.texts('notice').filter((text) => text === STOPPED_WATCH).length, 1);
+  assert.match(r.texts('notice').at(-1), /^Detuve la instrucción que estaba en marcha\./);
+  assert.deepEqual(ends(r), ['stopped']);
+  assert.equal(r.runner.watching(), false);
+});
+
+test('«borra las marcas» escrito mientras observa también la detiene: seguir mirando volvería a escribir los paneles', async () => {
+  const r = watcher({ screen: adding('borra las marcas'), replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })])] });
+  await r.run('comenta el video');
+  assert.deepEqual(await added(r), { ok: true, handled: true, order: 'clear' });
+  assert.equal(r.prompts.length, 1);
+  assert.equal(looks(r).length, 1);
+  assert.deepEqual(r.panels.at(-1), { stacks: [], watch: null });
+  assert.equal(r.texts('notice').filter((text) => text === STOPPED_WATCH).length, 1);
+  assert.deepEqual(ends(r), ['stopped']);
+});
+
+test('«detente» cierra la conversación aunque no hubiera nada en marcha: lo que siga empieza de cero', async () => {
+  const r = rig({ replies: [reply('Abrí', [panel('a', { text: 'Uno' })]), reply('ok')] });
+  await r.run('abre un panel con el resumen');
+  assert.deepEqual(await r.run('detente'), { ok: true, handled: true, order: 'stop' });
+  assert.deepEqual(shown(r), ['a=Uno']); // detener no borra lo que quedó escrito por una instrucción ya terminada
+  await r.run('otra cosa');
+  assert.ok(!r.prompts[1].includes(EARLIER));
+  assert.deepEqual(r.panels.at(-1), { stacks: [], watch: null });
+});
+
+test('«solo guía» sin nada en marcha solo cambia el modo: la conversación y sus paneles siguen', async () => {
+  const r = rig({ replies: [reply('Abrí', [panel('a', { text: 'Uno' })]), reply('Otro', [panel('b', { text: 'Dos' })])] });
+  await r.run('abre un panel con el resumen');
+  assert.deepEqual(await r.run('solo guía'), { ok: true, handled: true, order: 'guide' });
+  await r.run('añade otro con las fuentes');
+  assert.ok(r.prompts[1].includes('1. «abre un panel con el resumen» (ya atendida)'));
+  assert.deepEqual(shown(r).sort(), ['a=Uno', 'b=Dos']);
+  assert.match(r.prompts[1], /MODO SOLO GUÍA/i);
+});
+
+test('una orden que llega antes de que arranque la instrucción que se sumó la reemplaza y lo detiene todo', async () => {
+  const r = watcher({
+    screen: { at: { 1: (rr) => { rr.second = rr.runner.start('añade un panel'); rr.third = rr.runner.start('detente'); } } },
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })])]
+  });
+  await r.run('comenta el video');
+  assert.deepEqual(await r.second, { ok: false, error: 'La reemplazó una instrucción más reciente.' });
+  assert.deepEqual(await r.third, { ok: true, handled: true, order: 'stop' });
+  await r.runner.idle();
+  assert.equal(r.prompts.length, 1);
+  assert.deepEqual(r.panels.at(-1), { stacks: [], watch: null });
+  assert.equal(r.texts('notice').filter((text) => text === STOPPED_WATCH).length, 1);
+  assert.deepEqual(ends(r), ['stopped']);
+  // No queda ningún permiso de observar en pie: lo que siga tiene que volver a preguntar.
+  r.replies.push(keep('Otra vez', [panel('b', { text: 'Dos' })]));
+  await r.run('comenta otro video');
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch', 'watch']);
+  assert.equal(r.prompts.length, 2);
+});
+
+test('una instrucción que llega justo cuando la anterior termina no queda anotada como atendida antes de tiempo', async () => {
+  const r = rig({
+    replies: [reply('Abrí', [panel('a', { text: 'Uno' }), { t: 'wait', ms: 1500 }]), 'No puedo hacer eso.', reply('tercera')],
+    onDelay: (rr, ms) => { if (ms === 1500) rr.second = rr.runner.start('añade las fuentes'); }
+  });
+  await r.run('abre un panel con el resumen');
+  assert.deepEqual(await added(r), { ok: true });
+  assert.deepEqual(ends(r), ['joined', 'review']); // la primera había terminado sus pasos: no se cuenta como cortada
+  await r.run('y ponle un título');
+  assert.ok(r.prompts[2].includes('1. «abre un panel con el resumen» (ya atendida)\n2. «añade las fuentes» (no se pudo completar)'));
+});
+
+test('si el proveedor o el modelo cambian mientras la instrucción que se sumó espera su turno, empieza de cero y vuelve a pedir permiso', async () => {
+  const r = watcher({
+    answers: ['allow', 'deny'],
+    screen: { at: { 1: (rr) => { rr.second = rr.runner.start('añade un panel'); rr.config = Object.assign({}, rr.config, { model: 'otro' }); } } },
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), keep('Añadido', [panel('b', { text: 'Dos' })])]
+  });
+  await r.run('comenta el video');
+  assert.deepEqual(await added(r), { ok: true });
+  assert.equal(r.requests[1].model, 'otro');
+  assert.ok(!r.prompts[1].includes(EARLIER));
+  assert.ok(!r.prompts[1].includes('Uno')); // lo que escribió un modelo no viaja a otro
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch', 'watch']); // el permiso de mirar era para el de antes
+  assert.equal(r.prompts.length, 2);
+  assert.deepEqual(shown(r), ['b=Dos']);
+  assert.equal(r.texts('notice').filter((text) => /^Cambiaste de proveedor o de modelo mientras tu instrucción esperaba/.test(text)).length, 1);
+  // La conversación que sigue es la del modelo nuevo, sin lo de antes.
+  r.replies.push(reply('ok'));
+  await r.run('y otra cosa');
+  assert.ok(r.prompts[2].includes('1. «añade un panel» (ya atendida)'));
+  assert.ok(!r.prompts[2].includes('comenta el video'));
+});
+
+test('un bloqueo del equipo mientras se atiende la instrucción que se sumó invalida el permiso en pie: vuelve a preguntar antes de mirar', async () => {
+  // El bloqueo llega en dos momentos distintos: cuando la instrucción nueva aún espera su turno y a mitad de sus pasos.
+  const moments = [
+    { screen: { at: { 1: (rr) => { rr.second = rr.runner.start('añade un panel con los recursos'); rr.runner.freeze(); } } } },
+    { screen: adding('añade un panel con los recursos'), onAsk: (rr) => { if (rr.prompts.length === 2) rr.runner.freeze(); } }
+  ];
+  for (const [index, moment] of moments.entries()) {
+    const r = watcher(Object.assign({
+      answers: ['allow', 'deny'],
+      replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Añadí los recursos', [panel('recursos', { text: 'Fuentes' })])]
+    }, moment));
+    await r.run('comenta el video');
+    assert.deepEqual(await added(r), { ok: true }, String(index));
+    assert.deepEqual(r.confirms.map((c) => c.kind), ['watch', 'watch'], String(index));
+    assert.equal(r.prompts.length, 2, String(index)); // sin el segundo permiso no hay más miradas
+    assert.deepEqual(shown(r).sort(), ['criterio=Uno', 'recursos=Fuentes'], String(index)); // los paneles se quedan, como en cualquier bloqueo
+    assert.deepEqual(ends(r), ['joined', 'complete'], String(index));
+    assert.equal(r.texts('notice').filter((text) => /^El equipo se bloqueó o se suspendió mientras atendía la instrucción que sumaste/.test(text)).length, 1, String(index));
+  }
 });

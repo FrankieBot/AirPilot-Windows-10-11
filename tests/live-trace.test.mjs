@@ -290,6 +290,10 @@ test('una observación que terminó sola se anota con su propio resultado', () =
   assert.equal(bench().trace.report('inventado').outcome, 'review');
 });
 
+test('una instrucción que le pasó el relevo a otra que se le sumó se anota así, no como detenida ni por revisar', () => {
+  assert.equal(bench().trace.report('joined').outcome, 'joined');
+});
+
 test('las capturas que no se enviaron porque la pantalla no cambió se cuentan aparte', async () => {
   const b = bench();
   await b.io.capture({});

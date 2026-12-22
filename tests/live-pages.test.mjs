@@ -101,7 +101,7 @@ async function stageWindow() {
       screens: async () => ({ screens: [], selected: null }),
       voiceCheck: async () => ({ warning: '' }),
       voice: async () => ({ ok: false }),
-      start: async () => ({ ok: true }),
+      start: async () => r.answer || { ok: true }, // `r.answer`: lo que el bucle contesta a la instrucción siguiente
       stop: async () => ({ ok: true }),
       clear: async () => ({ ok: true }),
       confirm: async () => ({ ok: true })
@@ -303,6 +303,32 @@ test('la ventana distingue una observación que terminó de una instrucción que
   assert.equal(status('review'), 'Revisar');
   assert.equal(status('complete'), 'Listo');
   assert.equal(status('limit'), 'Límite de pasos alcanzado');
+});
+
+test('al sumarse una instrucción la ventana no da el trabajo por terminado: sigue ocupada y lo dice', async () => {
+  const r = await stageWindow();
+  const busy = () => r.part('send').classList.contains('run');
+  r.event({ type: 'action', text: 'Clic' });
+  assert.equal(busy(), true);
+  r.event({ type: 'done', outcome: 'joined' });
+  assert.equal(busy(), true);
+  assert.equal(r.part('status').textContent, 'Sumando tu instrucción…');
+  r.event({ type: 'done', outcome: 'complete' });
+  assert.equal(busy(), false);
+  assert.equal(r.part('status').textContent, 'Listo');
+});
+
+test('una orden que no detuvo la observación deja la ventana ocupada; una que lo resolvió todo, no', async () => {
+  const r = await stageWindow();
+  const busy = () => r.part('send').classList.contains('run');
+  const send = async (text, answer) => { r.answer = answer; r.part('instruction').value = text; r.part('send').fire('click'); await settle(); };
+  r.event({ type: 'status', text: 'Observando la pantalla…' });
+  await send('solo guía', { ok: true, handled: true, order: 'guide', running: true });
+  assert.equal(busy(), true);
+  assert.equal(r.part('status').textContent, 'Observando la pantalla…');
+  await send('solo guía', { ok: true, handled: true, order: 'guide' });
+  assert.equal(busy(), false);
+  assert.equal(r.part('status').textContent, 'Listo');
 });
 
 test('la pregunta de seguir mirando dice en la ventana qué se contesta y qué pasa si no contestas', async () => {

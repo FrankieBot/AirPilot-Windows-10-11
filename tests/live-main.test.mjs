@@ -889,6 +889,27 @@ test('con tu F8 queda observando: suelta las teclas, la capa lo dice, y detener 
   assert.equal(r.shortcuts.size, 0);
 });
 
+test('una instrucción nueva mientras observa se suma: la capa conserva el panel, no hay otra tarjeta y sigue mirando', async (t) => {
+  const recursos = { t: 'panel', id: 'recursos', title: 'Recursos', text: 'Fuentes de la noticia' };
+  const r = await observing(t, { replies: [keep('Lo sigo', [CRITERIO]), reply('Añadido', [recursos])] });
+  assert.deepEqual(await r.invoke('live:start', 'añade un panel con los recursos'), { ok: true });
+  await r.until('volver a mirar con el mismo permiso', () => r.texts('notice').some((text) => /^Sigo mirando la pantalla con el mismo permiso/.test(text)));
+  assert.equal(r.events('stopped').length, 0);
+  assert.deepEqual(r.events('done').map((e) => e.outcome), ['joined']);
+  assert.equal(r.events('confirm').filter((e) => e.request).length, 1); // una sola tarjeta: la del principio
+  assert.equal(r.asks.length, 2);
+  assert.match(r.asks[1].prompt, /1\. «comenta el video mientras avanza» \(ya atendida\)/);
+  assert.ok(r.asks[1].prompt.includes('Instrucción de la persona: añade un panel con los recursos\n'));
+  const view = r.overlaySent('overlay:panels').pop();
+  assert.deepEqual(view.stacks.flatMap((stack) => stack.items.map((item) => item.id)).sort(), ['criterio', 'recursos']);
+  assert.deepEqual(view.watch, { used: 0, asks: 30 });
+  assert.equal(r.shortcuts.size, 0);
+  assert.deepEqual(await r.invoke('live:stop'), { ok: true });
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+  assert.deepEqual(r.overlaySent('overlay:panels').pop(), { stacks: [], watch: null });
+});
+
 for (const [signal, what] of [['lock-screen', 'se bloquea'], ['suspend', 'se suspende']]) {
   test('si el equipo ' + what + ' mientras observa, AirPilot deja de mirar y los paneles se quedan', async (t) => {
     const r = await observing(t);

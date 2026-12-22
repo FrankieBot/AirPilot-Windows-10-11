@@ -97,6 +97,10 @@ window.liveApi.onEvent((ev) => {
   else if (ev.type === 'screens') { showScreens(ev); }
   else if (ev.type === 'mode') { $('#mode').value = ev.mode === 'guide' ? 'guide' : 'act'; }
   else if (ev.type === 'trace') { addLine('info', ev.text); }
+  else if (ev.type === 'done' && ev.outcome === 'joined') {
+    // Se le sumó una instrucción, que arranca enseguida: el trabajo sigue y la ventana sigue ocupada.
+    statusEl.textContent = 'Sumando tu instrucción…';
+  }
   else if (ev.type === 'done') {
     setBusy(false);
     // 'ended': una observación que terminó sin fallo (la cerró el modelo, un tope sin renovar o el bloqueo del equipo).
@@ -117,11 +121,11 @@ async function send() {
   if (res && !res.ok) {
     addLine('error', res.error || 'No se pudo iniciar.');
     setBusy(false);
-  } else if (res && res.handled) {
+  } else if (res && res.handled && !res.running) {
     setBusy(false); // una orden que Live resolvió sin el modelo: no quedó ninguna instrucción en marcha
     statusEl.textContent = res.order === 'stop' ? 'Detenido' : 'Listo';
   } else {
-    setBusy(true); // la instrucción anterior ya avisó que se detuvo; esta sigue en marcha
+    setBusy(true); // sigue algo en marcha: esta instrucción, o la observación que la orden no interrumpió
   }
 }
 
