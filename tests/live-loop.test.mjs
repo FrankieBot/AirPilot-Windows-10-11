@@ -7,6 +7,7 @@ const { createRunner, sleep, SYSTEM } = require('../lib/live_loop.js');
 const { createBudget } = require('../lib/live_budget.js');
 const screens = require('../lib/live_screens.js');
 const tracing = require('../lib/live_trace.js');
+const panelRules = require('../lib/live_panels.js');
 
 // Pantallas ficticias de 1000 × 1000: las coordenadas normalizadas coinciden con los píxeles.
 const display = (id, x, y) => ({ id: id, scaleFactor: 1, bounds: { x: x, y: y, width: 1000, height: 1000 } });
@@ -31,7 +32,7 @@ function paint(look, nx, ny, half = 6, shade = 220) {
 
 function rig(options = {}) {
   const r = {
-    events: [], acts: [], prompts: [], frames: 0, confirms: [], shapes: [], delays: [], armed: 0, disarmed: 0,
+    events: [], acts: [], prompts: [], frames: 0, confirms: [], shapes: [], panels: [], delays: [], armed: 0, disarmed: 0,
     pixels: blank(), glances: 0, // lo que hay en la pantalla ficticia y cuántas veces se volvió a mirar
     // La ventana activa, con el nombre opaco que le da el ejecutor. `order` anota en qué orden se mira, se captura y se actúa.
     front: options.front === undefined ? 'W1' : options.front, expects: [], order: [], reviewed: [],
@@ -95,6 +96,7 @@ function rig(options = {}) {
       return r.answers.length ? r.answers.shift() : 'deny';
     },
     shapes: (list) => r.shapes.push(list),
+    panels: (view) => r.panels.push(view),
     emit: (event) => r.events.push(event),
     budget: r.budget,
     now: () => r.clock,
@@ -1818,7 +1820,7 @@ test('cada instrucción termina con su traza, justo antes del aviso de fin', asy
   assert.equal(trace.ms, 1500);
   assert.equal(trace.captures, 1);
   assert.equal(trace.glances, 2); // antes y después del clic
-  assert.deepEqual(trace.actions, { proposed: 1, local: 0, invalid: 0, sent: 1, partial: 0, unsent: 0, refused: { focus: 0, self: 0, own: 0, review: 0, other: 0 } });
+  assert.deepEqual(trace.actions, { proposed: 1, local: 0, panels: 0, invalid: 0, sent: 1, partial: 0, unsent: 0, refused: { focus: 0, self: 0, own: 0, review: 0, other: 0 } });
   assert.match(trace.text, /^Traza: 1 consulta a m \(esfuerzo max, lo pedido\), 1,5 s en el modelo\./);
 });
 
@@ -1909,4 +1911,122 @@ test('si la traza falla al cerrarse, la instrucción termina igual y suelta la t
   assert.deepEqual(r.events.at(-1), { type: 'done', outcome: 'complete' });
   assert.equal(traces(r).length, 0);
   assert.equal(r.disarmed, 1);
+});
+
+// Paneles: notas de texto que el modelo deja fijas en la capa y reescribe por su nombre. Las reglas de un panel
+// y el tablero están en live-panels.test.mjs; aquí, lo que hace el bucle con ellos.
+const panel = (id, extra) => Object.assign({ t: 'panel', id: id }, extra);
+const shown = (r) => r.panels.at(-1).stacks.flatMap((stack) => stack.items.map((item) => item.id + '=' + item.text));
+
+test('el modelo deja un panel en la capa y lo reescribe por su nombre sin crear otro', async () => {
+  const r = rig({ replies: [
+    reply('Abro el panel', [panel('criterio', { title: 'CRITERIO EDITORIAL', text: 'Primera noticia', x: 600, y: 100, w: 300 })], false),
+    reply('Lo actualizo', [panel('criterio', { text: 'Segunda noticia' })])
+  ] });
+  await r.run('pon un panel al lado del video');
+  assert.deepEqual(r.acts, []); // un panel no toca el equipo
+  assert.deepEqual(r.panels.filter((view) => view.stacks.length).map((view) => view.stacks[0].items[0].text), ['Primera noticia', 'Segunda noticia']);
+  assert.deepEqual(r.panels.at(-1), {
+    stacks: [{ x: 600, y: 100, w: 300, items: [{ id: 'criterio', title: 'CRITERIO EDITORIAL', text: 'Segunda noticia', kind: 'text' }] }],
+    watch: null
+  });
+  assert.equal(r.last(), 'done');
+});
+
+test('los paneles no salen en la captura, así que cada consulta le dice al modelo cuáles hay', async () => {
+  const r = rig({ replies: [
+    reply('Abro', [panel('criterio', { title: 'CRITERIO', text: 'Primera noticia', x: 600, y: 100, w: 300 })], false),
+    reply('Sigo', [])
+  ] });
+  await r.run();
+  assert.doesNotMatch(r.prompts[0], /Paneles que AirPilot tiene en pantalla/);
+  assert.ok(r.prompts[1].includes('Paneles que AirPilot tiene en pantalla'));
+  assert.ok(r.prompts[1].includes(JSON.stringify([{ id: 'criterio', title: 'CRITERIO', text: 'Primera noticia', x: 600, y: 100, w: 300 }])));
+});
+
+test('el panel que no cabe no se crea: la persona lo sabe y el modelo lo lee en el resultado del paso', async () => {
+  const many = Array.from({ length: panelRules.MAX_PANELS + 1 }, (_unused, index) => panel('p' + (index + 1), { text: 'nota ' + (index + 1) }));
+  const r = rig({ replies: [reply('Muchos', many, false), reply('Fin', [])] });
+  await r.run();
+  assert.equal(shown(r).length, panelRules.MAX_PANELS);
+  assert.ok(!shown(r).some((line) => line.startsWith('p' + (panelRules.MAX_PANELS + 1) + '=')));
+  assert.equal(r.texts('notice').filter((text) => /No abrí el panel/.test(text)).length, 1);
+  assert.match(r.prompts[1], new RegExp('Panel «p' + (panelRules.MAX_PANELS + 1) + '»: NO creado\\. Ya hay ' + panelRules.MAX_PANELS + ' paneles'));
+});
+
+test('quitar un panel lo retira de la capa; si no existe, el modelo lo lee en el resultado', async () => {
+  const r = rig({ replies: [
+    reply('Pongo dos', [panel('a', { text: '1' }), panel('b', { text: '2' })], false),
+    reply('Quito', [{ t: 'panel_remove', id: 'a' }, { t: 'panel_remove', id: 'no-existe' }], false),
+    reply('Fin', [])
+  ] });
+  await r.run();
+  assert.deepEqual(shown(r), ['b=2']);
+  assert.match(r.prompts[2], /Quitar el panel «no-existe»: no había ningún panel con ese nombre\./);
+});
+
+test('cuando el modelo borra sus marcas, los paneles se quedan', async () => {
+  const r = rig({ replies: [reply('Marco y anoto', [{ t: 'annotate', shape: 'box', x: 1, y: 1, x2: 50, y2: 50 }, panel('a', { text: '1' }), { t: 'annotations_clear' }])] });
+  await r.run();
+  assert.deepEqual(r.shapes.at(-1), []);
+  assert.deepEqual(shown(r), ['a=1']);
+});
+
+test('los paneles siguen en pantalla cuando la instrucción termina', async () => {
+  const r = rig({ replies: [reply('Listo', [panel('a', { text: '1' })])] });
+  await r.run();
+  assert.equal(r.last(), 'done');
+  assert.deepEqual(shown(r), ['a=1']);
+});
+
+test('borrar a mano quita las marcas y los paneles', async () => {
+  const r = rig({ replies: [reply('Listo', [{ t: 'annotate', shape: 'box', x: 1, y: 1, x2: 50, y2: 50 }, panel('a', { text: '1' })])] });
+  await r.run();
+  r.runner.clear();
+  assert.deepEqual(r.shapes.at(-1), []);
+  assert.deepEqual(r.panels.at(-1), { stacks: [], watch: null });
+});
+
+test('«borra las marcas» también quita los paneles y lo dice', async () => {
+  const r = rig({ replies: [reply('Listo', [panel('a', { text: '1' })])] });
+  await r.run();
+  assert.deepEqual(await r.run('borra las marcas'), { ok: true, handled: true, order: 'clear' });
+  assert.deepEqual(r.panels.at(-1).stacks, []);
+  assert.match(r.texts('notice').at(-1), /^Borré las marcas y los paneles que AirPilot dibujó en la pantalla\. No consulté al modelo\./);
+});
+
+test('en Solo guía los paneles también se dibujan', async () => {
+  const r = rig({ config: { mode: 'guide' }, replies: [reply('Te lo anoto', [panel('a', { text: 'Pulsa Exportar' }), click(500, 500)])] });
+  await r.run();
+  assert.deepEqual(shown(r), ['a=Pulsa Exportar']);
+  assert.equal(r.acts.length, 0);
+  assert.deepEqual(r.texts('notice').filter((text) => /Omití/.test(text)), ['Omití 1 acción que no se pueden hacer en Solo guía.']);
+});
+
+test('el texto de un panel llega a la capa como texto plano y recortado', async () => {
+  const r = rig({ replies: [reply('Anoto', [panel('a', { title: 'T\nÍTULO', text: '<img src=x onerror=alert(1)>\u0000\u001b[31m' + 'x'.repeat(2000) })])] });
+  await r.run();
+  const item = r.panels.at(-1).stacks[0].items[0];
+  assert.equal(item.title, 'T ÍTULO');
+  assert.ok(item.text.startsWith('<img src=x onerror=alert(1)>[31mxxx'));
+  assert.equal(item.text.length, panelRules.MAX_TEXT);
+});
+
+test('las instrucciones del modelo explican los paneles con los límites que aplica AirPilot', () => {
+  assert.match(SYSTEM, /\{"t":"panel","id":"/);
+  assert.match(SYSTEM, /\{"t":"panel_remove","id":"/);
+  assert.ok(SYSTEM.includes('hasta ' + panelRules.MAX_PANELS + ' paneles'));
+  assert.ok(SYSTEM.includes(panelRules.MAX_TEXT + ' caracteres'));
+  assert.ok(SYSTEM.includes(panelRules.MAX_LINES + ' líneas'));
+  assert.match(SYSTEM, /AirPilot no mide el sonido/);
+  assert.match(SYSTEM, /no salen en la captura/);
+});
+
+test('la traza cuenta los paneles que pidió el modelo', async () => {
+  const r = rig({ replies: [reply('Anoto', [panel('a', { text: 'TEXTO-PRIVADO' }), { t: 'panel_remove', id: 'a' }])] });
+  await r.run();
+  const trace = traces(r)[0];
+  assert.equal(trace.actions.panels, 2);
+  assert.equal(trace.actions.invalid, 0);
+  assert.ok(!JSON.stringify(trace).includes('TEXTO-PRIVADO'));
 });

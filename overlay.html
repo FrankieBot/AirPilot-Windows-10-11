@@ -4,9 +4,25 @@
 <meta charset="utf-8">
 <style>
   html, body { margin:0; padding:0; width:100%; height:100%; background:transparent; overflow:hidden; }
-  canvas { position:absolute; left:0; top:0; }
+  canvas { position:absolute; left:0; top:0; z-index:1; }
   [hidden] { display:none !important; }
-  #prompt { position:fixed; top:28px; left:50%; transform:translateX(-50%); width:min(720px, 86vw); display:flex; flex-direction:column; gap:6px;
+  /* Paneles del modelo: se ven encima de las aplicaciones y nunca reciben el ratón. */
+  #panels { position:fixed; left:0; top:0; width:100%; height:100%; z-index:2; pointer-events:none; font-family:"Segoe UI",system-ui,sans-serif; }
+  .stack { position:absolute; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+  .panel { flex:none; border-radius:12px; border:1px solid rgba(56,189,248,0.55); background:rgba(11,13,18,0.92); color:#e6eaf2;
+    box-shadow:0 8px 28px rgba(0,0,0,0.45); overflow:hidden; }
+  .panelHead { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px;
+    border-bottom:1px solid rgba(56,189,248,0.25); font-size:13px; font-weight:700; letter-spacing:.04em; color:#7dd3fc; }
+  .panelTitle { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .panelState { flex:none; font-size:11px; font-weight:600; color:#94a3b8; }
+  .panelState.live { color:#f87171; }
+  .panelText { margin:0; padding:10px 12px; font:15px/1.4 "Segoe UI",system-ui,sans-serif; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .bars { display:flex; align-items:flex-end; gap:3px; height:44px; padding:10px 12px 4px; }
+  .bars span { flex:1; min-width:2px; height:20%; border-radius:2px; background:#38bdf8; animation:bar 0.9s steps(6) infinite alternate; }
+  .barsNote { padding:0 12px 8px; font-size:11px; color:#94a3b8; }
+  @keyframes bar { from { height:12%; } to { height:100%; } }
+  @media (prefers-reduced-motion: reduce) { .bars span { animation:none; } }
+  #prompt { position:fixed; z-index:10; top:28px; left:50%; transform:translateX(-50%); width:min(720px, 86vw); display:flex; flex-direction:column; gap:6px;
     padding:14px 18px; border-radius:14px; border:2px solid #fbbf24; background:rgba(11,13,18,0.95); color:#e6eaf2;
     font-family:"Segoe UI",system-ui,sans-serif; box-shadow:0 10px 40px rgba(0,0,0,0.55); }
   #promptKind { font-size:12px; letter-spacing:.04em; text-transform:uppercase; color:#fbbf24; }
@@ -19,6 +35,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="panels"></div>
 <div id="prompt" hidden>
   <div id="promptKind"></div>
   <div id="promptTitle"></div>
@@ -120,6 +137,57 @@
     };
     tick();
     countdown = setInterval(function () { left = Math.max(0, left - 1); tick(); }, 1000);
+  });
+
+  // Paneles: notas que el modelo deja fijas sobre la pantalla. Su texto es contenido y siempre se escribe como texto.
+  // El estado («EN VIVO» o «FIJO») y el rótulo de la barra los pone AirPilot: no salen de ningún campo del panel.
+  const BARS = 24;
+  const BARS_NOTE = 'Simulación: AirPilot no mide el sonido';
+  const make = function (tag, name) {
+    const node = document.createElement(tag);
+    if (name) node.className = name;
+    return node;
+  };
+  const tenth = function (value) { return (Number(value) / 10) + '%'; };
+  window.overlayApi.onPanels(function (view) {
+    const host = part('panels');
+    host.replaceChildren();
+    const watching = Boolean(view && view.watch);
+    for (const stack of (view && view.stacks) || []) {
+      const column = make('div', 'stack');
+      column.style.left = tenth(stack.x);
+      column.style.top = tenth(stack.y);
+      column.style.width = tenth(stack.w);
+      column.style.maxHeight = tenth(1000 - Number(stack.y));
+      for (const item of stack.items || []) {
+        const box = make('section', 'panel');
+        const head = make('div', 'panelHead');
+        const title = make('span', 'panelTitle');
+        title.textContent = item.title;
+        const state = make('span', watching ? 'panelState live' : 'panelState');
+        state.textContent = watching ? '● EN VIVO' : 'FIJO';
+        head.append(title, state);
+        box.append(head);
+        if (item.kind === 'bars') {
+          const bars = make('div', 'bars');
+          for (let i = 0; i < BARS; i++) {
+            const bar = make('span', '');
+            bar.style.animationDelay = (((i * 37) % 11) / 10) + 's';
+            bars.append(bar);
+          }
+          const note = make('div', 'barsNote');
+          note.textContent = BARS_NOTE;
+          box.append(bars, note);
+        }
+        if (item.text) {
+          const body = make('pre', 'panelText');
+          body.textContent = item.text;
+          box.append(body);
+        }
+        column.append(box);
+      }
+      host.append(column);
+    }
   });
 </script>
 </body>

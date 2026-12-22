@@ -794,3 +794,28 @@ test('cada instrucción deja en la ventana una traza con cuentas y tiempos, sin 
   for (const mark of ['INSTRUCCION-PRIVADA', 'RESPUESTA-PRIVADA', 'jpeg-']) assert.ok(!text.includes(mark), mark);
   assert.deepEqual(r.events().slice(-2).map((e) => e.type), ['trace', 'done']);
 });
+
+// Paneles: notas del modelo en la capa. Sus reglas se prueban en live-panels.test.mjs y el bucle en live-loop.test.mjs.
+const CRITERIO = { t: 'panel', id: 'criterio', title: 'CRITERIO', text: 'Primera noticia', x: 600, y: 100, w: 300 };
+
+test('un panel del modelo llega a la capa sin pasar por el ejecutor, también en Solo guía', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Lo anoto', [CRITERIO])] });
+  await r.invoke('live:start', 'pon un panel al lado del video');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.overlaySent('overlay:panels').pop(), {
+    stacks: [{ x: 600, y: 100, w: 300, items: [{ id: 'criterio', title: 'CRITERIO', text: 'Primera noticia', kind: 'text' }] }],
+    watch: null
+  });
+  assert.deepEqual(r.acts(), []);
+});
+
+test('borrar desde la ventana de Live quita también los paneles de la capa', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Lo anoto', [CRITERIO])] });
+  await r.invoke('live:start', 'pon un panel');
+  await r.finished();
+  assert.equal(r.overlaySent('overlay:panels').pop().stacks.length, 1);
+  assert.deepEqual(await r.invoke('live:clear'), { ok: true });
+  assert.deepEqual(r.overlaySent('overlay:panels').pop(), { stacks: [], watch: null });
+  assert.deepEqual(r.overlaySent('overlay:shapes').pop(), []);
+});

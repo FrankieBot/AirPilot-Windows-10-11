@@ -120,6 +120,11 @@ function pushShapes(list) {
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:shapes', list);
 }
 
+/** Los paneles que el modelo tiene sobre la pantalla (lib/live_panels.js), para que la capa los dibuje. */
+function pushPanels(view) {
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:panels', view);
+}
+
 /** Muestra (o retira, con null) la pregunta de permiso en la capa y en la ventana de Live. */
 function showPrompt(view) {
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:prompt', view);
@@ -251,6 +256,7 @@ function setup() {
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,
+    panels: pushPanels,
     emit: send,
     budget: budget,
     delay: sleep,

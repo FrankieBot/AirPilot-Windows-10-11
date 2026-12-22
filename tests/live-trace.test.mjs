@@ -47,7 +47,7 @@ test('una instrucción sin consultas lo dice y no inventa cifras', () => {
     captures: 0,
     glances: 0,
     questions: { asked: 0, allowed: 0, waitMs: 0 },
-    actions: { proposed: 0, local: 0, invalid: 0, sent: 0, partial: 0, unsent: 0, refused: { focus: 0, self: 0, own: 0, review: 0, other: 0 } }
+    actions: { proposed: 0, local: 0, panels: 0, invalid: 0, sent: 0, partial: 0, unsent: 0, refused: { focus: 0, self: 0, own: 0, review: 0, other: 0 } }
   });
 });
 
@@ -107,6 +107,21 @@ test('las acciones pedidas se clasifican solo por su tipo', () => {
   assert.equal(actions.unsent, 5);
 });
 
+test('los paneles se cuentan aparte de las marcas y las esperas, y solo por su tipo', () => {
+  const b = bench();
+  b.trace.proposed([{ t: 'panel', id: 'a', text: 'TEXTO-PRIVADO' }, { t: 'panel_remove', id: 'a' }, { t: 'annotate', shape: 'box' }]);
+  const report = b.trace.report('complete');
+  assert.equal(report.actions.panels, 2);
+  assert.equal(report.actions.local, 1);
+  assert.equal(report.actions.invalid, 0);
+  assert.equal(report.actions.proposed, 0);
+  assert.equal(report.text, 'Traza: sin consultas al modelo. 1 marca o espera. 2 paneles escritos o quitados. Duración total: 0,0 s.');
+  assert.ok(!JSON.stringify(report).includes('TEXTO-PRIVADO'));
+  const one = bench();
+  one.trace.proposed([{ t: 'panel', id: 'a' }]);
+  assert.match(one.trace.report('complete').text, / 1 panel escrito o quitado\. /);
+});
+
 test('lo enviado, lo que quedó a medias y lo rechazado se cuentan por el código del ejecutor', async () => {
   const results = [
     { ok: true, count: 1, focus: 'W1' },
@@ -123,7 +138,7 @@ test('lo enviado, lo que quedó a medias y lo rechazado se cuentan por el códig
   b.trace.proposed(Array.from({ length: 9 }, () => ({ t: 'click', x: 1, y: 1 })));
   for (let i = 0; i < 9; i++) await b.io.act([{ t: 'click' }], {}, 'W1', false);
   const actions = b.trace.report('review').actions;
-  assert.deepEqual(actions, { proposed: 9, local: 0, invalid: 0, sent: 2, partial: 1, unsent: 6, refused: { focus: 1, self: 1, own: 1, review: 1, other: 3 } });
+  assert.deepEqual(actions, { proposed: 9, local: 0, panels: 0, invalid: 0, sent: 2, partial: 1, unsent: 6, refused: { focus: 1, self: 1, own: 1, review: 1, other: 3 } });
 });
 
 test('lo no enviado nunca es negativo aunque el ejecutor reciba más llamadas que acciones pedidas', async () => {

@@ -116,3 +116,32 @@ test('la comprobación del paquete exige por nombre cada módulo de Live que exi
 test('la ventana muestra la traza de cada instrucción como una línea discreta', () => {
   assert.match(renderer, /ev\.type === 'trace'\) \{ addLine\('info', ev\.text\); \}/);
 });
+
+test('los paneles van del bucle a la capa por su propio canal', () => {
+  assert.match(main, /panels: pushPanels,/);
+  assert.match(main, /webContents\.send\('overlay:panels', view\)/);
+  assert.match(layerBridge, /onPanels: \(cb\) => ipcRenderer\.on\('overlay:panels'/);
+  assert.match(layer, /window\.overlayApi\.onPanels\(/);
+});
+
+test('la capa escribe los paneles como texto y no les deja recibir el ratón', () => {
+  assert.match(layer, /id="panels"/);
+  assert.match(layer, /#panels\s*\{[^}]*pointer-events:\s*none/);
+  assert.match(layer, /\.textContent = item\.title/);
+  assert.match(layer, /\.textContent = item\.text/);
+  assert.doesNotMatch(layer, /createContextualFragment|DOMParser|\.srcdoc|setHTML/);
+});
+
+test('la barra animada y el estado de cada panel los rotula AirPilot, no el modelo', () => {
+  assert.match(layer, /Simulación: AirPilot no mide el sonido/);
+  assert.match(layer, /EN VIVO/);
+  assert.match(layer, /FIJO/);
+  // El rótulo sale de un texto fijo de la página, nunca de un campo del panel.
+  assert.doesNotMatch(layer, /item\.(label|tag|state|live)/);
+});
+
+test('la pregunta de permiso queda por encima de los paneles', () => {
+  const order = (id) => layer.indexOf('id="' + id + '"');
+  assert.ok(order('panels') > -1 && order('panels') < order('prompt'), 'la tarjeta de permiso va después de los paneles en la página');
+  assert.match(layer, /#prompt\s*\{[^}]*z-index:\s*10/);
+});

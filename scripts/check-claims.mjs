@@ -31,6 +31,7 @@ export const GROUPS = [
   ['Tope de consumo', 'tests/live-budget.test.mjs'],
   ['Bucle de Live', 'tests/live-loop.test.mjs'],
   ['Órdenes locales de Live', 'tests/live-orders.test.mjs'],
+  ['Paneles de Live', 'tests/live-panels.test.mjs'],
   ['Traza de Live', 'tests/live-trace.test.mjs'],
   ['Permiso con F8', 'tests/live-confirm.test.mjs'],
   ['Ajustes de Live', 'tests/live-config.test.mjs'],

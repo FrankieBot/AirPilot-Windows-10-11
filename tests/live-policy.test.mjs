@@ -309,6 +309,30 @@ test('en Solo guía no queda ninguna acción que toque el equipo', () => {
   assert.ok(out.items.every((i) => !policy.isInput(i)));
 });
 
+test('un panel pasa por las reglas de los paneles y no es una acción que toque el equipo', () => {
+  const raw = [{ t: 'panel', id: 'Criterio Editorial', title: 'CRITERIO', text: 'uno\r\ndos', x: 2000, extra: 'fuera' }, { t: 'panel_remove', id: 'Criterio Editorial' }];
+  const wanted = [{ t: 'panel', id: 'criterio-editorial', title: 'CRITERIO', text: 'uno\ndos', x: 1000 }, { t: 'panel_remove', id: 'criterio-editorial' }];
+  for (const mode of ['act', 'guide']) {
+    const out = policy.normalize(raw, SCREEN, { mode: mode });
+    assert.deepEqual(out.items, wanted, mode);
+    assert.equal(out.dropped, 0, mode);
+    assert.ok(out.items.every((item) => !policy.isInput(item)), mode);
+    assert.ok(out.items.every((item) => policy.toExecutor(item).length === 0), mode);
+  }
+});
+
+test('un panel sin nombre, o quitar uno sin decir cuál, se descarta y cuenta como no válido', () => {
+  const out = policy.normalize([{ t: 'panel', text: 'sin nombre' }, { t: 'panel_remove' }, { t: 'panel', id: '¡¡!!' }], SCREEN);
+  assert.deepEqual(out.items, []);
+  assert.equal(out.dropped, 3);
+});
+
+test('un panel se describe por su título o su nombre', () => {
+  assert.equal(policy.describe({ t: 'panel', id: 'criterio', title: 'CRITERIO EDITORIAL' }), 'Panel «CRITERIO EDITORIAL»');
+  assert.equal(policy.describe({ t: 'panel', id: 'criterio' }), 'Panel «criterio»');
+  assert.equal(policy.describe({ t: 'panel_remove', id: 'criterio' }), 'Quitar el panel «criterio»');
+});
+
 test('prepara para el ejecutor solo los campos que usa', () => {
   const { items } = policy.normalize([{ t: 'click', x: 500, y: 500, confirm: 'motivo' }, { t: 'key', keys: 'Control+S' }], SCREEN);
   assert.deepEqual(policy.toExecutor(items[0]), [{ t: 'click', x: 960, y: 540, button: 'left', count: 1 }]);
