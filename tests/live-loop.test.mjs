@@ -1127,6 +1127,76 @@ test('dos zonas animadas de distinta resolución no forman el mismo reintento', 
   assert.equal(r.events.at(-1).outcome, 'review');
 });
 
+for (const [reason, after] of [
+  ['otro ancho', () => frameOfSize(LOOK - 1, LOOK)],
+  ['otro alto', () => frameOfSize(LOOK, LOOK + 1)],
+  ['sin captura', () => null],
+  ['píxeles incompletos', () => ({ ...blank(), data: Buffer.alloc(3) })]
+]) {
+  test('si no se puede comprobar el último clic, termina en Revisar (' + reason + ')', async () => {
+    const r = rig({
+      replies: [reply('Pulso', [click(500, 500)])],
+      onGlance: (rig) => { if (rig.glances === 2) rig.pixels = after(); }
+    });
+    await r.run();
+    assert.equal(r.acts.length, 1);
+    assert.equal(r.prompts.length, 1);
+    assert.equal(r.confirms.length, 0);
+    assert.equal(r.events.at(-1).outcome, 'review');
+    assert.ok(!r.texts('status').includes('Listo.'));
+    assert.equal(r.texts('notice').length, 1);
+    assert.match(r.texts('notice')[0], /Clic enviado\. No pude comprobar el resultado/);
+  });
+}
+
+test('una respuesta posterior no confirma un clic sin comprobar ni contamina otra instrucción', async () => {
+  const r = rig({
+    replies: [reply('Pulso', [click(500, 500)], false), reply('Termino'), reply('Solo explico')],
+    onGlance: (rig) => { if (rig.glances === 2) rig.pixels = frameOfSize(LOOK, LOOK - 1); }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.events.at(-1).outcome, 'review');
+  assert.ok(!r.texts('status').includes('Listo.'));
+  await r.run('otra instrucción');
+  assert.equal(r.events.at(-1).outcome, 'complete');
+  assert.equal(r.acts.length, 1);
+});
+
+test('un clic sin comprobar no oculta el límite de pasos ni provoca otro envío', async () => {
+  const r = rig({
+    config: { maxSteps: 1 }, replies: [reply('Pulso', [click(500, 500)], false)],
+    onGlance: (rig) => { if (rig.glances === 2) rig.pixels = null; }
+  });
+  await r.run();
+  assert.equal(r.events.at(-1).outcome, 'limit');
+  assert.equal(r.acts.length, 1);
+  assert.ok(!r.texts('status').includes('Listo.'));
+  assert.match(r.texts('notice').join(' '), /Límite de pasos/);
+});
+
+test('si se pulsa Esc tras enviar el clic y antes de compararlo, manda la cancelación', async () => {
+  const r = rig({
+    replies: [reply('Pulso', [click(500, 500)])],
+    onGlance: (rig) => { if (rig.glances === 2) { rig.pixels = null; rig.runner.stop(); } }
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.equal(r.last(), 'stopped');
+  assert.deepEqual(r.texts('notice'), []);
+  assert.ok(!r.texts('status').includes('Listo.'));
+});
+
+test('si no se puede comprobar la entrada de teclado, se avisa una vez sin copiar el texto', async () => {
+  const r = rig({ noGlance: true, replies: [reply('Escribo', [type('ejemplo local'), key('tab')])] });
+  await r.run();
+  assert.equal(r.acts.length, 2);
+  assert.equal(r.events.at(-1).outcome, 'review');
+  assert.ok(!r.texts('status').includes('Listo.'));
+  assert.equal(r.texts('notice').length, 1);
+  assert.doesNotMatch(r.texts('notice')[0], /ejemplo local/);
+});
+
 test('un cambio de resolución después de enviar el clic mantiene la duda sobre su efecto', async () => {
   const r = rig({
     answers: ['deny'],
