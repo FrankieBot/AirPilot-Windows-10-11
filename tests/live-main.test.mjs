@@ -92,7 +92,8 @@ function boot(t, options = {}) {
   const r = {
     tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
     pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
-    displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: []
+    displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: [],
+    power: {} // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
   };
 
   class FakeWindow {
@@ -161,6 +162,10 @@ function boot(t, options = {}) {
     }
   };
   if (options.toPx) r.electron.screen.dipToScreenRect = (_window, rect) => options.toPx(rect);
+  // El aviso de Electron de que el equipo se bloqueó o se suspendió; `noPower` es un Electron que no lo ofrece.
+  if (!options.noPower) {
+    r.electron.powerMonitor = { on: (name, listener) => { if (options.brokenPower) throw new Error('sin avisos del equipo'); r.power[name] = listener; } };
+  }
   r.subs = {
     environment: () => ({ SystemRoot: path.join(tmp, 'Windows'), NO_COLOR: '1' }),
     sessionStatus: async () => (options.session === undefined ? { plan: 'max' } : options.session),
@@ -335,11 +340,13 @@ test('si no puede reservar Esc, no consulta ni actúa', async (t) => {
 test('guarda los ajustes corregidos y los vuelve a leer', async (t) => {
   const r = boot(t, { stored: { provider: 'codex', mode: 'libre', limits: { perHour: 3 } } });
   assert.deepEqual(await r.invoke('live:getConfig'), {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true,
+    watch: { everySec: 20, asks: 30, minutes: 20 }
   });
-  const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, admin: true });
+  const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, watch: { everySec: '10', asks: 0, minutes: '' }, admin: true });
   assert.deepEqual(saved, {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true,
+    watch: { everySec: 10, asks: 1, minutes: 20 }
   });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8')), saved);
   assert.deepEqual((await r.invoke('live:usage')).day, { used: 0, limit: 9 });
@@ -818,4 +825,109 @@ test('borrar desde la ventana de Live quita también los paneles de la capa', as
   assert.deepEqual(await r.invoke('live:clear'), { ok: true });
   assert.deepEqual(r.overlaySent('overlay:panels').pop(), { stacks: [], watch: null });
   assert.deepEqual(r.overlaySent('overlay:shapes').pop(), []);
+});
+
+// Observación continua. El bucle que mira se prueba en live-loop.test.mjs con un reloj de mentira; aquí, la conexión real:
+// la tarjeta con F8, la tecla Esc, lo que recibe la capa y el aviso de Electron de que el equipo se bloqueó.
+const keep = (say, actions) => JSON.stringify({ say: say, actions: actions || [], done: true, watch: true });
+const STARTED = /^Sigo mirando la pantalla: una captura cada 20 segundos, solo si cambia, hasta 30 consultas o 20 minutos\./;
+
+/** Una instrucción cuyo modelo pide seguir mirando, parada en la tarjeta que pide permiso. */
+async function offered(t, options) {
+  const r = boot(t, Object.assign({ stored: { mode: 'guide' }, replies: [keep('Lo sigo', [CRITERIO])] }, options));
+  assert.deepEqual(await r.invoke('live:start', 'comenta el video mientras avanza'), { ok: true });
+  await r.asked();
+  return r;
+}
+
+/** La misma, ya con el F8 de la persona: AirPilot quedó observando. */
+async function observing(t, options) {
+  const r = await offered(t, options);
+  r.shortcuts.get('F8')();
+  await r.until('el aviso de que está mirando', () => r.texts('notice').some((text) => STARTED.test(text)));
+  return r;
+}
+
+test('seguir mirando espera tu permiso en una tarjeta, y si dices que no, no captura ni consulta más', async (t) => {
+  const r = await offered(t);
+  const question = r.question();
+  assert.equal(question.kind, 'watch');
+  assert.equal(question.title, '¿Sigo mirando la pantalla?');
+  assert.equal(question.seconds, 30);
+  assert.equal(question.key, true);
+  assert.equal(question.reason, 'Para mantener al día lo que pediste, enviaría a Claude, por Claude Code, una captura de la pantalla cada 20 segundos, solo cuando cambie.');
+  assert.match(question.detail, /llevas 1 de 40 en la última hora y 1 de 200 en las últimas 24 horas/);
+  assert.match(question.detail, /Para parar: ■ en AirPilot Live o di «detente»\.$/);
+  assert.deepEqual(r.overlaySent('overlay:prompt').pop(), question);
+  const captures = r.captures;
+  assert.deepEqual(await r.invoke('live:confirm', { id: question.id, allow: false }), { ok: true });
+  await r.finished();
+  assert.equal(r.events('done').pop().outcome, 'complete');
+  assert.equal(r.captures, captures);
+  assert.equal(r.asks.length, 1);
+  assert.equal(r.shortcuts.size, 0);
+  const view = r.overlaySent('overlay:panels').pop();
+  assert.equal(view.watch, null);
+  assert.equal(view.stacks.length, 1);
+});
+
+test('con tu F8 queda observando: suelta las teclas, la capa lo dice, y detener lo corta y limpia la pantalla', async (t) => {
+  const r = await offered(t);
+  assert.deepEqual([...r.shortcuts.keys()].sort(), ['Escape', 'F8']);
+  r.shortcuts.get('F8')();
+  await r.until('el aviso de que está mirando', () => r.texts('notice').some((text) => STARTED.test(text)));
+  assert.equal(r.shortcuts.size, 0); // mientras solo mira, ni F8 ni Esc quedan reservadas: son de los demás programas
+  assert.deepEqual(r.overlaySent('overlay:panels').pop().watch, { used: 0, asks: 30 });
+  assert.equal(r.events('done').length + r.events('stopped').length, 0);
+  const captures = r.captures;
+  assert.deepEqual(await r.invoke('live:stop'), { ok: true });
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+  assert.deepEqual(r.overlaySent('overlay:panels').pop(), { stacks: [], watch: null });
+  assert.equal(r.captures, captures);
+  assert.equal(r.asks.length, 1);
+  assert.equal(r.shortcuts.size, 0);
+});
+
+for (const [signal, what] of [['lock-screen', 'se bloquea'], ['suspend', 'se suspende']]) {
+  test('si el equipo ' + what + ' mientras observa, AirPilot deja de mirar y los paneles se quedan', async (t) => {
+    const r = await observing(t);
+    assert.equal(typeof r.power[signal], 'function', 'Live no escucha el aviso «' + signal + '» de Electron');
+    r.power[signal]();
+    await r.finished();
+    assert.equal(r.lastEvent(), 'done');
+    assert.equal(r.events('done').pop().outcome, 'ended');
+    assert.ok(r.texts('notice').includes('El equipo se bloqueó o se suspendió, así que dejé de mirar. Los paneles quedan como estaban.'));
+    const view = r.overlaySent('overlay:panels').pop();
+    assert.equal(view.watch, null);
+    assert.equal(view.stacks.length, 1);
+    assert.equal(r.asks.length, 1);
+    assert.equal(r.shortcuts.size, 0);
+  });
+}
+
+test('que el equipo se bloquee no corta una instrucción que no está observando, ni hace nada sin instrucción', async (t) => {
+  const r = boot(t, { replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])] });
+  for (const signal of ['lock-screen', 'suspend']) r.power[signal]();
+  assert.deepEqual(r.events(), []);
+  await r.invoke('live:start', 'abre ejecutar');
+  await r.asked();
+  for (const signal of ['lock-screen', 'suspend']) r.power[signal]();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(r.events('done').length + r.events('stopped').length, 0);
+  assert.ok(r.events('confirm').pop().request, 'la pregunta de permiso sigue en pantalla');
+  r.shortcuts.get('F8')();
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.acts(), [{ actions: [{ t: 'key', keys: 'win+r' }], screen: ONE }]);
+});
+
+test('Live abre y observa aunque Electron no ofrezca el aviso de bloqueo o falle al pedirlo', async (t) => {
+  for (const options of [{ noPower: true }, { brokenPower: true }]) {
+    const r = await observing(t, options);
+    assert.deepEqual(r.power, {});
+    await r.invoke('live:stop');
+    await r.finished();
+    assert.equal(r.lastEvent(), 'stopped', JSON.stringify(options));
+  }
 });

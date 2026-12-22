@@ -22,6 +22,10 @@
   .barsNote { padding:0 12px 8px; font-size:11px; color:#94a3b8; }
   @keyframes bar { from { height:12%; } to { height:100%; } }
   @media (prefers-reduced-motion: reduce) { .bars span { animation:none; } }
+  /* Aviso de que AirPilot está mirando: fijo abajo mientras dure la observación. Tampoco recibe el ratón. */
+  #watchBadge { position:fixed; z-index:3; left:50%; bottom:22px; transform:translateX(-50%); max-width:92vw; padding:7px 16px; border-radius:999px;
+    border:1px solid rgba(248,113,113,0.75); background:rgba(11,13,18,0.94); color:#fecaca; pointer-events:none;
+    font:600 14px "Segoe UI",system-ui,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:0 6px 22px rgba(0,0,0,0.45); }
   #prompt { position:fixed; z-index:10; top:28px; left:50%; transform:translateX(-50%); width:min(720px, 86vw); display:flex; flex-direction:column; gap:6px;
     padding:14px 18px; border-radius:14px; border:2px solid #fbbf24; background:rgba(11,13,18,0.95); color:#e6eaf2;
     font-family:"Segoe UI",system-ui,sans-serif; box-shadow:0 10px 40px rgba(0,0,0,0.55); }
@@ -36,6 +40,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="panels"></div>
+<div id="watchBadge" hidden></div>
 <div id="prompt" hidden>
   <div id="promptKind"></div>
   <div id="promptTitle"></div>
@@ -116,7 +121,8 @@
   });
 
   // Pregunta de permiso. El texto viene del modelo o de la pantalla: siempre se escribe como texto.
-  const KINDS = { action: 'AirPilot pide permiso', takeover: 'AirPilot se detuvo', budget: 'Tope de consumo', screen: 'AirPilot necesita saber la pantalla' };
+  const KINDS = { action: 'AirPilot pide permiso', takeover: 'AirPilot se detuvo', budget: 'Tope de consumo', screen: 'AirPilot necesita saber la pantalla',
+    watch: 'AirPilot pide permiso para seguir mirando' };
   const part = function (id) { return document.getElementById(id); };
   let countdown = null;
   window.overlayApi.onPrompt(function (view) {
@@ -132,8 +138,11 @@
     let left = view.seconds;
     const tick = function () {
       const which = view.kind === 'screen';
-      part('promptKeys').textContent = (view.key ? (which ? 'F8 = usar la pantalla donde está el puntero' : 'F8 = permitir') : 'Contesta en la ventana de AirPilot Live') +
-        ' · Esc = detener · si no contestas, no se ' + (which ? 'captura nada' : 'hace') + ' (' + left + ' s)';
+      const watch = view.kind === 'watch';
+      const yes = which ? 'F8 = usar la pantalla donde está el puntero' : watch ? 'F8 = seguir mirando' : 'F8 = permitir';
+      const silent = which ? 'no se captura nada' : watch ? 'no sigo mirando' : 'no se hace';
+      part('promptKeys').textContent = (view.key ? yes : 'Contesta en la ventana de AirPilot Live') +
+        ' · Esc = detener · si no contestas, ' + silent + ' (' + left + ' s)';
     };
     tick();
     countdown = setInterval(function () { left = Math.max(0, left - 1); tick(); }, 1000);
@@ -149,10 +158,20 @@
     return node;
   };
   const tenth = function (value) { return (Number(value) / 10) + '%'; };
+  // Mientras se observa, la capa lo dice con un texto fijo de la página y dos números que pone AirPilot: nada de un panel.
+  const WATCHING = '● AirPilot está mirando esta pantalla';
+  const HOW_TO_STOP = 'para parar: ■ en AirPilot Live o di «detente»';
+  const whole = function (value) { return Number.isInteger(value) && value >= 0; };
   window.overlayApi.onPanels(function (view) {
     const host = part('panels');
     host.replaceChildren();
     const watching = Boolean(view && view.watch);
+    const badge = part('watchBadge');
+    badge.hidden = !watching;
+    if (watching) {
+      const counted = whole(view.watch.used) && whole(view.watch.asks);
+      badge.textContent = WATCHING + (counted ? ' · ' + view.watch.used + ' de ' + view.watch.asks + ' consultas' : '') + ' · ' + HOW_TO_STOP;
+    }
     for (const stack of (view && view.stacks) || []) {
       const column = make('div', 'stack');
       column.style.left = tenth(stack.x);

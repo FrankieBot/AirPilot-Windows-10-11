@@ -58,14 +58,18 @@ function showQuestion(view) {
   $('#confirmDetail').hidden = !question.detail;
   // Preguntar por la pantalla no es pedir permiso: F8 elige la pantalla del puntero, y el botón, la de esta ventana.
   const which = question.kind === 'screen';
-  $('#allow').textContent = (which ? 'Usar esta pantalla' : 'Permitir') + (question.key ? ' (F8)' : '');
-  $('#deny').textContent = which ? 'Ahora no' : 'No permitir';
+  // Seguir mirando tampoco es una acción: se contesta si sigue o no, y sin respuesta no se envía nada más.
+  const watch = question.kind === 'watch';
+  $('#confirm').classList.toggle('long', watch); // esa tarjeta se muestra entera: su última línea dice cómo parar
+  $('#allow').textContent = (which ? 'Usar esta pantalla' : watch ? 'Seguir mirando' : 'Permitir') + (question.key ? ' (F8)' : '');
+  $('#deny').textContent = which ? 'Ahora no' : watch ? 'No seguir' : 'No permitir';
   let left = question.seconds;
   const tick = () => {
     const keys = question.key ? 'F8 permite desde cualquier ventana. ' : 'F8 está ocupada por otro programa: contesta con estos botones. ';
     const screenKeys = (question.key ? 'F8 elige la pantalla donde esté el puntero, desde cualquier ventana. ' : 'F8 está ocupada por otro programa. ') +
       'El botón elige la pantalla donde está esta ventana. ';
-    $('#confirmHint').textContent = (which ? screenKeys + 'Si no contestas, no se captura nada.' : keys + 'Si no contestas, no se hace.') + ' Quedan ' + left + ' s.';
+    $('#confirmHint').textContent = (which ? screenKeys + 'Si no contestas, no se captura nada.'
+      : keys + (watch ? 'Si no contestas, no sigo mirando.' : 'Si no contestas, no se hace.')) + ' Quedan ' + left + ' s.';
   };
   tick();
   countdown = setInterval(() => { left = Math.max(0, left - 1); tick(); }, 1000);
@@ -95,8 +99,10 @@ window.liveApi.onEvent((ev) => {
   else if (ev.type === 'trace') { addLine('info', ev.text); }
   else if (ev.type === 'done') {
     setBusy(false);
+    // 'ended': una observación que terminó sin fallo (la cerró el modelo, un tope sin renovar o el bloqueo del equipo).
     statusEl.textContent = ev.outcome === 'complete' ? 'Listo'
-      : ev.outcome === 'limit' ? 'Límite de pasos alcanzado' : 'Revisar';
+      : ev.outcome === 'limit' ? 'Límite de pasos alcanzado'
+        : ev.outcome === 'ended' ? 'Observación terminada' : 'Revisar';
   }
   else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; }
 });
@@ -168,7 +174,8 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.liv
 async function init() {
   const fields = {
     provider: $('#provider'), model: $('#model'), effort: $('#effort'), mode: $('#mode'),
-    pace: $('#pace'), voiceLanguage: $('#voiceLanguage'), perHour: $('#perHour'), perDay: $('#perDay')
+    pace: $('#pace'), voiceLanguage: $('#voiceLanguage'), perHour: $('#perHour'), perDay: $('#perDay'),
+    watchEvery: $('#watchEvery'), watchAsks: $('#watchAsks'), watchMinutes: $('#watchMinutes')
   };
   const fill = (cfg) => {
     fields.provider.value = cfg.provider || 'claude';
@@ -179,12 +186,17 @@ async function init() {
     fields.voiceLanguage.value = cfg.voiceLanguage || 'es';
     fields.perHour.value = String(cfg.limits ? cfg.limits.perHour : '');
     fields.perDay.value = String(cfg.limits ? cfg.limits.perDay : '');
+    fields.watchEvery.value = String(cfg.watch ? cfg.watch.everySec : '');
+    fields.watchAsks.value = String(cfg.watch ? cfg.watch.asks : '');
+    fields.watchMinutes.value = String(cfg.watch ? cfg.watch.minutes : '');
   };
   const save = async () => {
     fill(await window.liveApi.setConfig({
       provider: fields.provider.value, model: fields.model.value, effort: fields.effort.value, mode: fields.mode.value,
       paceMs: Number(fields.pace.value), voiceLanguage: fields.voiceLanguage.value,
-      limits: { perHour: Number(fields.perHour.value), perDay: Number(fields.perDay.value) }
+      limits: { perHour: Number(fields.perHour.value), perDay: Number(fields.perDay.value) },
+      // Tal como están escritos: un campo vaciado no es un cero, y las reglas lo dejan como estaba.
+      watch: { everySec: fields.watchEvery.value, asks: fields.watchAsks.value, minutes: fields.watchMinutes.value }
     }));
     showUsage(await window.liveApi.usage());
   };

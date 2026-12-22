@@ -5,7 +5,7 @@
  * frenos (Esc global, permiso con F8, tope de consumo).
  * La lógica vive en lib/live_*.js; aquí solo se conecta con Electron, Python y PowerShell.
  */
-const { BrowserWindow, ipcMain, screen, desktopCapturer, app, globalShortcut } = require('electron');
+const { BrowserWindow, ipcMain, screen, desktopCapturer, app, globalShortcut, powerMonitor } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
@@ -334,6 +334,11 @@ function registerIpc() {
   if (typeof screen.on === 'function') {
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
   }
+  // Con el equipo bloqueado o suspendido nadie mira la pantalla: una observación termina ahí y no gasta más consultas.
+  // Si Electron no ofrece el aviso, la observación sigue acotada por su tope de consultas y de minutos.
+  try {
+    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => runner.freeze());
+  } catch { /* sin avisos del equipo */ }
 }
 
 function open(context) {
