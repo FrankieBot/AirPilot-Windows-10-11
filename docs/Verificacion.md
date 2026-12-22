@@ -154,7 +154,7 @@ Hace doce comprobaciones en orden: la ventana activa, la negativa a tocar una ve
 
 Precauciones propias del banco, que no dependen del ejecutor: antes de enviar un punto le pregunta a Windows qué ventana hay debajo y, si no es una de las suyas, no lo envía; pide la activación de cada ventana una sola vez y no la recupera a la fuerza; no captura la pantalla, no consulta ningún modelo y no guarda nada; sus ventanas se cierran solas a los 120 segundos, con Esc o al cerrarlas.
 
-Resultado en el contenedor Linux (Python 3.13 con Tk simulado): **206 pruebas de Python** (164 anteriores y 42 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. JavaScript no cambió.
+Resultado en el contenedor Linux (Python 3.13 con Tk simulado): **206 pruebas de Python** (164 anteriores y 42 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. JavaScript no cambió: 399 pruebas en la base de esta rama.
 
 | Grupo | Casos | Evidencia y límite |
 | --- | --- | --- |
@@ -167,6 +167,31 @@ Se alteró el banco a propósito 36 veces (quitar cada precaución y cada compar
 **Sin comprobar (el escenario real, `TkStage`).** Ninguna línea de `TkStage` se ha ejecutado: en la nube no hay Windows ni Tk. Lo primero que habrá que mirar es si el banco abre sus dos ventanas y las sitúa: que Tk y Windows den las mismas coordenadas con el proceso declarado consciente del DPI por monitor, que `focus_force` deje activa la ventana recién abierta, que la rueda llegue a la lista de Tk, que `SetWindowDisplayAffinity` funcione sobre una ventana de Tk, que lanzar el ejecutor no le quite la activación a la muestra y que el Python que trae el instalador incluya Tk. Si algo de eso falla, las comprobaciones salen «sin ejecutar» y no se envía entrada. Queda un riesgo pequeño que el banco no elimina: que otra ventana aparezca justo en ese punto entre la pregunta a Windows y el clic. Por eso las ventanas van al centro de la pantalla principal y siempre encima, y por eso no hay que tocar el ratón ni el teclado mientras corre.
 
 Ejecutarlo en un equipo es entrada real de ratón y teclado, aunque solo sobre ventanas propias: necesita la autorización de Frankie.
+
+## Comprobador de documentos (22 de diciembre de 2026)
+
+Las cifras y los nombres de archivo de este documento y del README se mantenían a mano, ahora entre dos líneas de trabajo a la vez. `scripts/check-claims.mjs` los contrasta con el repositorio. Solo lee archivos locales; no usa la red.
+
+Reglas rápidas, que corren dentro de `npm run test:node`:
+
+1. Todo archivo que el README o este documento nombran entre comillas invertidas existe en el repositorio (un nombre sin carpeta vale si algún archivo se llama así).
+2. El comando `test:node` de `package.json` corre todos los archivos `tests/*.test.mjs`. Un archivo de pruebas que el comando no nombra no se ejecuta nunca.
+3. Ninguna frase dice que algo se probó, validó, verificó o comprobó en un equipo o un Windows real, que equivale a Skydive o tiene paridad con él, que lleva un tanto por ciento de avance o que está listo para producción, salvo que la misma frase lo niegue.
+
+Regla de cifras, que corre con `npm run check:claims` porque tiene que ejecutar las pruebas de JavaScript para contarlas (algunas se crean en un bucle; unos 20 segundos):
+
+4. La última cifra que este documento da para cada grupo de pruebas de Live y el último total de cada lenguaje coinciden con las pruebas que hay. Los apartados anteriores son históricos y no se comparan.
+
+Al correrlo por primera vez encontró tres diferencias reales: la fila «Pantallas de Live» decía 18 y el archivo tiene 19 (el cambio «frenos y resultados» de la otra línea de trabajo añadió una prueba sin tocar la fila); el último total de JavaScript de este documento era 344 y la suite tenía 399 antes de este cambio; y el comando `test:node` no nombraba el archivo de pruebas del propio comprobador. Las tres quedan corregidas aquí.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **424 pruebas de JavaScript** (399 en la base de esta rama y 25 nuevas) y **206 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Comprobador de documentos (nuevo) | 25 | Cada regla con textos de ejemplo que debe señalar y que no debe señalar, las cuatro reglas sobre un repositorio de mentira, el conteo real de un archivo con pruebas creadas en un bucle, y las reglas rápidas sobre este repositorio. |
+| Pantallas de Live | 19 (antes 18) | Cifra corregida; la prueba añadida es «una fuente con identificador contrario no sustituye al destino aunque esté sola». |
+
+**Límites.** Las reglas 3 y 4 reconocen pocas formas a propósito, porque un aviso falso estorba más que uno que falta: una frase exagerada dicha de otra manera pasa, y una frase correcta que use esas palabras sin negarlas habría que reescribirla. El comprobador no entiende lo que lee y no sustituye revisar los documentos. La regla 4 obliga a que cada cambio que añada o quite pruebas deje aquí su cifra; no corre en la suite ni en la integración continua, así que solo avisa cuando alguien la ejecuta. Las pruebas de Python se cuentan por sus métodos `test_` sin ejecutarlas.
 
 ## Diseño y límites de confianza
 

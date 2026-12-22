@@ -111,6 +111,7 @@ Mientras corre no toques el ratón ni el teclado; Esc sobre una de sus ventanas 
 | `lib/rtc.js`, `native/airpilotrtc/`, `scripts/build-rtc.cmd` | Componente nativo AirPilotRTC 1.0.0. |
 | `scripts/build-backend.py` | Prepara `build/runtime/python` (Python embebido + Tk) para el instalador. |
 | `tests/` | 72 pruebas Python originales + pruebas JS de tablero, tareas y RTC. |
+| `scripts/check-claims.mjs` | Contrasta este README y `docs/Verificacion.md` con el repositorio: archivos nombrados, comando de pruebas, afirmaciones sin respaldo y, con `npm run check:claims`, cifras de pruebas. |
 
 ### Compilar el instalador
 
@@ -122,6 +123,7 @@ npm run dist -- --publish never # release/AirPilot-Setup-2.1.0.exe
 npm start                       # desarrollo (usa el Python del sistema)
 python -B -m unittest discover -s tests
 npm run test:node
+npm run check:claims             # contrasta las cifras de los documentos con las pruebas que hay
 ```
 
 ## Prototipo y archivos de referencia
