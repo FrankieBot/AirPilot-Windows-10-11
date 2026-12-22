@@ -1,15 +1,17 @@
 """Isolated Windows simulation. No hardware, foreground app or model access."""
 import hashlib
 import base64
+import io
 import json
 import re
 import unittest
 import threading
+from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
 import airpilot
 import offline_demo
-from desktop import brain, native
+from desktop import brain, native, overlay
 from desktop.layer import Ink, position, point_spec, label_corner
 from desktop.layer_host import LayerHost
 from desktop.overlay import Win, TRANSPARENT, LAYERED, NOACTIVATE
@@ -181,3 +183,21 @@ class Portable(unittest.TestCase):
         script=re.search(r"<script>(.*?)</script>",text,flags=re.S).group(1)
         digest=base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
         self.assertIn("sha256-"+digest,text)
+
+
+class Platform(unittest.TestCase):
+    def test_win_refuses_a_system_that_is_not_windows(self):
+        with patch.object(overlay.sys, "platform", "linux"):
+            with self.assertRaisesRegex(OSError, "solo funciona en Windows"):
+                Win()
+
+    def test_overlay_main_answers_without_windows(self):
+        out = io.StringIO()
+        with patch.object(overlay.sys, "platform", "linux"), redirect_stdout(out):
+            overlay.main()
+        self.assertIn("solo funciona en Windows", json.loads(out.getvalue())["error"])
+
+    def test_palette_explains_when_tk_is_missing(self):
+        with patch.object(overlay, "tk", None):
+            with self.assertRaisesRegex(RuntimeError, "Tkinter"):
+                overlay.Palette(Mock(), Mock())

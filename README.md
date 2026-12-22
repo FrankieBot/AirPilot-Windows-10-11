@@ -128,6 +128,18 @@ python -B -m desktop.live_bench --run    # lo ejecuta y escribe el informe
 
 Mientras corre no toques el ratón ni el teclado; Esc sobre una de sus ventanas lo corta. No captura la pantalla ni consulta ningún modelo. Todavía no se ha ejecutado en ningún equipo y no cubre lo que vive en la aplicación (captura, F8, Esc, capa); el detalle está en `docs/Verificacion.md`.
 
+## Desarrollo en WSL 2 y Linux
+
+La aplicación instalada, el instalador, el actualizador, AirPilotRTC y las funciones nativas de Live (captura, entrada, capa Tk, voz) siguen siendo exclusivos de Windows 10/11 x64. En WSL 2 y Linux se pueden ejecutar las pruebas simuladas de Python y JavaScript sin instalar paquetes, y servir la interfaz en modo demostración sin acceso al escritorio, dispositivos ni modelos:
+
+```bash
+python3 -B -m unittest discover -s tests
+npm run test:node
+python3 -B airpilot.py --preview
+```
+
+`--preview` imprime la dirección local; en WSL 2 puedes abrirla en el navegador de Windows o cargarla dentro de la distribución. Consulta [docs/WSL2-Linux.md](docs/WSL2-Linux.md) para los requisitos, los comandos y los límites.
+
 ## Estructura del repositorio
 
 | Archivo | Función |

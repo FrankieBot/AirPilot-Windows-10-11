@@ -244,6 +244,27 @@ Fallos provocados a propósito: 66 en la primera pasada, de los que las pruebas 
 
 **Lo que no cubre.** Los tiempos de las pruebas son de un reloj de mentira: no hay todavía ninguna medición de un modelo real. La traza no separa por qué AirPilot frenó una acción antes de enviarla al ejecutor (zona que cambió, regla local, permiso negado, parada): la cuenta como «sin enviar» y el motivo está en el aviso correspondiente del registro; separarlos pediría tocar una docena de puntos del bucle. No mide por separado el tiempo de las capturas ni del ejecutor. No se guarda: al cerrar la ventana se pierde, y no hay forma de exportar varias trazas para sacar la mediana y el percentil 95, que es lo que hará falta en la primera sesión autorizada. La línea sale siempre; no hay un ajuste para ocultarla.
 
+## Compatibilidad con WSL 2 y Linux (22 de diciembre de 2026)
+
+La aplicación instalada y sus piezas nativas (captura, entrada, capa Tk, voz, RTC, instalador y actualizador) siguen siendo exclusivas de Windows 10/11 x64. Este cambio deja una base reversible para desarrollar y verificar la lógica portable en WSL 2 y Linux, sin presentarla como una versión Linux de la aplicación.
+
+Cambios:
+
+1. **Capa importable sin Tk (`desktop/overlay.py`).** Tkinter se importa de forma diferida. Antes, en un Linux sin Tkinter, importar `Win` para las pruebas de geometría hacía fallar todo `tests/test_layers.py`; ahora el módulo se importa, las 23 pruebas anteriores corren y solo `Palette` o `sheet` piden Tk. `Win`, `Palette` y `main` responden con un error explícito si falta Windows o Tk, en vez de una traza.
+2. **Resolución de Python según la plataforma (`lib/python.js`).** En Windows conserva `python.exe`, la validación de unidades y el runtime empaquetado. En Linux busca `python3` en directorios absolutos del `PATH` con `path.posix`, ignora rutas relativas y UNC, prefiere el runtime incluido si existe y, si no encuentra ninguno, devuelve el comando `python3` para que lo resuelva el sistema. La plataforma y el módulo de rutas se pueden fijar para probar ambos caminos desde cualquier anfitrión.
+3. **Integración continua y documentación.** `.github/workflows/linux.yml` ejecuta las dos suites, la comprobación de cifras y una vista previa sin navegador en Ubuntu 24.04. `docs/WSL2-Linux.md` reúne requisitos, comandos y límites; `README.md` enlaza esa guía.
+
+Resultado en WSL 2 (Ubuntu 26.04.1 LTS, WSL 3.0.5.0, Linux 6.18.58.1-microsoft-standard-WSL2, Python 3.14.4 del sistema sin Tkinter): **209 pruebas de Python** (206 anteriores y 3 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. En Windows (Python 3.14.0 y Node 24.12.0): **483 pruebas de JavaScript** (481 anteriores y 2 nuevas) y **209 pruebas de Python** (sin omisiones). Pasaron todas.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Capa portable (Python) | 3 | `Win` y `main` rechazan un sistema que no es Windows; `Palette` explica que falta Tkinter cuando `tk` no existe. Tk y Win32 simulados; no se abrió una ventana. |
+| Resolución de Python (JavaScript) | 2 | En Linux desarrollo busca `python3` con `path.posix`, descarta rutas relativas y UNC, y cae al comando `python3` si no hay archivo; empaquetado devuelve su runtime. En Windows se conserva `python.exe` y el runtime empaquetado. |
+
+La suite de JavaScript se ejecutó con Node 24.12.0 de Windows desde WSL 2 mediante interoperabilidad, no con Node nativo de Linux: las pruebas nuevas fijan `win32` y `linux` con `path.win32` y `path.posix`, de modo que el código de ambos caminos se ejerció aunque el proceso informara `win32`. La vista previa `python3 -B airpilot.py --preview` se inició en WSL 2 y respondió `200` a `GET /` con HTML y `403` a `POST /ping` sin token. El flujo `.github/workflows/linux.yml` aún no se ha ejecutado en GitHub; su primera corrida con Node nativo de Linux queda pendiente de publicar la rama con autorización.
+
+**Sin comprobar.** Electron, `npm start`, la captura de pantalla, la entrada Win32, la capa Tk, la voz, PowerShell, el actualizador, el instalador y AirPilotRTC no se ejecutaron en Linux ni cambian de comportamiento en Windows. Un resultado en WSL 2 o Linux no demuestra el comportamiento en Windows.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.

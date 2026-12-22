@@ -1,0 +1,49 @@
+name: AirPilot Linux y WSL 2
+
+on:
+  push:
+    branches: ['feat/wsl2-linux-*', main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Mostrar versiones
+        run: |
+          uname -srm
+          node --version
+          npm --version
+          python3 --version
+      - name: Pruebas simuladas de Python
+        run: python3 -B -m unittest discover -s tests -v
+      - name: Pruebas simuladas de Node
+        run: npm run test:node
+      - name: Comprobar documentos y cifras
+        run: npm run check:claims
+      - name: Probar la vista previa sin navegador
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          python3 -B airpilot.py --preview >"$log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 50); do
+            if grep -Eq 'http://127\.0\.0\.1:[0-9]+' "$log"; then break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then cat "$log"; exit 1; fi
+            sleep 0.1
+          done
+          cat "$log"
+          url="$(grep -Eo 'http://127\.0\.0\.1:[0-9]+' "$log" | head -n 1)"
+          test -n "$url"
+          curl --fail --silent --show-error --max-time 5 "$url/" | grep -Eqi '<!doctype html'

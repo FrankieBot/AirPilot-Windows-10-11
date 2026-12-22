@@ -6,7 +6,10 @@ import os
 import queue
 import sys
 import threading
-import tkinter as tk
+try:
+    import tkinter as tk
+except ImportError:  # El servidor y las pruebas funcionan sin Tk; la capa lo exige al abrirse.
+    tk = None
 
 if __package__:
     from .layer import COLORS, Ink, label_corner, position
@@ -27,6 +30,8 @@ class Monitor(c.Structure):
 
 class Win:
     def __init__(self):
+        if sys.platform != "win32":
+            raise OSError("La capa de anotaciones solo funciona en Windows.")
         self.api = c.WinDLL("user32", use_last_error=True)
         try:
             self.api.SetProcessDpiAwarenessContext(c.c_void_p(-4))
@@ -65,7 +70,13 @@ class Win:
             raise OSError("No se pudo colocar la ventana.")
 
 
+def _require_tk():
+    if tk is None:
+        raise RuntimeError("La capa de anotaciones necesita Tkinter instalado.")
+
+
 def sheet(root, bounds, ink=False):
+    _require_tk()
     left,top,right,bottom = bounds
     t = tk.Toplevel(root)
     t.withdraw()
@@ -130,6 +141,7 @@ class Surface:
 
 class Palette:
     def __init__(self, win, inbox):
+        _require_tk()
         self.win, self.inbox = win, inbox
         self.root = root = tk.Tk()
         root.withdraw()
@@ -283,6 +295,12 @@ class Palette:
 
 
 def main():
+    if sys.platform != "win32":
+        print(json.dumps({"error": "La capa de anotaciones solo funciona en Windows."}), flush=True)
+        return
+    if tk is None:
+        print(json.dumps({"error": "La capa de anotaciones necesita Tkinter instalado."}), flush=True)
+        return
     inbox = queue.Queue()
     def read():
         try:

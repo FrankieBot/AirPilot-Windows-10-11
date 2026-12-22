@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, delimiter } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { Readable } from 'node:stream';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -154,24 +154,44 @@ test('la compilación incluye el selector y mantiene la identidad del instalador
 });
 
 test('development resolves Python from an absolute directory without passing PATH to the child', () => {
-  const folder = join(tmpdir(), 'fake-python');
-  const expected = join(folder, 'python.exe');
-  const search = ['.', 'relative', '"' + folder + '"'].join(delimiter);
+  const folder = 'C:\\Users\\test\\AppData\\Local\\Temp\\fake-python';
+  const expected = win32.join(folder, 'python.exe');
+  const search = ['.', 'relative', '"' + folder + '"'].join(win32.delimiter);
   const seen = [];
-  const result = pythonPath(tmpdir(), false, search, file => {
+  const result = pythonPath('C:\\repo', false, search, file => {
     seen.push(file);
     return file === expected;
-  });
+  }, 'win32');
   assert.equal(result, expected);
   assert.equal(seen.length, 2); // bundled, then the only absolute directory
 });
 
 test('production never falls back to a system runtime and development prefers the bundled one', () => {
-  const dir = tmpdir();
-  const bundled = join(dir, 'runtime', 'python', 'python.exe');
-  assert.equal(pythonPath(dir, true, dir, () => assert.fail('unexpected lookup')), bundled);
-  assert.equal(pythonPath(dir, false, dir, () => true), bundled);
-  assert.equal(pythonPath(dir, false, dir, () => { throw new Error('missing'); }), bundled);
+  const dir = 'C:\\repo';
+  const bundled = win32.join(dir, 'runtime', 'python', 'python.exe');
+  assert.equal(pythonPath(dir, true, dir, () => assert.fail('unexpected lookup'), 'win32'), bundled);
+  assert.equal(pythonPath(dir, false, dir, () => true, 'win32'), bundled);
+  assert.equal(pythonPath(dir, false, dir, () => { throw new Error('missing'); }, 'win32'), bundled);
+});
+
+test('en Linux desarrollo busca python3 en directorios absolutos', () => {
+  const folder = '/opt/tools';
+  const expected = posix.join(folder, 'python3');
+  const search = ['.', 'relative', '//servidor/recurso', '/opt/vacio', '"' + folder + '"'].join(posix.delimiter);
+  const seen = [];
+  const result = pythonPath('/repo', false, search, file => {
+    seen.push(file);
+    return file === expected;
+  }, 'linux');
+  assert.equal(result, expected);
+  assert.deepEqual(seen, ['/repo/runtime/python/bin/python3', '/opt/vacio/python3', '/opt/tools/python3']);
+});
+
+test('en Linux empaquetado usa su runtime y desarrollo cae al comando python3', () => {
+  const dir = '/repo';
+  const bundled = posix.join(dir, 'runtime', 'python', 'bin', 'python3');
+  assert.equal(pythonPath(dir, true, dir, () => assert.fail('unexpected lookup'), 'linux'), bundled);
+  assert.equal(pythonPath(dir, false, '/no/existe', () => false, 'linux'), 'python3');
 });
 
 test('retira descargas anteriores verificadas después de abrir una versión superior', async t => {
