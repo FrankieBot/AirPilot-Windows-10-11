@@ -91,6 +91,7 @@ window.liveApi.onEvent((ev) => {
   } else if (ev.type === 'usage') { showUsage(ev); }
   else if (ev.type === 'confirm') { showQuestion(ev.request); }
   else if (ev.type === 'screens') { showScreens(ev); }
+  else if (ev.type === 'mode') { $('#mode').value = ev.mode === 'guide' ? 'guide' : 'act'; }
   else if (ev.type === 'done') {
     setBusy(false);
     statusEl.textContent = ev.outcome === 'complete' ? 'Listo'
@@ -110,8 +111,8 @@ async function send() {
     addLine('error', res.error || 'No se pudo iniciar.');
     setBusy(false);
   } else if (res && res.handled) {
-    setBusy(false); // solo cambió de pantalla: no quedó ninguna instrucción en marcha
-    statusEl.textContent = 'Listo';
+    setBusy(false); // una orden que Live resolvió sin el modelo: no quedó ninguna instrucción en marcha
+    statusEl.textContent = res.order === 'stop' ? 'Detenido' : 'Listo';
   } else {
     setBusy(true); // la instrucción anterior ya avisó que se detuvo; esta sigue en marcha
   }

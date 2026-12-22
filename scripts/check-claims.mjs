@@ -30,6 +30,7 @@ export const GROUPS = [
   ['Reglas de Live', 'tests/live-policy.test.mjs'],
   ['Tope de consumo', 'tests/live-budget.test.mjs'],
   ['Bucle de Live', 'tests/live-loop.test.mjs'],
+  ['Órdenes locales de Live', 'tests/live-orders.test.mjs'],
   ['Permiso con F8', 'tests/live-confirm.test.mjs'],
   ['Ajustes de Live', 'tests/live-config.test.mjs'],
   ['Dictado', 'tests/live-voice.test.mjs'],

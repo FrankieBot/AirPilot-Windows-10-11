@@ -193,6 +193,31 @@ Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **424 p
 
 **Límites.** Las reglas 3 y 4 reconocen pocas formas a propósito, porque un aviso falso estorba más que uno que falta: una frase exagerada dicha de otra manera pasa, y una frase correcta que use esas palabras sin negarlas habría que reescribirla. El comprobador no entiende lo que lee y no sustituye revisar los documentos. La regla 4 obliga a que cada cambio que añada o quite pruebas deje aquí su cifra; no corre en la suite ni en la integración continua, así que solo avisa cuando alguien la ejecuta. Las pruebas de Python se cuentan por sus métodos `test_` sin ejecutarlas.
 
+## AirPilot Live · órdenes que se resuelven sin consultar al modelo (22 de diciembre de 2026)
+
+Live enviaba al modelo todo lo que la persona escribía, también «detente»: detenía la instrucción en marcha y a continuación gastaba una captura y una consulta en la palabra. Ahora `lib/live_orders.js` reconoce tres órdenes y `lib/live_loop.js` las resuelve antes de capturar: detener, borrar las marcas que dibujó AirPilot y pasar a «Solo guía». Es una implementación propia; de Hover se tomó solo la idea de resolver en local lo que no necesita mirar la pantalla.
+
+Reglas que fijan las pruebas:
+
+1. **Solo la frase entera.** Se comparan minúsculas, sin acentos ni puntuación, y se quita la cortesía de alrededor como palabras enteras. Una frase con algo más («para el video», «borra las marcas del documento») va al modelo sin tocar. Un texto de más de 80 caracteres no se examina.
+2. **Ninguna orden amplía lo que AirPilot puede hacer.** Las tres detienen, borran lo propio o quitan permiso. No hay frase que vuelva a «Actuar».
+3. **Sin captura, sin consulta, sin gasto, sin tecla reservada.** Funcionan sin sesión confirmada, sin pantallas, sin Esc disponible y con el tope agotado.
+4. **Llegan después de detener.** Como cualquier texto nuevo, la orden espera a que la instrucción anterior suelte el equipo; «solo guía» nunca deja a AirPilot actuando con el modo ya cambiado. Si otra instrucción más reciente la reemplaza mientras espera, no se aplica.
+5. **El modo se guarda y la ventana lo refleja.** «Solo guía» se escribe en `live-config.json` igual que al escogerlo en el selector, y el selector cambia; sin eso, el siguiente ajuste guardado desde la ventana devolvería el modo anterior.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **451 pruebas de JavaScript** (424 anteriores y 27 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Órdenes locales de Live (nuevo) | 13 | Las frases de cada orden en español e inglés, puntuación y mayúsculas, cortesía delante y detrás en cualquier orden y solo como palabra entera, frases con algo más, verbos y objetos de idiomas mezclados, borrar otra cosa, texto largo, y que ninguna frase vuelve a «Actuar». Lógica pura. |
+| Bucle de Live | 168 (antes 158) | Cada orden sin captura, consulta, gasto ni tecla reservada; «detente» con una instrucción en marcha y sin ninguna; «solo guía» con el modo ya puesto y cortando una instrucción que actuaba; orden tras «pantalla N»; orden reemplazada por otra más reciente; orden cuando Live no puede consultar; frase con algo más que llega entera al modelo. Modelo, pantalla y ejecutor simulados. |
+| Cableado del proceso principal | 44 (antes 42) | «Solo guía» escrita guarda el modo, avisa a la ventana y la instrucción siguiente sale en modo guía; «detente» y «borra las marcas» no capturan ni consultan y borrar vacía la capa. Electron de mentira. |
+| Contrato de páginas | 13 (antes 11) | La ventana refleja el modo que cambió una orden y distingue «Detenido» de «Listo»; `scripts/verify-package.cjs` exige por nombre cada módulo `lib/live_*.js` que existe (faltaba el nuevo). Lectura de archivos, sin navegador. |
+
+Fallos provocados a propósito en el código nuevo: 48, de los cuales las pruebas detectan 47. El que no detectan no cambia nada que se pueda observar: vaciar solo la capa en vez de vaciar también la lista interna de marcas da lo mismo, porque la orden llega con la instrucción anterior ya detenida y cada instrucción nueva empieza borrando.
+
+**Lo que no cubre.** La lista de frases es un punto de partida escogido sin datos de uso: una forma corriente que falte («stop it», «ya no sigas») va al modelo como antes, y eso cuesta una consulta, no un error. No se ha ensayado con dictado: el reconocedor puede entregar las frases con otras palabras. «Borra las marcas» dicho por alguien que se refería a las marcas de su documento borra las de AirPilot y lo dice; es inofensivo, pero no es lo que quería. La ventana de Live solo existe en español en esta parte.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.

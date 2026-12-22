@@ -34,7 +34,7 @@ function rig(options = {}) {
     pixels: blank(), glances: 0, // lo que hay en la pantalla ficticia y cuántas veces se volvió a mirar
     // La ventana activa, con el nombre opaco que le da el ejecutor. `order` anota en qué orden se mira, se captura y se actúa.
     front: options.front === undefined ? 'W1' : options.front, expects: [], order: [], reviewed: [],
-    displays: options.displays || SOLO, captured: [], glanced: [], onto: [], picked: [], placed: [], before: [],
+    displays: options.displays || SOLO, captured: [], glanced: [], onto: [], picked: [], placed: [], before: [], modes: [],
     replies: (options.replies || []).slice(), answers: (options.answers || []).slice(),
     pointer: { x: 5, y: 5 }, clock: Date.UTC(2026, 11, 19),
     config: Object.assign({ provider: 'claude', model: 'm', effort: 'max', mode: 'act', maxSteps: 8, paceMs: 0 }, options.config)
@@ -52,6 +52,7 @@ function rig(options = {}) {
     },
     screens: () => screens.list(r.displays, r.displays.length ? r.displays[0].id : 0),
     pickScreen: (claim) => { r.picked.push(claim); r.config = Object.assign({}, r.config, { screen: claim }); },
+    setMode: (mode) => { r.modes.push(mode); r.config = Object.assign({}, r.config, { mode: mode }); },
     place: (target) => { r.placed.push(target.number); return options.place === undefined ? undefined : options.place; },
     capture: async (target) => {
       if (options.onCapture) await options.onCapture(r, target);
@@ -1667,4 +1668,135 @@ test('un único objeto JSON dentro de un bloque de código conserva el formato a
   await r.run();
   assert.deepEqual(r.texts('say'), ['Guía']);
   assert.equal(r.events.at(-1).outcome, 'complete');
+});
+
+// Órdenes locales: Live las resuelve sin capturar, sin consultar y sin gastar del tope. La gramática está en live-orders.test.mjs.
+const untouched = (r) => {
+  assert.equal(r.frames, 0);
+  assert.equal(r.glances, 0);
+  assert.equal(r.prompts.length, 0);
+  assert.equal(r.acts.length, 0);
+  assert.equal(r.armed, 0);
+  assert.deepEqual(r.order, []);
+  assert.equal(r.budget.usage().day.used, 0);
+  assert.deepEqual(r.events.filter((e) => e.type !== 'notice'), []);
+};
+const pending = () => {
+  const gate = {};
+  gate.onAsk = () => new Promise((resolve) => { gate.release = resolve; });
+  gate.reached = async () => { while (!gate.release) await new Promise((resolve) => setImmediate(resolve)); };
+  return gate;
+};
+
+test('«detente» sin nada en marcha se resuelve aquí: ni captura, ni consulta, ni gasto', async () => {
+  const r = rig({ replies: [reply('x', [click(1, 1)])] });
+  assert.deepEqual(await r.run('Detente, por favor'), { ok: true, handled: true, order: 'stop' });
+  untouched(r);
+  assert.deepEqual(r.texts('notice'), ['No había ninguna instrucción en marcha. No consulté al modelo.']);
+});
+
+test('«detente» corta la instrucción en marcha y no abre otra consulta', async () => {
+  const gate = pending();
+  const r = rig({ replies: [reply('Tarde', [click(1, 1)]), reply('x')], onAsk: gate.onAsk });
+  await r.runner.start('haz algo');
+  await gate.reached();
+  const order = r.runner.start('detente');
+  gate.release();
+  assert.deepEqual(await order, { ok: true, handled: true, order: 'stop' });
+  await r.runner.idle();
+  assert.equal(r.acts.length, 0);
+  assert.equal(r.prompts.length, 1);
+  assert.equal(r.budget.usage().day.used, 1);
+  assert.equal(r.events.filter((e) => e.type === 'stopped').length, 1);
+  assert.equal(r.runner.running(), false);
+  assert.deepEqual(r.texts('notice').slice(-1), ['Detuve la instrucción que estaba en marcha. No consulté al modelo.']);
+  assert.equal(r.last(), 'notice'); // el aviso llega después de que la instrucción soltó el equipo
+});
+
+test('«borra las marcas» quita lo que AirPilot dibujó sin capturar ni consultar', async () => {
+  const r = rig({ config: { mode: 'guide' }, replies: [reply('Aquí', [{ t: 'annotate', shape: 'circle', x: 10, y: 10 }])] });
+  await r.run('señala el botón');
+  assert.equal(r.shapes.at(-1).length, 1);
+  const before = { frames: r.frames, prompts: r.prompts.length, used: r.budget.usage().day.used };
+  assert.deepEqual(await r.run('borra las marcas'), { ok: true, handled: true, order: 'clear' });
+  assert.deepEqual(r.shapes.at(-1), []);
+  assert.deepEqual({ frames: r.frames, prompts: r.prompts.length, used: r.budget.usage().day.used }, before);
+  assert.match(r.texts('notice').at(-1), /^Borré las marcas que AirPilot dibujó en la pantalla\. No consulté al modelo\./);
+});
+
+test('«solo guía» cambia el modo sin consultar y la instrucción siguiente ya no actúa', async () => {
+  const r = rig({ replies: [reply('Clic', [click(500, 500)])] });
+  assert.deepEqual(await r.run('solo guía'), { ok: true, handled: true, order: 'guide' });
+  untouched(r);
+  assert.deepEqual(r.modes, ['guide']);
+  assert.match(r.texts('notice')[0], /^Cambié a «Solo guía»: desde ahora indico y no toco nada\. No consulté al modelo\./);
+  await r.run('haz clic en Guardar');
+  assert.equal(r.prompts.length, 1);
+  assert.equal(r.acts.length, 0);
+});
+
+test('«solo guía» cuando ya estaba en ese modo no guarda nada', async () => {
+  const r = rig({ config: { mode: 'guide' } });
+  assert.deepEqual(await r.run('modo guía'), { ok: true, handled: true, order: 'guide' });
+  untouched(r);
+  assert.deepEqual(r.modes, []);
+  assert.deepEqual(r.texts('notice'), ['Ya estaba en «Solo guía». No consulté al modelo.']);
+});
+
+test('«solo guía» detiene la instrucción que estaba actuando antes de cambiar el modo', async () => {
+  const gate = pending();
+  const r = rig({ replies: [reply('Tarde', [click(1, 1)])], onAsk: gate.onAsk });
+  await r.runner.start('haz algo');
+  await gate.reached();
+  const order = r.runner.start('solo guía');
+  gate.release();
+  assert.deepEqual(await order, { ok: true, handled: true, order: 'guide' });
+  assert.equal(r.acts.length, 0);
+  assert.ok(r.events.some((e) => e.type === 'stopped'));
+  assert.deepEqual(r.modes, ['guide']);
+});
+
+test('una orden local funciona aunque Live no pueda consultar: sin sesión, sin pantallas, sin tecla de parada y con el tope agotado', async () => {
+  for (const said of ['detente', 'borra las marcas', 'solo guía']) {
+    const r = rig({ session: null, displays: [], stopKey: false, limits: { perHour: 1, perDay: 1 }, front: null });
+    r.budget.record();
+    const started = await r.run(said);
+    assert.equal(started.ok, true, said);
+    assert.equal(started.handled, true, said);
+    assert.equal(r.frames, 0);
+    assert.equal(r.prompts.length, 0);
+    assert.deepEqual(r.texts('error'), []);
+    assert.equal(r.budget.usage().day.used, 1);
+  }
+});
+
+test('«pantalla 2, detente» elige la pantalla y resuelve la orden sin consultar', async () => {
+  const r = rig({ displays: TRIO, config: { screen: said(3) }, replies: [reply('x')] });
+  assert.deepEqual(await r.run('pantalla 2, detente'), { ok: true, handled: true, order: 'stop' });
+  assert.deepEqual(r.picked, [said(2)]);
+  assert.equal(r.frames, 0);
+  assert.equal(r.prompts.length, 0);
+});
+
+test('una frase que contiene una orden y algo más va al modelo como cualquier instrucción', async () => {
+  for (const text of ['para el video', 'borra las marcas del documento', 'solo guía para exportar']) {
+    const r = rig({ replies: [reply('ok')] });
+    assert.deepEqual(await r.run(text), { ok: true });
+    assert.equal(r.prompts.length, 1);
+    assert.ok(r.prompts[0].includes('Instrucción de la persona: ' + text + '\n'), text);
+    assert.deepEqual(r.modes, []);
+  }
+});
+
+test('una orden local no se resuelve si otra instrucción más reciente la reemplazó', async () => {
+  const gate = pending();
+  const r = rig({ replies: [reply('Tarde', [click(1, 1)]), reply('ok')], onAsk: gate.onAsk });
+  await r.runner.start('haz algo');
+  await gate.reached();
+  const order = r.runner.start('solo guía');
+  const newer = r.runner.start('borra las marcas');
+  gate.release();
+  assert.deepEqual(await order, { ok: false, error: 'La reemplazó una instrucción más reciente.' });
+  assert.deepEqual(await newer, { ok: true, handled: true, order: 'clear' });
+  assert.deepEqual(r.modes, []);
 });

@@ -47,6 +47,23 @@ La rueda se mide en muescas: positivo sube, negativo baja, entero entre −10 y 
 
 Nada de esto se ha probado todavía en Windows con monitores reales (ver `docs/Verificacion.md`).
 
+### Órdenes que Live resuelve sin consultar al modelo
+
+Tres órdenes cortas, escritas o dictadas, se resuelven en el propio equipo: Live no captura la pantalla, no consulta al modelo y no gasta del tope de consumo. Contesta en su registro qué hizo.
+
+| Dices | Qué hace |
+| --- | --- |
+| `detente`, `detén`, `para`, `alto`, `basta`, `cancela`, `no sigas`, `stop`, `cancel`, `halt` | Detiene la instrucción en marcha. Si no había ninguna, lo dice. |
+| `borra las marcas`, `limpia las anotaciones`, `quita los dibujos`, `clear the marks` | Borra lo que AirPilot dibujó sobre la pantalla. No toca ningún documento. |
+| `solo guía`, `modo guía`, `guide only` | Detiene lo que estuviera haciendo y pasa a **Solo guía**: desde ahí AirPilot indica y no toca nada. |
+
+- **Solo cuenta la frase entera.** `para el video` o `borra las marcas del documento` son instrucciones corrientes y van al modelo. Se admite cortesía alrededor (`por favor`, `oye`, `ya`, `gracias`, `please`).
+- **Ninguna le da más alcance a AirPilot.** Las tres detienen, borran lo suyo o le quitan permiso para actuar. No existe una frase para volver a **Actuar**: eso se escoge a mano en el selector, para que un dictado mal entendido no le devuelva el ratón y el teclado.
+- **Como cualquier texto nuevo, detienen la instrucción en marcha.** Escribir `borra las marcas` a mitad de una tarea también la corta; el botón «Limpiar marcas» de la ventana no.
+- `pantalla N` (apartado anterior) también se resuelve sin consultar y se puede combinar: `pantalla 2, detente`.
+
+La lista es corta a propósito y es un punto de partida. Con dictado real no se ha ensayado todavía (ver `docs/Verificacion.md`).
+
 ### Frenos de Live
 
 - **Parada desde cualquier ventana**: mientras AirPilot trabaja, **Esc** lo detiene aunque el foco esté en otra aplicación. La acción que ya empezó termina (para no dejar una tecla o un botón del ratón a medias) y no se ejecuta ninguna más. Si Windows no le entrega la tecla Esc a AirPilot, Live se niega a actuar y lo dice; en ese caso solo queda disponible **Solo guía**.
@@ -111,6 +128,7 @@ Mientras corre no toques el ratón ni el teclado; Esc sobre una de sus ventanas 
 | `lib/rtc.js`, `native/airpilotrtc/`, `scripts/build-rtc.cmd` | Componente nativo AirPilotRTC 1.0.0. |
 | `scripts/build-backend.py` | Prepara `build/runtime/python` (Python embebido + Tk) para el instalador. |
 | `tests/` | 72 pruebas Python originales + pruebas JS de tablero, tareas y RTC. |
+| `lib/live_orders.js` | Órdenes que Live resuelve sin consultar al modelo: `detente`, `borra las marcas` y `solo guía`. Solo decide si un texto es una de ellas. |
 | `scripts/check-claims.mjs` | Contrasta este README y `docs/Verificacion.md` con el repositorio: archivos nombrados, comando de pruebas, afirmaciones sin respaldo y, con `npm run check:claims`, cifras de pruebas. |
 
 ### Compilar el instalador

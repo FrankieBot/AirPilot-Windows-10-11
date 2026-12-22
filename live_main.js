@@ -236,6 +236,8 @@ function setup() {
     ask: (request) => subs.ask(request),
     screens: allScreens,
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
+    // «solo guía» escrita o dictada: se guarda como si se hubiera escogido en el selector, y la ventana lo refleja.
+    setMode: (mode) => { saveConfig({ mode: mode }); send({ type: 'mode', mode: config.mode }); },
     place: placeOverlay,
     capture: capture,
     glance: glance,
