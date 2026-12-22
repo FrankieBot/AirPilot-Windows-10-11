@@ -92,6 +92,7 @@ window.liveApi.onEvent((ev) => {
   else if (ev.type === 'confirm') { showQuestion(ev.request); }
   else if (ev.type === 'screens') { showScreens(ev); }
   else if (ev.type === 'mode') { $('#mode').value = ev.mode === 'guide' ? 'guide' : 'act'; }
+  else if (ev.type === 'trace') { addLine('info', ev.text); }
   else if (ev.type === 'done') {
     setBusy(false);
     statusEl.textContent = ev.outcome === 'complete' ? 'Listo'

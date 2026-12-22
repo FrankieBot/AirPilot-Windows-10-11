@@ -64,6 +64,17 @@ Tres órdenes cortas, escritas o dictadas, se resuelven en el propio equipo: Liv
 
 La lista es corta a propósito y es un punto de partida. Con dictado real no se ha ensayado todavía (ver `docs/Verificacion.md`).
 
+### Traza de cada instrucción
+
+Al terminar cada instrucción, Live añade una línea a su registro con lo que pasó. Este ejemplo sale de una prueba simulada; los tiempos no son una medición:
+
+> Traza: 2 consultas a claude-opus-5-5 (esfuerzo max, lo pedido), 2,4 s en el modelo (1,2 s y 1,2 s). 2 capturas y 2 miradas. El modelo pidió 3 acciones sobre el equipo: 1 enviada y 2 sin enviar; el ejecutor rechazó 1 (ventana activa: 1). 1 marca o espera. 1 permiso pedido, 1 concedido, 5,0 s de espera. Duración total: 7,8 s.
+
+- **Qué cuenta**: las consultas y cuánto tardó cada una, las capturas y las miradas locales, las acciones que pidió el modelo y cuántas llegaron al equipo, las que rechazó el ejecutor y por cuál motivo, los permisos pedidos y cuánto se te esperó.
+- **Qué no lleva**: nada de lo que escribiste, de lo que contestó el modelo, de lo que se tecleó ni de la pantalla. Son cuentas, duraciones y valores de listas cerradas. No se guarda en ningún archivo: queda en el registro de la ventana hasta que la cierras.
+- **Cómo leerla**: el modelo y el esfuerzo son los que AirPilot pidió según tus ajustes, no una confirmación de lo que sirvió el proveedor. Las consultas son la cuenta propia de AirPilot, la misma del tope de consumo, no el gasto real de tu plan: AirPilot no conoce ese costo. «Sin enviar» incluye lo que AirPilot frenó antes de llegar al ejecutor (una zona que cambió, un permiso no concedido, una parada); el motivo de cada caso sale en su propio aviso del registro.
+- Las órdenes que Live resuelve sin consultar no dejan traza: su aviso ya dice que no hubo consulta.
+
 ### Frenos de Live
 
 - **Parada desde cualquier ventana**: mientras AirPilot trabaja, **Esc** lo detiene aunque el foco esté en otra aplicación. La acción que ya empezó termina (para no dejar una tecla o un botón del ratón a medias) y no se ejecuta ninguna más. Si Windows no le entrega la tecla Esc a AirPilot, Live se niega a actuar y lo dice; en ese caso solo queda disponible **Solo guía**.
@@ -129,6 +140,7 @@ Mientras corre no toques el ratón ni el teclado; Esc sobre una de sus ventanas 
 | `scripts/build-backend.py` | Prepara `build/runtime/python` (Python embebido + Tk) para el instalador. |
 | `tests/` | 72 pruebas Python originales + pruebas JS de tablero, tareas y RTC. |
 | `lib/live_orders.js` | Órdenes que Live resuelve sin consultar al modelo: `detente`, `borra las marcas` y `solo guía`. Solo decide si un texto es una de ellas. |
+| `lib/live_trace.js` | Traza de cada instrucción de Live: consultas, segundos, acciones enviadas y sin enviar, permisos. Solo cuentas y duraciones; nada de contenido y nada en disco. |
 | `scripts/check-claims.mjs` | Contrasta este README y `docs/Verificacion.md` con el repositorio: archivos nombrados, comando de pruebas, afirmaciones sin respaldo y, con `npm run check:claims`, cifras de pruebas. |
 
 ### Compilar el instalador

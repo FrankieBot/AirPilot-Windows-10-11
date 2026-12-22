@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 const { createRunner, sleep, SYSTEM } = require('../lib/live_loop.js');
 const { createBudget } = require('../lib/live_budget.js');
 const screens = require('../lib/live_screens.js');
+const tracing = require('../lib/live_trace.js');
 
 // Pantallas ficticias de 1000 × 1000: las coordenadas normalizadas coinciden con los píxeles.
 const display = (id, x, y) => ({ id: id, scaleFactor: 1, bounds: { x: x, y: y, width: 1000, height: 1000 } });
@@ -96,6 +97,7 @@ function rig(options = {}) {
     shapes: (list) => r.shapes.push(list),
     emit: (event) => r.events.push(event),
     budget: r.budget,
+    now: () => r.clock,
     delay: async (ms) => { r.delays.push(ms); if (options.onDelay) await options.onDelay(r, ms); },
     armStop: () => { r.armed += 1; return options.stopKey !== false; },
     disarmStop: () => { r.disarmed += 1; }
@@ -1799,4 +1801,112 @@ test('una orden local no se resuelve si otra instrucción más reciente la reemp
   assert.deepEqual(await order, { ok: false, error: 'La reemplazó una instrucción más reciente.' });
   assert.deepEqual(await newer, { ok: true, handled: true, order: 'clear' });
   assert.deepEqual(r.modes, []);
+});
+
+// Traza: cada instrucción que llega al bucle termina con una, justo antes del aviso de fin. La contabilidad está en live-trace.test.mjs.
+const traces = (r) => r.events.filter((e) => e.type === 'trace');
+
+test('cada instrucción termina con su traza, justo antes del aviso de fin', async () => {
+  const r = rig({ replies: [reply('Clic', [click(500, 500)])], onAsk: (rig) => { rig.clock += 1500; } });
+  await r.run();
+  assert.deepEqual(r.events.slice(-2).map((e) => e.type), ['trace', 'done']);
+  assert.equal(traces(r).length, 1);
+  const trace = traces(r)[0];
+  assert.equal(trace.outcome, 'complete');
+  assert.deepEqual(trace.model, { provider: 'claude', name: 'm', effort: 'max' });
+  assert.deepEqual(trace.asks, [{ ms: 1500, result: 'answer' }]);
+  assert.equal(trace.ms, 1500);
+  assert.equal(trace.captures, 1);
+  assert.equal(trace.glances, 2); // antes y después del clic
+  assert.deepEqual(trace.actions, { proposed: 1, local: 0, invalid: 0, sent: 1, partial: 0, unsent: 0, refused: { focus: 0, self: 0, own: 0, review: 0, other: 0 } });
+  assert.match(trace.text, /^Traza: 1 consulta a m \(esfuerzo max, lo pedido\), 1,5 s en el modelo\./);
+});
+
+test('la traza cuenta lo que no llegó al equipo y el motivo que dio el ejecutor', async () => {
+  const r = rig({
+    replies: [reply('Dos', [click(500, 500), { t: 'type', text: 'hola' }], false), reply('Listo')],
+    onAct: (rig) => (rig.acts.length === 1 ? refusal('focus') : undefined)
+  });
+  await r.run();
+  const trace = traces(r)[0];
+  assert.equal(trace.asks.length, 2);
+  assert.equal(trace.actions.proposed, 2);
+  assert.equal(trace.actions.sent, 0);
+  assert.equal(trace.actions.unsent, 2);
+  assert.equal(trace.actions.refused.focus, 1);
+  assert.match(trace.text, /El modelo pidió 2 acciones sobre el equipo: 0 enviadas y 2 sin enviar; el ejecutor rechazó 1 \(ventana activa: 1\)\./);
+});
+
+test('en Solo guía la traza dice que nada se envió al equipo', async () => {
+  const r = rig({ config: { mode: 'guide' }, replies: [reply('Aquí', [{ t: 'annotate', shape: 'circle', x: 10, y: 10 }, click(500, 500)])] });
+  await r.run();
+  const trace = traces(r)[0];
+  assert.equal(trace.mode, 'guide');
+  assert.equal(trace.actions.proposed, 1);
+  assert.equal(trace.actions.local, 1);
+  assert.equal(trace.actions.sent, 0);
+  assert.match(trace.text, /Solo guía no envía ninguna/);
+});
+
+test('la traza cuenta los permisos y cuánto se esperó a la persona', async () => {
+  const r = rig({ replies: [reply('Cierro', [{ t: 'key', keys: 'alt+f4' }])], onConfirm: (rig) => { rig.clock += 4000; return 'allow'; } });
+  await r.run();
+  const trace = traces(r)[0];
+  assert.deepEqual(trace.questions, { asked: 1, allowed: 1, waitMs: 4000 });
+  assert.equal(trace.actions.sent, 1);
+  assert.equal(trace.ms, 4000);
+});
+
+test('una instrucción detenida también deja su traza, antes del aviso de parada', async () => {
+  const gate = pending();
+  const r = rig({ replies: [reply('Tarde', [click(1, 1)])], onAsk: gate.onAsk });
+  await r.runner.start('haz algo');
+  await gate.reached();
+  r.runner.stop();
+  gate.release();
+  await r.runner.idle();
+  assert.deepEqual(r.events.slice(-2).map((e) => e.type), ['trace', 'stopped']);
+  assert.equal(traces(r)[0].outcome, 'stopped');
+  assert.deepEqual(traces(r)[0].asks.map((ask) => ask.result), ['none']);
+  assert.equal(traces(r)[0].actions.proposed, 0);
+});
+
+test('si no se llegó a consultar, la traza lo dice', async () => {
+  const r = rig({ session: null });
+  await r.run();
+  assert.deepEqual(r.events.slice(-2).map((e) => e.type), ['trace', 'done']);
+  assert.deepEqual(traces(r)[0].asks, []);
+  assert.match(traces(r)[0].text, /^Traza: sin consultas al modelo\./);
+});
+
+test('una consulta que falla queda anotada como fallida', async () => {
+  const r = rig({ replies: [] }); // sin respuesta preparada: la consulta lanza
+  await r.run();
+  assert.deepEqual(traces(r)[0].asks.map((ask) => ask.result), ['failed']);
+  assert.equal(r.last(), 'done');
+});
+
+test('la traza no lleva nada de la instrucción, de la respuesta ni de lo que se tecleó', async () => {
+  const r = rig({
+    answers: ['allow'], front: 'VENTANA-PRIVADA',
+    replies: [reply('RESPUESTA-PRIVADA', [click(500, 500), { t: 'type', text: 'TEXTO-PRIVADO' }, { t: 'annotate', shape: 'text', x: 1, y: 1, text: 'NOTA-PRIVADA' }, { t: 'key', keys: 'alt+f4', confirm: 'MOTIVO-PRIVADO' }])]
+  });
+  await r.run('INSTRUCCION-PRIVADA');
+  assert.ok(r.acts.length >= 2); // la instrucción sí pasó por el bucle entero
+  const text = JSON.stringify(traces(r)[0]);
+  for (const mark of ['INSTRUCCION-PRIVADA', 'RESPUESTA-PRIVADA', 'TEXTO-PRIVADO', 'NOTA-PRIVADA', 'MOTIVO-PRIVADO', 'VENTANA-PRIVADA', 'FRAME', 'alt+f4']) {
+    assert.ok(!text.includes(mark), mark);
+  }
+});
+
+test('si la traza falla al cerrarse, la instrucción termina igual y suelta la tecla de parada', async (t) => {
+  const real = tracing.createTrace;
+  tracing.createTrace = (settings) => Object.assign(real(settings), { report: () => { throw new Error('traza rota'); } });
+  t.after(() => { tracing.createTrace = real; });
+  const r = rig({ replies: [reply('Clic', [click(500, 500)])] });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.deepEqual(r.events.at(-1), { type: 'done', outcome: 'complete' });
+  assert.equal(traces(r).length, 0);
+  assert.equal(r.disarmed, 1);
 });

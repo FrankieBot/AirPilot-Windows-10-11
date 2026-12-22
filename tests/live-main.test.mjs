@@ -779,3 +779,18 @@ test('«detente» y «borra las marcas» escritas no capturan ni consultan, y bo
   assert.deepEqual(r.sent(), []);
   assert.deepEqual(r.events().map((e) => e.type), ['notice', 'notice']);
 });
+
+test('cada instrucción deja en la ventana una traza con cuentas y tiempos, sin nada de lo que se escribió o se contestó', async (t) => {
+  const r = boot(t, { replies: [reply('RESPUESTA-PRIVADA', [{ t: 'click', x: 30, y: 30 }])] });
+  await r.invoke('live:start', 'INSTRUCCION-PRIVADA');
+  await r.finished();
+  const traces = r.events('trace');
+  assert.equal(traces.length, 1);
+  assert.equal(traces[0].asks.length, 1);
+  assert.equal(traces[0].actions.sent, 1);
+  assert.ok(Number.isInteger(traces[0].ms) && traces[0].ms >= 0);
+  assert.match(traces[0].text, /^Traza: 1 consulta a /);
+  const text = JSON.stringify(traces[0]);
+  for (const mark of ['INSTRUCCION-PRIVADA', 'RESPUESTA-PRIVADA', 'jpeg-']) assert.ok(!text.includes(mark), mark);
+  assert.deepEqual(r.events().slice(-2).map((e) => e.type), ['trace', 'done']);
+});

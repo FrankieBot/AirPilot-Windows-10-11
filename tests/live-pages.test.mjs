@@ -112,3 +112,7 @@ test('la comprobación del paquete exige por nombre cada módulo de Live que exi
   const present = readdirSync(path.join(root, 'lib')).map((name) => /^live_([a-z_]+)\.js$/.exec(name)).filter(Boolean).map((m) => m[1]).sort();
   assert.deepEqual(required, present);
 });
+
+test('la ventana muestra la traza de cada instrucción como una línea discreta', () => {
+  assert.match(renderer, /ev\.type === 'trace'\) \{ addLine\('info', ev\.text\); \}/);
+});

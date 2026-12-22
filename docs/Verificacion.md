@@ -218,6 +218,32 @@ Fallos provocados a propósito en el código nuevo: 48, de los cuales las prueba
 
 **Lo que no cubre.** La lista de frases es un punto de partida escogido sin datos de uso: una forma corriente que falte («stop it», «ya no sigas») va al modelo como antes, y eso cuesta una consulta, no un error. No se ha ensayado con dictado: el reconocedor puede entregar las frases con otras palabras. «Borra las marcas» dicho por alguien que se refería a las marcas de su documento borra las de AirPilot y lo dice; es inofensivo, pero no es lo que quería. La ventana de Live solo existe en español en esta parte.
 
+## AirPilot Live · traza de cada instrucción (22 de diciembre de 2026)
+
+Live tenía un tope de consumo y ningún detalle por instrucción: para saber cuánto tardó el modelo, cuántas consultas costó una tarea o cuántas acciones pedidas no llegaron al equipo había que leer el registro aviso por aviso. `lib/live_trace.js` lleva esa contabilidad y `lib/live_loop.js` la emite una vez por instrucción, justo antes del aviso de fin. Es una implementación propia; de Hover se tomó la idea de dejar constancia de qué se consultó, cuánto tardó y qué se saltó.
+
+La traza envuelve las cinco funciones por las que el bucle sale al exterior (consultar, capturar, mirar, enviar al ejecutor y preguntar a la persona) y mide cada llamada sin cambiar lo que entra ni lo que sale. Dentro del bucle solo hay una anotación más: cuántas acciones pidió el modelo, leyendo de cada una su tipo. El cambio en el bucle son ocho llamadas renombradas y siete líneas nuevas.
+
+Reglas que fijan las pruebas:
+
+1. **Sin contenido.** El informe solo tiene números, duraciones y valores de listas cerradas (proveedor, esfuerzo, modo, resultado y códigos del ejecutor). El nombre del modelo sale de los ajustes y solo si tiene forma de nombre de modelo. Una prueba pone marcas en la instrucción, la respuesta, el texto tecleado, la nota dibujada, el motivo del permiso, el nombre de la ventana y la captura, y ninguna aparece en la traza.
+2. **No estorba.** Las funciones envueltas reciben y devuelven lo mismo, y un fallo sigue siendo el mismo fallo. Un reloj que falla, una respuesta rara del ejecutor o un error al cerrar la traza cuestan la traza, nunca la instrucción: el aviso de fin sale igual y la tecla de parada se suelta.
+3. **Una por instrucción, antes del fin.** También cuando la instrucción se detiene, falla o no llega a consultar. Las órdenes locales no dejan traza.
+4. **No afirma lo que no sabe.** Junto al modelo y el esfuerzo dice «lo pedido». No calcula dinero ni cuota.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **481 pruebas de JavaScript** (451 anteriores y 30 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Traza de Live (nuevo) | 19 | Consultas con respuesta, sin respuesta y fallidas; capturas y miradas; clasificación de lo pedido por tipo; enviado, a medias y rechazado por código; permisos y espera; ajustes raros que no cuelan texto; informe sin marcas privadas; texto de la línea en cuatro casos; reloj que falla, retrocede o no existe; respuesta rara que no rompe la llamada; informe que no cambia después de cerrarse. Reloj y funciones de mentira. |
+| Bucle de Live | 177 (antes 168) | La traza sale una vez y antes del aviso de fin, también al detener, al fallar la consulta y sin sesión; cuenta la acción rechazada por cambio de ventana, lo no enviado en Solo guía, y el permiso con su espera; no lleva la instrucción, la respuesta, lo tecleado, la nota, el motivo, la ventana ni la captura; si falla al cerrarse, la instrucción termina igual. Modelo, pantalla y ejecutor simulados. |
+| Cableado del proceso principal | 45 (antes 44) | La traza llega a la ventana, una por instrucción y antes del fin, sin la instrucción, la respuesta ni la captura. Electron de mentira. |
+| Contrato de páginas | 14 (antes 13) | La ventana escribe la traza como texto, igual que los demás avisos. Lectura de archivos, sin navegador. |
+
+Fallos provocados a propósito: 66 en la primera pasada, de los que las pruebas detectaron 62. De los cuatro restantes, dos señalaban código que sobraba y se quitó (dos guardas que el informe en copia ya hacía innecesarias) y dos señalaban pruebas que faltaban y se añadieron (el reloj del sistema y el texto «a medias»). Pasada final: 64 de 64.
+
+**Lo que no cubre.** Los tiempos de las pruebas son de un reloj de mentira: no hay todavía ninguna medición de un modelo real. La traza no separa por qué AirPilot frenó una acción antes de enviarla al ejecutor (zona que cambió, regla local, permiso negado, parada): la cuenta como «sin enviar» y el motivo está en el aviso correspondiente del registro; separarlos pediría tocar una docena de puntos del bucle. No mide por separado el tiempo de las capturas ni del ejecutor. No se guarda: al cerrar la ventana se pierde, y no hay forma de exportar varias trazas para sacar la mediana y el percentil 95, que es lo que hará falta en la primera sesión autorizada. La línea sale siempre; no hay un ajuste para ocultarla.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
