@@ -469,6 +469,86 @@ test('un dato que parece secreto se suma a lo que ya estaba pendiente, no lo sus
   assert.equal(pendingAfter('del *', SECRETS[0], FAILED), 'del *' + HIDDEN);
 });
 
+// Un Enter no solo sale de la tecla Enter: lo pulsa cada salto de línea de un texto, y lo lleva un atajo como Win+Enter.
+// Si hay algo pendiente, cualquiera de ellos puede enviarlo, así que su tarjeta también lo enseña.
+const pendingThen = (item) => {
+  const state = policy.newState();
+  policy.track(state, { t: 'type', text: 'del *' });
+  return policy.classify(item, state);
+};
+
+test('un texto de varias líneas con algo pendiente enseña delante lo pendiente, que su primer Enter también puede enviar', () => {
+  const result = pendingThen(typed('uno\ndos'));
+  assert.equal(result.verdict, 'confirm');
+  assert.equal(result.detail, 'del *uno\ndos');
+  assert.match(result.reason, /saltos de línea/);
+  assert.match(result.reason, /escrito o pegado desde su último Enter/);
+  // Sin nada pendiente, la tarjeta es la de siempre.
+  const alone = policy.classify(typed('uno\ndos'), policy.newState());
+  assert.equal(alone.detail, 'uno\ndos');
+  assert.doesNotMatch(alone.reason, /desde su último Enter/);
+});
+
+test('si lo pendiente y el texto nuevo no caben juntos en la tarjeta, el texto nuevo va entero y de lo pendiente queda el final', () => {
+  const state = policy.newState();
+  policy.track(state, { t: 'type', text: 'a'.repeat(250) + 'b'.repeat(250) });
+  const text = 'x'.repeat(249) + '\n' + 'y'.repeat(250);
+  const result = policy.classify(typed(text), state);
+  assert.equal(result.detail.length, 600);
+  assert.ok(result.detail.endsWith(text));
+  assert.equal(result.detail.slice(0, 100), '…' + 'b'.repeat(99));
+  // Si caben, lo pendiente va entero y sin puntos suspensivos.
+  const short = policy.classify(typed('x\ny'), state);
+  assert.equal(short.detail, 'a'.repeat(250) + 'b'.repeat(250) + 'x\ny');
+});
+
+test('un texto de varias líneas que parece secreto, con algo pendiente, enseña lo pendiente y nunca el dato', () => {
+  const result = pendingThen(typed('usuario\nclave: perroazul42'));
+  assert.equal(result.verdict, 'confirm');
+  assert.equal(result.detail, 'del *');
+  assert.match(result.reason, /clave/);
+  assert.match(result.reason, /saltos de línea/);
+  assert.match(result.reason, /escrito o pegado desde su último Enter/);
+  // Sin saltos de línea no hay Enter que envíe lo pendiente: la tarjeta es la del dato secreto, sin detalle.
+  const one = pendingThen(typed('clave: perroazul42'));
+  assert.equal(one.verdict, 'confirm');
+  assert.equal(one.detail, undefined);
+  assert.doesNotMatch(one.reason, /desde su último Enter/);
+});
+
+test('un atajo del sistema que lleva Enter enseña lo pendiente, como cualquier otro Enter', () => {
+  for (const keys of ['win+enter', 'ctrl+win+enter']) {
+    const result = pendingThen(key(keys));
+    assert.equal(result.verdict, 'confirm', keys);
+    assert.equal(result.detail, 'del *', keys);
+    assert.match(result.reason, /funciones del sistema/, keys);
+    assert.match(result.reason, /Enter puede enviar/, keys);
+  }
+  // Sin nada pendiente, o sin Enter, es la tarjeta del sistema de siempre.
+  assert.deepEqual(policy.classify(key('win+enter'), policy.newState()), policy.classify(key('win+r'), policy.newState()));
+  assert.deepEqual(pendingThen(key('win+r')), policy.classify(key('win+r'), policy.newState()));
+});
+
+test('todo lo que al llegar borra lo pendiente pasa antes por una tarjeta que lo enseña', () => {
+  const clears = [key('enter'), key('ctrl+enter'), key('shift+enter'), key('alt+enter'), key('win+enter'), key('ctrl+win+enter'),
+    typed('uno\ndos'), typed('uno\n'), typed('\n'), typed('usuario\nclave: perroazul42'), typed('clave: perroazul42\n')];
+  const keeps = [key('tab'), key('ctrl+v'), key('win+r'), key('delete'), key('alt+f4'), typed('uno'), typed('clave: perroazul42'),
+    { t: 'click', x: 1, y: 1, button: 'left', count: 1 }, { t: 'scroll', dy: 3 }, { t: 'move', x: 1, y: 1 }, { t: 'wait', ms: 5 }];
+  const after = (item) => {
+    const state = policy.newState();
+    policy.track(state, { t: 'type', text: 'del *' });
+    policy.track(state, item);
+    return state.typed;
+  };
+  for (const item of clears) {
+    assert.ok(!after(item).startsWith('del *'), 'borra lo pendiente: ' + JSON.stringify(item));
+    const ruling = pendingThen(item);
+    assert.equal(ruling.verdict, 'confirm', JSON.stringify(item));
+    assert.ok(String(ruling.detail).startsWith('del *'), JSON.stringify([item, ruling]));
+  }
+  for (const item of keeps) assert.ok(after(item).startsWith('del *'), 'no borra lo pendiente: ' + JSON.stringify(item));
+});
+
 test('cada clase de ventana delicada tiene su explicación, y una desconocida recibe la general', () => {
   const general = policy.placeReason('otra-cosa');
   assert.match(general, /delicada/);

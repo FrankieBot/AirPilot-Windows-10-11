@@ -2866,6 +2866,59 @@ test('un texto cortado a medias en una instrucción deja pendiente lo que sí se
   assert.equal(r.acts.length, 2);
 });
 
+test('el primer Enter de un texto de varias líneas enseña también lo que AirPilot dejó escrito en la instrucción anterior', async () => {
+  const r = rig({
+    answers: ['allow', 'allow'],
+    replies: [reply('Escribo', [type('del *')]), reply('Escribo más', [type('uno\ndos')]), reply('Envío', [key('enter')])]
+  });
+  await r.run('escribe la orden para borrar');
+  await r.run('ahora añade dos líneas');
+  await r.run('envíalo');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *uno\ndos', 'dos']);
+  assert.match(r.confirms[0].reason, /saltos de línea/);
+  assert.match(r.confirms[0].reason, /desde su último Enter/);
+  assert.equal(r.acts.length, 3);
+});
+
+test('si la persona no permite ese texto de varias líneas, lo de antes sigue pendiente para el Enter siguiente', async () => {
+  const r = rig({
+    answers: ['deny', 'allow'],
+    replies: [reply('Escribo', [type('del *')]), reply('Escribo más', [type('uno\ndos')]), reply('Envío', [key('enter')])]
+  });
+  await r.run('escribe la orden para borrar');
+  await r.run('ahora añade dos líneas');
+  await r.run('envíalo');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *uno\ndos', 'del *']);
+  assert.deepEqual(r.acts.map((batch) => batch[0].t), ['type', 'key']);
+});
+
+test('un atajo con la tecla Windows que lleva Enter pregunta con lo que AirPilot dejó escrito, y permitido lo da por enviado', async () => {
+  const r = rig({
+    answers: ['allow'],
+    replies: [reply('Escribo', [type('del *')]), reply('Atajo', [key('win+enter')]), reply('Envío', [key('enter')])]
+  });
+  await r.run('escribe la orden para borrar');
+  await r.run('pulsa Windows y Enter');
+  await r.run('envíalo');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *']);
+  assert.match(r.confirms[0].reason, /funciones del sistema/);
+  assert.match(r.confirms[0].reason, /Enter puede enviar/);
+  assert.deepEqual(r.acts.map((batch) => batch[0].keys || batch[0].t), ['type', 'win+enter', 'enter']);
+});
+
+test('si la persona no permite ese atajo, lo escrito sigue pendiente para el Enter siguiente', async () => {
+  const r = rig({
+    answers: ['deny', 'allow'],
+    replies: [reply('Escribo', [type('del *')]), reply('Atajo', [key('win+enter')]), reply('Envío', [key('enter')])]
+  });
+  await r.run('escribe la orden para borrar');
+  await r.run('pulsa Windows y Enter');
+  await r.run('envíalo');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *', 'del *']);
+  assert.match(r.confirms[1].reason, /^Enter puede enviar/);
+  assert.deepEqual(r.acts.map((batch) => batch[0].keys || batch[0].t), ['type', 'enter']);
+});
+
 test('un Enter que la persona no permitió sigue pidiendo permiso en la instrucción siguiente', async () => {
   const r = rig({ answers: ['deny', 'allow'], replies: [reply('Escribo y envío', [type('del *'), key('enter')]), reply('Envío', [key('enter')])] });
   await r.run('borra los archivos');
