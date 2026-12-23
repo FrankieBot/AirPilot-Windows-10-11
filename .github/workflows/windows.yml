@@ -31,8 +31,14 @@ jobs:
           $python = Get-ChildItem "$env:RUNNER_TOOL_CACHE\Python\3.12.*\x64\python.exe" | Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
           if (!$python) { throw 'Python 3.12 x64 is required' }
           $python.Directory.FullName >> $env:GITHUB_PATH
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
       - name: Install pinned dependencies
         run: npm ci --no-audit --no-fund
+      - name: Fetch the pinned Electron runtime
+        run: node node_modules/electron/install.js
       - name: Run simulated tests
         shell: pwsh
         run: |

@@ -13,7 +13,7 @@ app.whenReady().then(async()=>{
     webPreferences:{preload:path.join(repo,'preload.js'),contextIsolation:true,nodeIntegration:false}});
   const run=js=>win.webContents.executeJavaScript(js);
   win.webContents.session.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_d,cb)=>cb({cancel:true}));
-  win.webContents.on('console-message',(_e,level,msg)=>{if(level>=3)issues.push(msg.slice(0,120));});
+  win.webContents.on('console-message',(e,level,msg)=>{const bad=typeof e.level==='string'?e.level==='error':level>=3;if(bad)issues.push(String(e.message??msg).slice(0,120));});
   let data={version:require('../package.json').version,state:'current',enabled:true,supported:true,next:''};
   const valid=e=>e.sender===win.webContents && e.senderFrame===win.webContents.mainFrame;
   ipcMain.handle('updates:status',e=>{assert.ok(valid(e));return data});
