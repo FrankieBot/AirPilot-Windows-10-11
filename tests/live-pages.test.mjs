@@ -18,7 +18,10 @@ const page = read('live.html');
 const renderer = read('live_renderer.js');
 const bridge = read('live_preload.js');
 const main = read('live_main.js');
-const layer = read('overlay.html');
+// La capa: su página, su guion y, para lo que da igual dónde esté escrito, las dos cosas juntas.
+const layerPage = read('overlay.html');
+const layerCode = read('overlay_renderer.js');
+const layer = layerPage + '\n' + layerCode;
 const layerBridge = read('overlay_preload.js');
 
 const ids = (html) => all(html, /\sid="([^"]+)"/g);
@@ -72,13 +75,13 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((res
 
 /** La capa en marcha: devuelve sus elementos y lo que el proceso principal le enviaría por cada canal. */
 function stageLayer() {
-  const document = fakeDocument(layer);
+  const document = fakeDocument(layerPage);
   const feed = {};
   const window = {
     innerWidth: 1000, innerHeight: 1000, addEventListener() {},
     overlayApi: { onShapes: (cb) => { feed.shapes = cb; }, onPanels: (cb) => { feed.panels = cb; }, onPrompt: (cb) => { feed.prompt = cb; } }
   };
-  vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(layer)[1], Object.assign({ window: window, document: document }, timers));
+  vm.runInNewContext(layerCode, Object.assign({ window: window, document: document }, timers));
   return { part: (id) => document.nodes.get(id), feed: feed };
 }
 
@@ -150,7 +153,7 @@ test('la capa solo usa funciones que su puente expone y elementos que tiene', ()
 });
 
 test('el texto del modelo nunca se escribe como HTML', () => {
-  for (const [name, text] of [['live_renderer.js', renderer], ['overlay.html', layer], ['live.html', page]]) {
+  for (const [name, text] of [['live_renderer.js', renderer], ['overlay.html y overlay_renderer.js', layer], ['live.html', page]]) {
     assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
   }
 });
@@ -193,6 +196,20 @@ test('la ventana refleja el modo que cambió una orden escrita y distingue «det
   assert.match(renderer, /ev\.type === 'mode'\) \{ \$\('#mode'\)\.value = ev\.mode === 'guide' \? 'guide' : 'act'; \}/);
   assert.match(renderer, /res\.order === 'stop' \? 'Detenido' : 'Listo'/);
   assert.match(main, /setMode: \(mode\) => \{ saveConfig\(\{ mode: mode \}\); send\(\{ type: 'mode', mode: config\.mode \}\); \}/);
+});
+
+test('cada guion que carga una página va en el instalador y la comprobación del paquete lo exige', () => {
+  // Un guion que falte en el instalador deja su página en blanco, y eso solo se vería en el equipo de la persona.
+  const packed = JSON.parse(read('package.json')).build.files;
+  const checker = read('scripts/verify-package.cjs');
+  for (const name of ['launcher.html', 'live.html', 'overlay.html']) {
+    const scripts = all(read(name), /<script\b[^>]*\ssrc="([^"]+)"/g);
+    assert.ok(scripts.length >= 1, name + ' no carga ningún guion propio');
+    for (const script of scripts) {
+      assert.ok(packed.includes(script), script + ' falta en los archivos del instalador');
+      assert.ok(checker.includes("'" + script + "'"), script + ' falta en la comprobación del paquete');
+    }
+  }
 });
 
 test('la comprobación del paquete exige por nombre cada módulo de Live que existe', () => {

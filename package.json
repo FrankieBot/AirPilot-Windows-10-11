@@ -39,7 +39,8 @@
       "preload.js",
       "launcher.html",
       "overlay.html",
-      "overlay_preload.js"
+      "overlay_preload.js",
+      "overlay_renderer.js"
     ],
     "asarUnpack": [
       "node_modules/koffi/**",

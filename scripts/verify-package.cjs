@@ -16,7 +16,7 @@ function audit() {
   const liveModules = ['budget','config','confirm','fresh','guard','loop','orders','panels','policy','screens','shield','trace','watch'];
   const required = ['launcher.html','launcher.js','main.js','preload.js','lib/updates.js','lib/subscriptions.js',
     'lib/python.js','lib/voice.js','live_main.js','live.html','live_preload.js','live_renderer.js',
-    'overlay.html','overlay_preload.js', ...liveModules.map(name => 'lib/live_' + name + '.js')];
+    'overlay.html','overlay_preload.js','overlay_renderer.js', ...liveModules.map(name => 'lib/live_' + name + '.js')];
   for (const name of required) {
     assert.ok(paths.includes(name), 'Missing ' + name);
     const text = extractFile(asar, name).toString('utf8');
