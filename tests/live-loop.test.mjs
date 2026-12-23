@@ -3744,3 +3744,74 @@ test('si el proveedor ya cambió, no se pide permiso para una acción que no se 
   assert.deepEqual([asked.frames, asked.glances, asked.acts.length], [1, 0, 0]);
   assert.deepEqual(asked.texts('notice'), [MIDWAY]);
 });
+
+test('si la persona pasa a «Solo guía» en los ajustes a mitad de la instrucción, el ratón y el teclado ya no se tocan', async () => {
+  const GUIDED = 'Pasaste a «Solo guía» a mitad de la instrucción, así que desde ahí no toqué el ratón ni el teclado y la terminé aquí. Repite la instrucción para que te guíe sin tocar nada.';
+  const toGuide = (rr) => { rr.config = Object.assign({}, rr.config, { mode: 'guide' }); };
+  // Mientras el modelo contesta: su clic no se hace, ni se pide permiso, ni se vuelve a mirar la pantalla.
+  const thinking = rig({ replies: [reply('Abro el menú', [click(100, 100)], false), reply('Sigo', [click(200, 200)])], onAsk: toGuide });
+  await thinking.run();
+  assert.deepEqual([thinking.frames, thinking.glances, thinking.prompts.length, thinking.acts.length], [1, 0, 1, 0]);
+  assert.deepEqual(thinking.texts('notice'), [GUIDED]);
+  assert.deepEqual(thinking.confirms, []);
+  assert.deepEqual(thinking.events.at(-1), { type: 'done', outcome: 'review' });
+  // Tampoco se pide permiso por una acción que ya no se va a hacer.
+  const unasked = rig({ answers: ['allow'], replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])], onAsk: toGuide });
+  await unasked.run();
+  assert.deepEqual(unasked.confirms, []);
+  assert.equal(unasked.acts.length, 0);
+  assert.deepEqual(unasked.texts('notice'), [GUIDED]);
+  // Lo que la respuesta dibuja antes de esa acción sí se dibuja: una marca no toca nada.
+  const drawing = rig({ replies: [reply('Señalo y abro', [mark(400, 500), click(100, 100)])], onAsk: toGuide });
+  await drawing.run();
+  assert.equal(drawn(drawing).length, 1);
+  assert.equal(drawing.acts.length, 0);
+  // Mientras se hace la primera acción: la segunda ya no.
+  const acting = rig({ replies: [reply('Abro y escribo', [click(100, 100), { t: 'type', text: 'hola' }], false), reply('Sigo', [click(200, 200)])], onAct: toGuide });
+  await acting.run();
+  assert.deepEqual([acting.prompts.length, acting.acts.length], [1, 1]);
+  assert.deepEqual(acting.texts('notice'), [GUIDED]);
+  // Con el permiso de una acción en pantalla: aunque diga que sí, no se hace.
+  const asked = rig({ answers: ['allow'], replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])],
+    onConfirm: (rr) => { toGuide(rr); return 'allow'; } });
+  await asked.run();
+  assert.equal(asked.acts.length, 0);
+  assert.deepEqual(asked.texts('notice'), [GUIDED]);
+  // Lo mismo con un clic: el sí ya no vale, y tampoco hace falta volver a mirar la pantalla para hacerlo.
+  const flagged = rig({ answers: ['allow'], replies: [reply('Borro', [Object.assign(click(100, 100), { confirm: 'Borra el archivo' })])],
+    onConfirm: (rr) => { toGuide(rr); return 'allow'; } });
+  await flagged.run();
+  assert.deepEqual([flagged.confirms.length, flagged.glances, flagged.acts.length], [1, 0, 0]);
+  assert.deepEqual(flagged.texts('notice'), [GUIDED]);
+  // Durante esa segunda mirada, que es lo último antes del clic.
+  const looking = rig({ replies: [reply('Abro', [click(100, 100)])], onGlance: toGuide });
+  await looking.run();
+  assert.deepEqual([looking.glances, looking.acts.length], [1, 0]);
+  assert.deepEqual(looking.texts('notice'), [GUIDED]);
+  // Con el permiso de una ventana delicada en pantalla: el segundo envío tampoco sale.
+  const delicateCase = rig({ answers: ['allow'], replies: [reply('Abro', [click(100, 100)])],
+    onAct: (_rr, _actions, _expected, reviewed) => (reviewed ? undefined : delicate('unknown')),
+    onConfirm: (rr) => { toGuide(rr); return 'allow'; } });
+  await delicateCase.run();
+  assert.deepEqual(delicateCase.reviewed, [false]);
+  assert.equal(delicateCase.glances, 1); // la de antes del primer intento: después del sí no se vuelve a mirar
+  assert.deepEqual(delicateCase.texts('notice').filter((text) => /Solo guía/.test(text)), [GUIDED]);
+  // Y si cambia mientras se vuelve a mirar la pantalla después de ese sí, tampoco.
+  const rechecking = rig({ answers: ['allow'], replies: [reply('Abro', [click(100, 100)])],
+    onAct: (_rr, _actions, _expected, reviewed) => (reviewed ? undefined : delicate('unknown')),
+    onGlance: (rr) => { if (rr.glances === 2) toGuide(rr); } });
+  await rechecking.run();
+  assert.deepEqual(rechecking.reviewed, [false]);
+  assert.deepEqual(rechecking.texts('notice').filter((text) => /Solo guía/.test(text)), [GUIDED]);
+  // Una respuesta que solo dibuja no se corta: en «Solo guía» eso es justo lo que se puede hacer.
+  const only = rig({ replies: [reply('Señalo', [mark(400, 500)], false), reply('Listo')], onAsk: toGuide });
+  await only.run();
+  assert.deepEqual([only.prompts.length, only.acts.length], [2, 0]);
+  assert.deepEqual(only.texts('notice'), []);
+  assert.deepEqual(only.events.at(-1), { type: 'done', outcome: 'complete' });
+  // Al revés no cambia nada: empezó en «Solo guía» y sigue sin tocar nada aunque el selector pase a «Actuar».
+  const back = rig({ config: { mode: 'guide' }, replies: [reply('Abro', [click(100, 100)], false), reply('Listo')],
+    onAsk: (rr) => { rr.config = Object.assign({}, rr.config, { mode: 'act' }); } });
+  await back.run();
+  assert.equal(back.acts.length, 0);
+});
