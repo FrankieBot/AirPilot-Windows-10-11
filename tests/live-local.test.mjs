@@ -423,26 +423,82 @@ test('el lado dicho respecto de un color tampoco se juzga si entre «de» y el c
     'A la derecha del de color azul, el amarillo.'
   ]) assert.equal(await sees(good), true, good);
   // «De color azul», sin artículo, no dice el lado respecto de un color: dice de qué color es ese lado, y se juzga.
-  for (const mirrored of ['Derecha de color azul, izquierda de color amarillo.', 'La derecha de color azul. Amarillo.', 'A la derecha de un color azul. Amarillo.',
-    'Right of colour blue. Yellow.', 'Right side of color blue. Yellow.', 'Blue. Left of a colour yellow.',
+  for (const mirrored of ['Derecha de color azul, izquierda de color amarillo.', 'La derecha de color azul. Amarillo.',
+    'Right of colour blue. Yellow.', 'Right side of color blue. Yellow.',
     // La palabra de nombrar tiene que llevar al color: «de la otra mitad», sin color, es la mitad de enfrente.
     'Blue is to the right of the other half. Yellow.', 'Azul está a la derecha de la otra mitad. Amarillo.',
     // Y un lado «de la imagen» seguido de dos puntos sigue siendo el del propio color.
     'Derecha de la imagen: azul. Izquierda de la imagen: amarillo.', 'Right of the picture: blue. Left of the picture: yellow.'
   ]) assert.equal(await sees(mirrored), false, mirrored);
   for (const good of ['Izquierda de color azul, derecha de color amarillo.', 'Izquierda de la imagen: azul. Derecha de la imagen: amarillo.']) assert.equal(await sees(good), true, good);
+  // Límite conocido: «color» solo vale entre el «de» y el color con su artículo determinado (the, el, del). Con «un»
+  // o «a», la frase que dice bien el lado respecto de un color se juzga como si dijera de qué color es ese lado, y
+  // se rechaza. Si esto cambia, cambia también lo que dice el documento de verificación.
+  for (const refused of ['A la derecha de un color azul. Amarillo.', 'Blue. Left of a colour yellow.']) assert.equal(await sees(refused), false, refused);
+  // Tampoco vale con estas otras ocho palabras: si alguna contara como el artículo determinado, estas descripciones
+  // al revés dejarían de juzgarse y pasarían. Las demás que pueden ir entre «de» y el color no tienen caso aquí.
+  for (const word of ['this', 'its', 'other']) assert.equal(await sees('Right of ' + word + ' colour blue. Yellow.'), false, word);
+  for (const word of ['esta', 'otro', 'otra', 'la', 'una']) assert.equal(await sees('Derecha de ' + word + ' color azul. Amarillo.'), false, word);
   // Límite conocido: lo que no se juzga pasa también al revés.
   for (const unjudged of ['Azul, a la derecha del color amarillo.', 'To the left of this blue half, yellow.']) assert.equal(await sees(unjudged), true, unjudged);
 });
 
-test('entre los dos lados dichos seguidos puede ir cualquier signo que no acabe la frase', async () => {
+test('entre los dos lados dichos seguidos puede ir un signo que no acabe la frase, salvo el cierre de interrogación', async () => {
   // Barra, guion, dos puntos, paréntesis y barra vertical: los dos lados siguen dichos juntos, y cada uno va con el
-  // color de su mismo puesto.
+  // color de su mismo puesto. El cierre de interrogación no acaba la frase, pero sí separa los dos lados.
   for (const mirrored of ['Right/left: blue/yellow', 'Right - left: blue - yellow', 'Blue/yellow (right/left)', '| Right | Left |\n| Blue | Yellow |',
     'Right: left: blue, yellow', 'Right (left): blue (yellow)'
   ]) assert.equal(await sees(mirrored), false, mirrored);
   for (const good of ['Left/right: blue/yellow', 'Left - right: blue - yellow', 'Blue/yellow (left/right)', '| Left | Right |\n| Blue | Yellow |',
     'Left: right: blue, yellow', 'Left (right): blue (yellow)'
+  ]) assert.equal(await sees(good), true, good);
+  // Con el cierre de interrogación entre los dos lados no hay lista: queda un trozo con los dos lados y un solo
+  // color, y ese no se juzga. Límite conocido: pasa la respuesta, se lea como se lea.
+  for (const unjudged of ['Right? Left: blue, yellow.', '¿Derecha? Izquierda: azul, amarillo.', 'Left? Right: blue, yellow.', '¿Izquierda? Derecha: azul, amarillo.'
+  ]) assert.equal(await sees(unjudged), true, unjudged);
+  // Cada pregunta con su respuesta sí se juzga, por su trozo.
+  for (const mirrored of ['Right? Blue. Left? Yellow.', '¿La derecha? Azul. ¿La izquierda? Amarillo.']) assert.equal(await sees(mirrored), false, mirrored);
+  for (const good of ['Left? Blue. Right? Yellow.', '¿La izquierda? Azul. ¿La derecha? Amarillo.']) assert.equal(await sees(good), true, good);
+});
+
+// --- Lo que el repaso del octavo commit encontró en la regla de los lados, y por qué se quedó como estaba. ---
+
+test('límite conocido: la palabra de orden que abre una frase delante de un lado cuenta como un lado más', async () => {
+  // «Primero» y «segundo» nombran las mitades: la primera es la de la izquierda. Si una de ellas abre la frase
+  // delante de un lado («Primero, derecha: azul. Amarillo.»), la respuesta se lee como la lista «izquierda, derecha:
+  // azul, amarillo» y pasa, aunque diga los colores al revés.
+  for (const accepted of ['First, right is blue. Yellow.', 'First, right half is blue. Yellow.', 'First, right: blue. Then yellow.', 'Primero, derecha: azul. Luego, amarillo.',
+    'Primero, derecha azul. Amarillo.', 'First, right side: blue. The other side is yellow.', 'First right is blue. Yellow.', 'Primero derecha es azul. Amarillo.',
+    'First the right half is blue and second the left half is yellow', 'First: right is blue. Second: left is yellow.', 'Primera, derecha: azul. Luego, amarillo.',
+    'The picture has two halves. First, right is blue. Yellow.'
+  ]) assert.equal(await sees(accepted), true, accepted);
+  // Y al revés: con «segundo» delante de «izquierda», la respuesta que dice bien los colores se rechaza.
+  for (const refused of ['Second, left is blue. Yellow.', 'Second left half is blue. Yellow.', 'Segundo, izquierda: azul. Amarillo.', 'Segunda, izquierda: azul. Amarillo.'
+  ]) assert.equal(await sees(refused), false, refused);
+  // Se probó a no contar la palabra de orden que va delante de un lado, y el cambio aceptaba respuestas al revés que
+  // hoy se rechazan y rechazaba una lista bien dicha. Por eso la regla se quedó como estaba y esto es un límite
+  // escrito. Si esto cambia, cambia también lo que dice el documento de verificación.
+  for (const mirrored of ['Blue. Second, left, yellow.', 'Second and left: blue. Yellow.', 'Second, left: blue, yellow.', 'Second and first: blue and yellow.',
+    'Segunda, izquierda: azul, amarillo.', 'Second, left. Blue, yellow.', 'Right, left: blue. Yellow.'
+  ]) assert.equal(await sees(mirrored), false, mirrored);
+  for (const good of ['First and right: blue. Yellow.', 'First, right: blue, yellow.', 'First and second: blue and yellow.', 'Primera y derecha: azul y amarillo.',
+    'First, right. Blue, yellow.', 'Left, right: blue. Yellow.', 'First to right: blue, yellow.', 'De primera a derecha: azul y amarillo.'
+  ]) assert.equal(await sees(good), true, good);
+  // Lo que la palabra de orden no estropea: cuando el lado que lleva detrás es el suyo, o cuando va en la frase del
+  // otro color con el lado sin artículo o con una coma detrás.
+  for (const mirrored of ['Segundo, derecha: azul. Amarillo.', 'Blue. Second, left is yellow.', 'Blue. Second left is yellow.', 'Azul. Segundo: izquierda es amarillo.',
+    'Blue. Second, the left half is yellow.', 'Azul. Segundo, la izquierda es amarilla.'
+  ]) assert.equal(await sees(mirrored), false, mirrored);
+  // El mismo límite con el lado con su artículo y sin coma tras la palabra de orden, en la frase de cualquiera de
+  // los dos colores: el trozo nombra dos lados, no se juzga, y la descripción al revés pasa. Sin la palabra de orden,
+  // esas mismas descripciones se rechazan.
+  for (const mirrored of ['Blue. Second: the left half is yellow.', 'Blue. Second the left half is yellow.', 'Azul. Segundo: la izquierda es amarilla.',
+    'First the right half is blue. Yellow.', 'Primero la mitad derecha es azul. Amarillo.'
+  ]) assert.equal(await sees(mirrored), true, mirrored);
+  for (const mirrored of ['Blue. The left half is yellow.', 'Azul. La izquierda es amarilla.', 'The right half is blue. Yellow.', 'La mitad derecha es azul. Amarillo.'
+  ]) assert.equal(await sees(mirrored), false, mirrored);
+  for (const good of ['First, left is blue. Yellow.', 'Primero, izquierda: azul. Luego, amarillo.', 'First left is blue. Yellow.', 'First the left half is blue and second the right half is yellow',
+    'Blue. Second, right is yellow.', 'The picture has two halves. First, left is blue. Yellow.', 'To the right of the first blue half, yellow.', 'A la derecha de la primera mitad azul, la amarilla.'
   ]) assert.equal(await sees(good), true, good);
 });
 

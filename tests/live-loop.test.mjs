@@ -3379,6 +3379,7 @@ const MIDWAY = 'Cambiaste de proveedor o de modelo a mitad de la instrucción, a
 const GUIDED = 'Los ajustes pasaron a «Solo guía» a mitad de la instrucción, así que desde ahí no toqué el ratón ni el teclado y la terminé aquí. Repite la instrucción para que te guíe sin tocar nada.';
 const toGuide = (rr) => { rr.config = Object.assign({}, rr.config, { mode: 'guide' }); };
 const toCodex = (rr) => { rr.config = Object.assign({}, rr.config, { provider: 'codex' }); };
+const toModel = (rr) => { rr.config = Object.assign({}, rr.config, { model: 'otro' }); };
 
 test('si la persona cambia de proveedor o de modelo a mitad de los pasos, la instrucción termina sin otra captura ni otra acción', async () => {
   // A un modelo local (la ventana pasa a decir «Solo guía»), a la otra suscripción o a otro modelo: en los tres casos.
@@ -4042,39 +4043,56 @@ test('si la instrucción se detuvo mientras el ejecutor contestaba, no se le añ
 // --- Lo que el repaso del séptimo commit encontró. ---
 
 test('con los ajustes cambiados no promete volver a mirar la pantalla: dice qué pasó con la acción y termina ahí', async () => {
-  for (const [flip, told] of [[toGuide, GUIDED], [toCodex, MIDWAY]]) {
-    const name = told === GUIDED ? 'guía' : 'proveedor';
+  // Las respuestas piden seguir (done: false), como pide el formato cuando una acción hay que comprobarla: si la
+  // instrucción no terminara ahí, habría otra captura y otra consulta.
+  for (const [flip, told, name] of [[toGuide, GUIDED, 'guía'], [toCodex, MIDWAY, 'proveedor'], [toModel, MIDWAY, 'modelo']]) {
     // Cambian durante la mirada de antes del clic, que encuentra cambiada esa zona de la pantalla.
-    const stale = rig({ replies: [reply('Clic', [click(500, 500)]), reply('Otra vez', [click(500, 500)])],
+    const stale = rig({ replies: [reply('Clic', [click(500, 500)], false), reply('Otra vez', [click(500, 500)])],
       onGlance: (rr) => { paint(rr.pixels, 500, 500, 6, 100); flip(rr); } });
     await stale.run();
     assert.deepEqual(stale.texts('notice'), ['La pantalla cambió justo donde iba «Clic», así que no lo hice.', told], name);
     assert.deepEqual([stale.frames, stale.prompts.length, stale.acts.length, stale.delays], [1, 1, 0, []], name);
+    assert.deepEqual(ends(stale), ['review'], name);
     // Cambian mientras el ejecutor contesta que no hizo la acción, o que la dejó a medias.
     for (const [code, count, action, said] of [
       ['own', 0, click(100, 100), 'No hice «Clic»: el punto cae sobre una ventana de AirPilot.'],
       ['focus', 0, click(100, 100), 'La ventana activa cambió antes de «Clic», así que no lo hice.'],
       ['focus', 1, type('uno'), 'La ventana activa cambió mientras hacía «Escribir «uno»» y lo dejé a medias.'],
-      ['self', 0, type('hola'), 'No envié «Escribir «hola»»: la ventana activa era la de AirPilot y las teclas habrían caído aquí.']]) {
-      const refused = rig({ replies: [reply('Hago', [action]), reply('Otra vez', [action])],
+      ['self', 0, type('hola'), 'No envié «Escribir «hola»»: la ventana activa era la de AirPilot y las teclas habrían caído aquí.'],
+      ['self', 1, type('uno'), 'La ventana activa pasó a ser la de AirPilot mientras hacía «Escribir «uno»» y lo dejé a medias: lo que faltaba habría caído aquí.']]) {
+      const refused = rig({ replies: [reply('Hago', [action], false), reply('Otra vez', [action])],
         onAct: (rr) => { flip(rr); return refusal(code, count); } });
       await refused.run();
       assert.deepEqual(refused.texts('notice'), [said, told], name + ' ' + code + ' ' + count);
       assert.deepEqual([refused.frames, refused.prompts.length, refused.acts.length, refused.delays], [1, 1, 1, []], name + ' ' + code + ' ' + count);
       assert.deepEqual(refused.texts('error'), [], name + ' ' + code + ' ' + count);
+      assert.deepEqual(ends(refused), ['review'], name + ' ' + code + ' ' + count);
     }
     // Cambian mientras se hace una acción que deja activa otra ventana, con más acciones detrás.
-    const after = rig({ replies: [reply('Muevo y escribo', [{ t: 'move', x: 500, y: 500 }, type('hola')]), reply('Sigo', [type('hola')])],
+    const after = rig({ replies: [reply('Muevo y escribo', [{ t: 'move', x: 500, y: 500 }, type('hola')], false), reply('Sigo', [type('hola')])],
       onAct: (rr) => { rr.front = 'W2'; flip(rr); } });
     await after.run();
     assert.deepEqual(after.texts('notice'), ['La ventana activa cambió después de «Mover el puntero», así que no hice lo que seguía.', told], name);
     assert.deepEqual([after.frames, after.prompts.length, after.acts.length, after.delays], [1, 1, 1, []], name);
+    assert.deepEqual(ends(after), ['review'], name);
   }
   // Sin ningún cambio se dice lo mismo que siempre, y se vuelve a mirar.
   const own = rig({ replies: [reply('Clic', [click(100, 100)]), reply('Fin')], onAct: (rr) => (rr.acts.length === 1 ? refusal('own') : undefined) });
   await own.run();
   assert.deepEqual(own.texts('notice'), ['No hice «Clic»: el punto cae sobre una ventana de AirPilot. Vuelvo a mirar la pantalla.']);
   assert.deepEqual([own.frames, own.prompts.length], [2, 2]);
+  // De un texto de varias líneas pudo llegar una parte antes de que la ventana activa pasara a ser la de AirPilot:
+  // entonces no se dice «no envié», sino que quedó a medias, que es lo que se le cuenta al modelo. Ese texto siempre
+  // lleva un permiso delante, y aquí no va el consejo de F8: si algo llegó, el botón del permiso no fue la causa.
+  // Vale igual con una parte hecha (el primer renglón) que con dos (el renglón y su Enter).
+  for (const count of [1, 2]) {
+    const partly = rig({ answers: ['allow'], replies: [reply('Escribo', [type('uno\ndos')], false), reply('Fin')],
+      onAct: (rr) => (rr.acts.length === 1 ? refusal('self', count) : undefined) });
+    await partly.run();
+    assert.deepEqual(partly.texts('notice'), ['La ventana activa pasó a ser la de AirPilot mientras hacía «Escribir «uno ⏎ dos»» y lo dejé a medias: lo que faltaba habría caído aquí. Vuelvo a mirar la pantalla.'], 'partes ' + count);
+    assert.match(partly.prompts[1], /Escribir «uno ⏎ dos»: a medias\. La ventana activa era la de AirPilot/, 'partes ' + count);
+    assert.deepEqual([partly.confirms.length, partly.frames, partly.prompts.length, partly.texts('error')], [1, 2, 2, []], 'partes ' + count);
+  }
   let shade = 60;
   const stale = rig({ replies: [reply('Clic', [click(500, 500)]), reply('Fin')], onGlance: (rr) => { if (rr.glances === 1) paint(rr.pixels, 500, 500, 6, shade += 40); } });
   await stale.run();
@@ -4125,6 +4143,13 @@ test('después de Detener no se añade ningún aviso ni error por la acción que
   await second.run();
   assert.deepEqual([second.reviewed, second.texts('notice'), second.texts('error')], [[false, true], [], []]);
   assert.equal(second.last(), 'stopped');
+  // Tampoco si ese segundo envío sí se hizo: no se mira la pantalla después ni se envía lo que seguía.
+  const made = rig({ answers: ['allow'], replies: [reply('Abro y escribo', [click(100, 100), type('más')], false), reply('Otra vez', [click(100, 100)])],
+    onAct: (rr, _actions, _expected, reviewed) => { if (!reviewed) return delicate('unknown'); rr.runner.stop(); rr.looked = [rr.glances, rr.order.length]; return undefined; } });
+  await made.run();
+  assert.deepEqual([made.reviewed, made.texts('notice'), made.texts('error')], [[false, true], [], []]);
+  assert.deepEqual([made.glances, made.order.length, made.frames, made.prompts.length], [made.looked[0], made.looked[1], 1, 1]);
+  assert.equal(made.last(), 'stopped');
 });
 
 test('de la respuesta que ya estaba pedida se dibuja lo que trae antes de su primera acción, y lo de después no', async () => {
@@ -4147,4 +4172,144 @@ test('de la respuesta que ya estaba pedida se dibuja lo que trae antes de su pri
   const calm = rig({ replies: [reply('Señalo, abro y anoto', between), reply('Fin')] });
   await calm.run();
   assert.deepEqual([layer(calm), panels(calm) > 0, calm.acts.length], [2, true, 1]);
+});
+
+// --- Lo que el repaso del octavo commit encontró, y lo que encontró el repaso de su primera corrección. ---
+
+// Lo que la persona lee, fuera del aviso de que su instrucción se sumó.
+const told = (r) => r.events.filter((e) => (e.type === 'notice' || e.type === 'error') && !/^Sumé tu instrucción/.test(e.text)).map((e) => e.type + ': ' + e.text);
+const join = (rr) => { rr.second = rr.runner.start('y ahora otra cosa'); };
+const settle = async (r) => { await r.run(); await r.second; if (r.third) await r.third; await r.runner.idle(); };
+// Lo que puede contestar el ejecutor, y la línea que se lee de cada cosa cuando se sumó una instrucción entretanto.
+const ANSWERS = [
+  ['fallo', click(100, 100), () => ({ ok: false, error: 'fallo.' }), 'error: No se pudo hacer «Clic»: fallo. Terminé esta instrucción.'],
+  ['own', click(100, 100), () => refusal('own'), 'notice: No hice «Clic»: el punto cae sobre una ventana de AirPilot.'],
+  ['focus', click(100, 100), () => refusal('focus'), 'notice: La ventana activa cambió antes de «Clic», así que no lo hice.'],
+  ['a medias', type('uno'), () => refusal('focus', 1), 'notice: La ventana activa cambió mientras hacía «Escribir «uno»» y lo dejé a medias.'],
+  ['self', type('hola'), () => refusal('self'), 'notice: No envié «Escribir «hola»»: la ventana activa era la de AirPilot y las teclas habrían caído aquí.'],
+  ['self a medias', type('uno'), () => refusal('self', 1), 'notice: La ventana activa pasó a ser la de AirPilot mientras hacía «Escribir «uno»» y lo dejé a medias: lo que faltaba habría caído aquí.'],
+  ['delicada', click(100, 100), () => delicate('unknown'), 'notice: No hice «Clic»: caería en una ventana delicada y no llegué a pedirte permiso.'],
+  // Con parte ya hecha no es «no llegué a pedirte permiso»: algo llegó al equipo, y se dice como el fallo que es.
+  ['delicada a medias', type('uno'), () => delicate('unknown', 1), 'error: No se pudo hacer «Escribir «uno»»: El ejecutor espera permiso. Terminé esta instrucción.'],
+  ['hecha', type('uno'), () => undefined, null]
+];
+
+test('si se le suma una instrucción mientras el ejecutor contesta, se lee en una línea qué pasó con la acción en curso y ese paso termina ahí', async () => {
+  // Sumar una instrucción interrumpe el paso, pero no es Detener: la persona sigue ahí y lee qué fue de la acción.
+  // Solo eso: sin la promesa de volver a mirar (la mirada que sigue es la de la instrucción sumada), sin tarjeta y
+  // sin ningún otro aviso del paso interrumpido. De la acción que sí se hizo no se dice nada.
+  for (const [name, action, answer, said] of ANSWERS) {
+    const r = rig({ replies: [reply('Hago', [action, type('más')], false), reply('Lo otro')],
+      onAct: (rr) => { join(rr); return answer(rr); }, onConfirm: () => 'allow' });
+    await settle(r);
+    assert.deepEqual(told(r), said ? [said] : [], name);
+    assert.equal(r.texts('notice').filter((text) => /^Sumé tu instrucción.*Interrumpí/.test(text)).length, 1, name);
+    // Lo que seguía en esa respuesta no se envía, no sale ninguna tarjeta y no se vuelve a mirar por esa acción.
+    assert.deepEqual([r.acts.length, r.confirms.length, r.glances], [1, 0, action.t === 'click' ? 1 : 0], name);
+    assert.deepEqual(ends(r), ['stopped', 'complete'], name); // y la instrucción sumada arranca y termina
+    assert.ok(r.prompts[1].includes('Instrucción de la persona: y ahora otra cosa'), name);
+  }
+  // Durante el segundo envío, el que sale después del sí a una ventana delicada, vale lo mismo.
+  for (const [name, answer, said] of [
+    ['fallo', () => ({ ok: false, error: 'fallo.' }), 'error: No se pudo hacer «Clic»: fallo. Terminé esta instrucción.'],
+    ['own', () => refusal('own'), 'notice: No hice «Clic»: el punto cae sobre una ventana de AirPilot.'],
+    ['focus', () => refusal('focus'), 'notice: La ventana activa cambió antes de «Clic», así que no lo hice.'],
+    ['review otra vez', () => delicate('unknown'), 'error: No se pudo hacer «Clic»: El ejecutor espera permiso. Terminé esta instrucción.'],
+    ['hecha', () => undefined, null]]) {
+    const r = rig({ answers: ['allow'], replies: [reply('Abro', [click(100, 100), type('más')], false), reply('Lo otro')],
+      onAct: (rr, _actions, _expected, reviewed) => { if (!reviewed) return delicate('unknown'); join(rr); rr.looked = rr.glances; return answer(rr); } });
+    await settle(r);
+    assert.deepEqual(told(r), said ? [said] : [], name);
+    assert.deepEqual([r.reviewed, r.confirms.length, r.glances - r.looked], [[false, true], 1, 0], name);
+    assert.deepEqual(ends(r), ['stopped', 'complete'], name);
+  }
+  // Si el permiso de esa acción se acababa de dar, la línea lleva también el consejo de darlo con F8.
+  const pressed = rig({ answers: ['allow'], replies: [reply('Abro Ejecutar', [key('win+r')], false), reply('Lo otro')],
+    onAct: (rr) => { join(rr); return refusal('self'); } });
+  await settle(pressed);
+  assert.deepEqual(told(pressed), ['notice: No envié «Tecla Win+R»: la ventana activa era la de AirPilot y las teclas habrían caído aquí. Si acabas de dar un permiso con el botón, la próxima vez dalo con F8: el botón deja activa esta ventana.']);
+  assert.deepEqual([pressed.confirms.length, pressed.acts.length], [1, 1]);
+  assert.deepEqual(ends(pressed), ['stopped', 'complete']);
+  // Y no lo lleva la del texto que quedó a medias, aunque también tuviera su permiso.
+  const typed = rig({ answers: ['allow'], replies: [reply('Escribo', [type('uno\ndos')], false), reply('Lo otro')],
+    onAct: (rr) => { join(rr); return refusal('self', 1); } });
+  await settle(typed);
+  assert.deepEqual(told(typed), ['notice: La ventana activa pasó a ser la de AirPilot mientras hacía «Escribir «uno ⏎ dos»» y lo dejé a medias: lo que faltaba habría caído aquí.']);
+  assert.deepEqual([typed.confirms.length, typed.acts.length], [1, 1]);
+  assert.deepEqual(ends(typed), ['stopped', 'complete']);
+});
+
+test('el paso al que se le sumó una instrucción no añade nada más: ni el aviso de los ajustes ni el de «dos veces seguidas»', async () => {
+  const bare = 'notice: No hice «Clic»: el punto cae sobre una ventana de AirPilot.';
+  // Con el proveedor, el modelo o el modo cambiados en ese mismo momento: de eso habla, si acaso, la instrucción sumada.
+  for (const [flip, name] of [[toGuide, 'guía'], [toCodex, 'proveedor'], [toModel, 'modelo']]) {
+    const r = rig({ replies: [reply('Hago', [click(100, 100), type('más')], false), reply('Lo otro')],
+      onAct: (rr) => { join(rr); flip(rr); return refusal('own'); } });
+    await settle(r);
+    assert.deepEqual(told(r).filter((line) => !/mientras tu instrucción esperaba/.test(line)), [bare], name);
+    assert.deepEqual([r.acts.length, r.confirms.length, r.glances], [1, 0, 1], name);
+    assert.deepEqual(ends(r), ['stopped', 'complete'], name);
+  }
+  // Tampoco en el segundo envío, el que sale después del sí a una ventana delicada.
+  for (const [flip, name] of [[toGuide, 'guía'], [toCodex, 'proveedor'], [toModel, 'modelo']]) {
+    const r = rig({ answers: ['allow'], replies: [reply('Abro', [click(100, 100), type('más')], false), reply('Lo otro')],
+      onAct: (rr, _actions, _expected, reviewed) => { if (!reviewed) return delicate('unknown'); join(rr); flip(rr); return refusal('own'); } });
+    await settle(r);
+    assert.deepEqual(told(r).filter((line) => !/mientras tu instrucción esperaba/.test(line)), [bare], 'segundo envío, ' + name);
+    assert.deepEqual([r.reviewed, r.confirms.length], [[false, true], 1], 'segundo envío, ' + name);
+    assert.deepEqual(ends(r), ['stopped', 'complete'], 'segundo envío, ' + name);
+  }
+  // En el segundo paso seguido sin actuar: el primero promete volver a mirar, el interrumpido solo dice qué pasó.
+  for (const [code, first, second] of [
+    ['own', 'notice: No hice «Clic»: el punto cae sobre una ventana de AirPilot. Vuelvo a mirar la pantalla.', bare],
+    ['focus', 'notice: La ventana activa cambió antes de «Clic», así que no lo hice. Vuelvo a mirar la pantalla.', 'notice: La ventana activa cambió antes de «Clic», así que no lo hice.']]) {
+    const twice = rig({ replies: [reply('a', [click(100, 100)], false), reply('b', [click(100, 100)], false), reply('Lo otro')],
+      onAct: (rr) => { if (rr.acts.length === 2) join(rr); return refusal(code); } });
+    await settle(twice);
+    assert.deepEqual(told(twice), [first, second], code);
+    assert.deepEqual([twice.acts.length, twice.frames, twice.prompts.length], [2, 3, 3], code); // la tercera captura es de la sumada
+    assert.deepEqual(ends(twice), ['stopped', 'complete'], code);
+  }
+});
+
+test('si después de sumar una instrucción la persona lo detiene todo mientras el ejecutor contesta, vale lo de Detener: de la acción no se dice nada', async () => {
+  const about = (r) => told(r).filter((line) => /«(Clic|Escribir)/.test(line)); // lo que nombra la acción en curso
+  const halts = [['Detener', (rr) => rr.runner.stop()], ['«detente»', (rr) => { rr.third = rr.runner.start('detente'); }]];
+  for (const [how, halt] of halts) {
+    for (const [name, action, answer] of ANSWERS) {
+      const r = rig({ replies: [reply('Hago', [action, type('más')], false), reply('Lo otro')],
+        onAct: (rr) => { join(rr); halt(rr); return answer(rr); }, onConfirm: () => 'allow' });
+      await settle(r);
+      assert.deepEqual(about(r), [], how + ' ' + name);
+      assert.deepEqual(r.texts('error'), [], how + ' ' + name);
+      // Tampoco arranca la instrucción sumada: ni otra captura, ni otra consulta, ni tarjeta, ni otra mirada.
+      assert.deepEqual([r.acts.length, r.frames, r.prompts.length, r.confirms.length, r.glances], [1, 1, 1, 0, action.t === 'click' ? 1 : 0], how + ' ' + name);
+      assert.deepEqual(ends(r), ['stopped'], how + ' ' + name);
+    }
+    // También en el segundo envío, el que sigue al sí de una ventana delicada.
+    for (const [name, answer] of [['fallo', () => ({ ok: false, error: 'fallo.' })], ['own', () => refusal('own')], ['hecha', () => undefined]]) {
+      const r = rig({ answers: ['allow'], replies: [reply('Abro', [click(100, 100), type('más')], false), reply('Lo otro')],
+        onAct: (rr, _actions, _expected, reviewed) => { if (!reviewed) return delicate('unknown'); join(rr); halt(rr); rr.looked = rr.glances; return answer(rr); } });
+      await settle(r);
+      assert.deepEqual([about(r), r.texts('error')], [[], []], how + ' segundo envío ' + name);
+      assert.deepEqual([r.reviewed, r.frames, r.prompts.length, r.glances - r.looked], [[false, true], 1, 1, 0], how + ' segundo envío ' + name);
+      assert.deepEqual(ends(r), ['stopped'], how + ' segundo envío ' + name);
+    }
+  }
+});
+
+test('detener en la pausa entre dos pasos no empieza el paso siguiente: ni lee la ventana activa ni pregunta por el tope', async () => {
+  // Con una consulta gastada de un tope de dos al día, el paso siguiente empezaría preguntando por la mitad del tope.
+  const r = rig({ limits: { perHour: 40, perDay: 2 }, replies: [reply('Hago', [type('uno')], false), reply('Fin')],
+    onDelay: (rr, ms) => { if (ms === 150) rr.runner.stop(); }, onConfirm: () => 'allow' });
+  await r.run();
+  assert.deepEqual(r.delays, [150]);
+  assert.deepEqual([r.order.filter((what) => what === 'look').length, r.confirms.length, r.frames, r.prompts.length], [1, 0, 1, 1]);
+  assert.deepEqual([r.texts('notice'), r.texts('error')], [[], []]);
+  assert.equal(r.last(), 'stopped');
+  // Y sin tope cerca, tampoco vuelve a leer la ventana activa.
+  const plain = rig({ replies: [reply('Hago', [type('uno')], false), reply('Fin')], onDelay: (rr, ms) => { if (ms === 150) rr.runner.stop(); } });
+  await plain.run();
+  assert.deepEqual([plain.order.filter((what) => what === 'look').length, plain.frames, plain.prompts.length], [1, 1, 1]);
+  assert.equal(plain.last(), 'stopped');
 });
