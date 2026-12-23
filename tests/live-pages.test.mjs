@@ -198,6 +198,71 @@ test('la ventana refleja el modo que cambió una orden escrita y distingue «det
   assert.match(main, /setMode: \(mode\) => \{ saveConfig\(\{ mode: mode \}\); send\(\{ type: 'mode', mode: config\.mode \}\); \}/);
 });
 
+// La política de contenido que declara una página: qué puede cargar de cada clase, por directiva.
+function policy(html) {
+  const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html);
+  if (!meta) return null;
+  const rules = {};
+  for (const part of meta[1].split(';')) {
+    const words = part.trim().split(/\s+/).filter(Boolean);
+    if (words.length) rules[words[0]] = words.slice(1);
+  }
+  return rules;
+}
+
+// Lo que una página con esa política no puede llevar, porque no correría o no cargaría.
+function assertFitsPolicy(html, name) {
+  // Todo guion viene de un archivo propio: uno escrito dentro de la página no correría.
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.ok(scripts.length >= 1, name);
+  for (const [, attributes, body] of scripts) {
+    assert.match(attributes, /^\ssrc="[\w.-]+\.js"$/, name);
+    assert.equal(body.trim(), '', name);
+  }
+  // Ningún manejador escrito en una etiqueta: tampoco correría.
+  assert.doesNotMatch(html, /<[^>]+\son[a-z]+\s*=/i, name);
+  // Nada que traer de otro sitio: ni hojas de estilo, ni fuentes, ni imágenes por dirección.
+  assert.doesNotMatch(html, /<link\b|@import|@font-face|url\(/i, name);
+  assert.doesNotMatch(html, /<img\b[^>]*\ssrc=/i, name);
+}
+
+// La política va antes que cualquier estilo o guion, para que los cubra a todos.
+function assertPolicyComesFirst(html, name) {
+  assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<style'), name);
+  assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<script'), name);
+}
+
+test('la ventana de Live solo admite su propio guion, sus estilos y la captura que le llega como datos', () => {
+  assert.deepEqual(policy(page), {
+    'default-src': ["'none'"],
+    'script-src': ["'self'"],
+    'style-src': ["'unsafe-inline'"],
+    'img-src': ['data:']
+  });
+  assertPolicyComesFirst(page, 'live.html');
+});
+
+test('la política de la ventana de Live no deja sin efecto nada de lo que la página usa', () => {
+  assertFitsPolicy(page, 'live.html');
+  // La única imagen es la captura, que la ventana pone como datos.
+  assert.deepEqual(all(renderer, /\.src = ('[^']*')/g), ["'data:image/jpeg;base64,'"]);
+});
+
+test('la capa solo admite su propio guion y sus estilos', () => {
+  assert.deepEqual(policy(layerPage), {
+    'default-src': ["'none'"],
+    'script-src': ["'self'"],
+    'style-src': ["'unsafe-inline'"]
+  });
+  assertPolicyComesFirst(layerPage, 'overlay.html');
+});
+
+test('la política de la capa no deja sin efecto nada de lo que la página usa', () => {
+  assertFitsPolicy(layerPage, 'overlay.html');
+  // La capa dibuja en su lienzo y escribe texto: no pone ninguna imagen.
+  assert.doesNotMatch(layerCode, /\.src\s*=|drawImage|new Image/);
+});
+
 test('cada guion que carga una página va en el instalador y la comprobación del paquete lo exige', () => {
   // Un guion que falte en el instalador deja su página en blanco, y eso solo se vería en el equipo de la persona.
   const packed = JSON.parse(read('package.json')).build.files;
