@@ -369,8 +369,9 @@ function open(context) {
       spellcheck: false
     }
   });
-  // Antes de cargar nada: la ventana muestra solo su página.
+  // Antes de cargar nada: la ventana y la capa muestran solo su página y no reciben permisos web.
   guard.seal(liveWin);
+  guard.denyPermissions(liveWin.webContents.session);
   liveWin.loadFile(path.join(__dirname, 'live.html'));
   liveWin.on('closed', () => {
     liveWin = null;

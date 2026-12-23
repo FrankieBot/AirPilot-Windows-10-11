@@ -105,6 +105,20 @@ test('la ventana se mira en cada orden: una vez cerrada ya no se atiende ninguna
   assert.equal(handler(event), null);
 });
 
+test('niega cualquier permiso web que pida o consulte una página', () => {
+  const session = { request: null, check: null };
+  session.setPermissionRequestHandler = (handler) => { session.request = handler; };
+  session.setPermissionCheckHandler = (handler) => { session.check = handler; };
+  guard.denyPermissions(session);
+  for (const permission of ['media', 'geolocation', 'notifications', 'clipboard-read', 'display-capture', 'openExternal', 'fullscreen', 'unknown']) {
+    const answers = [];
+    session.request({}, permission, (granted) => answers.push(granted), {});
+    assert.deepEqual(answers, [false], permission);
+    assert.equal(session.check({}, permission, 'file://', {}), false, permission);
+    assert.equal(session.check(null, permission, '', {}), false, permission + ' sin página');
+  }
+});
+
 // El arranque de la aplicación (main.js) con un Electron de mentira: anota, en orden, lo que pide.
 let stage = null;
 const loadModule = Module._load;

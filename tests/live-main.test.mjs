@@ -93,8 +93,11 @@ function boot(t, options = {}) {
     tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
     pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
     displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: [],
-    power: {} // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
+    power: {}, // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
+    session: { request: null, check: null } // lo que Live responde cuando una página pide o consulta un permiso web
   };
+  r.session.setPermissionRequestHandler = (handler) => { r.session.request = handler; };
+  r.session.setPermissionCheckHandler = (handler) => { r.session.check = handler; };
 
   class FakeWindow {
     constructor(config) {
@@ -111,6 +114,7 @@ function boot(t, options = {}) {
         send: (channel, data) => this.sent.push({ channel: channel, data: data }),
         once: () => {},
         mainFrame: { of: this }, // el marco principal de su página: un objeto por ventana, como en Electron
+        session: r.session,
         setWindowOpenHandler: (handler) => { this.guards.opener = handler; },
         on: (name, listener) => { this.guards.navigation[name] = listener; }
       };
@@ -280,6 +284,18 @@ test('el corrector ortográfico queda apagado en la ventana y en la capa', async
   const r = boot(t);
   assert.equal(r.panel.config.webPreferences.spellcheck, false);
   assert.equal(r.overlay.config.webPreferences.spellcheck, false);
+});
+
+test('Live niega a sus páginas cualquier permiso web', async (t) => {
+  const r = boot(t);
+  assert.equal(typeof r.session.request, 'function');
+  assert.equal(typeof r.session.check, 'function');
+  for (const permission of ['media', 'display-capture', 'clipboard-read', 'openExternal']) {
+    const answers = [];
+    r.session.request(r.panel.webContents, permission, (granted) => answers.push(granted), {});
+    assert.deepEqual(answers, [false], permission);
+    assert.equal(r.session.check(r.panel.webContents, permission, 'file://', {}), false, permission);
+  }
 });
 
 // Lo que cada orden recibiría de la ventana de Live. Una orden nueva tiene que sumar aquí su caso.
