@@ -255,6 +255,14 @@ test('el puente de la capa le entrega a la página lo que envía el proceso prin
   }
 });
 
+test('los botones de la ventana dicen lo que hacen ahora con los paneles, la observación y la conversación', () => {
+  const title = (id) => (new RegExp('<button id="' + id + '"[^>]*\\stitle="([^"]*)"').exec(page) || [])[1] || '';
+  assert.match(title('clear'), /marcas y paneles/);
+  assert.match(title('clear'), /observando, también deja de mirar/);
+  assert.match(title('stop'), /mientras observa, Esc solo con esta ventana al frente/);
+  assert.match(title('send'), /se suma a la conversación/);
+});
+
 // Lo que queda dibujado en la capa después de cada envío: aquí el script de la página se ejecuta de verdad.
 const NOTE = { id: 'criterio', title: 'CRITERIO EDITORIAL', text: 'Primera noticia', kind: 'text' };
 const SOUND = { id: 'sonido', title: 'LIVE · DEMO', text: '', kind: 'bars' };
