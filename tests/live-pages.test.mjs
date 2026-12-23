@@ -18,7 +18,10 @@ const page = read('live.html');
 const renderer = read('live_renderer.js');
 const bridge = read('live_preload.js');
 const main = read('live_main.js');
-const layer = read('overlay.html');
+// La capa: su página, su guion y, para lo que da igual dónde esté escrito, las dos cosas juntas.
+const layerPage = read('overlay.html');
+const layerCode = read('overlay_renderer.js');
+const layer = layerPage + '\n' + layerCode;
 const layerBridge = read('overlay_preload.js');
 
 const ids = (html) => all(html, /\sid="([^"]+)"/g);
@@ -72,13 +75,13 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((res
 
 /** La capa en marcha: devuelve sus elementos y lo que el proceso principal le enviaría por cada canal. */
 function stageLayer() {
-  const document = fakeDocument(layer);
+  const document = fakeDocument(layerPage);
   const feed = {};
   const window = {
     innerWidth: 1000, innerHeight: 1000, addEventListener() {},
     overlayApi: { onShapes: (cb) => { feed.shapes = cb; }, onPanels: (cb) => { feed.panels = cb; }, onPrompt: (cb) => { feed.prompt = cb; } }
   };
-  vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(layer)[1], Object.assign({ window: window, document: document }, timers));
+  vm.runInNewContext(layerCode, Object.assign({ window: window, document: document }, timers));
   return { part: (id) => document.nodes.get(id), feed: feed };
 }
 
@@ -150,7 +153,7 @@ test('la capa solo usa funciones que su puente expone y elementos que tiene', ()
 });
 
 test('el texto del modelo nunca se escribe como HTML', () => {
-  for (const [name, text] of [['live_renderer.js', renderer], ['overlay.html', layer], ['live.html', page]]) {
+  for (const [name, text] of [['live_renderer.js', renderer], ['overlay.html y overlay_renderer.js', layer], ['live.html', page]]) {
     assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
   }
 });
@@ -193,6 +196,85 @@ test('la ventana refleja el modo que cambió una orden escrita y distingue «det
   assert.match(renderer, /ev\.type === 'mode'\) \{ \$\('#mode'\)\.value = ev\.mode === 'guide' \? 'guide' : 'act'; \}/);
   assert.match(renderer, /res\.order === 'stop' \? 'Detenido' : 'Listo'/);
   assert.match(main, /setMode: \(mode\) => \{ saveConfig\(\{ mode: mode \}\); send\(\{ type: 'mode', mode: config\.mode \}\); \}/);
+});
+
+// La política de contenido que declara una página: qué puede cargar de cada clase, por directiva.
+function policy(html) {
+  const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html);
+  if (!meta) return null;
+  const rules = {};
+  for (const part of meta[1].split(';')) {
+    const words = part.trim().split(/\s+/).filter(Boolean);
+    if (words.length) rules[words[0]] = words.slice(1);
+  }
+  return rules;
+}
+
+// Lo que una página con esa política no puede llevar, porque no correría o no cargaría.
+function assertFitsPolicy(html, name) {
+  // Todo guion viene de un archivo propio: uno escrito dentro de la página no correría.
+  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.ok(scripts.length >= 1, name);
+  for (const [, attributes, body] of scripts) {
+    assert.match(attributes, /^\ssrc="[\w.-]+\.js"$/, name);
+    assert.equal(body.trim(), '', name);
+  }
+  // Ningún manejador escrito en una etiqueta: tampoco correría.
+  assert.doesNotMatch(html, /<[^>]+\son[a-z]+\s*=/i, name);
+  // Nada que traer de otro sitio: ni hojas de estilo, ni fuentes, ni imágenes por dirección.
+  assert.doesNotMatch(html, /<link\b|@import|@font-face|url\(/i, name);
+  assert.doesNotMatch(html, /<img\b[^>]*\ssrc=/i, name);
+}
+
+// La política va antes que cualquier estilo o guion, para que los cubra a todos.
+function assertPolicyComesFirst(html, name) {
+  assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<style'), name);
+  assert.ok(html.indexOf('Content-Security-Policy') < html.indexOf('<script'), name);
+}
+
+test('la ventana de Live solo admite su propio guion, sus estilos y la captura que le llega como datos', () => {
+  assert.deepEqual(policy(page), {
+    'default-src': ["'none'"],
+    'script-src': ["'self'"],
+    'style-src': ["'unsafe-inline'"],
+    'img-src': ['data:']
+  });
+  assertPolicyComesFirst(page, 'live.html');
+});
+
+test('la política de la ventana de Live no deja sin efecto nada de lo que la página usa', () => {
+  assertFitsPolicy(page, 'live.html');
+  // La única imagen es la captura, que la ventana pone como datos.
+  assert.deepEqual(all(renderer, /\.src = ('[^']*')/g), ["'data:image/jpeg;base64,'"]);
+});
+
+test('la capa solo admite su propio guion y sus estilos', () => {
+  assert.deepEqual(policy(layerPage), {
+    'default-src': ["'none'"],
+    'script-src': ["'self'"],
+    'style-src': ["'unsafe-inline'"]
+  });
+  assertPolicyComesFirst(layerPage, 'overlay.html');
+});
+
+test('la política de la capa no deja sin efecto nada de lo que la página usa', () => {
+  assertFitsPolicy(layerPage, 'overlay.html');
+  // La capa dibuja en su lienzo y escribe texto: no pone ninguna imagen.
+  assert.doesNotMatch(layerCode, /\.src\s*=|drawImage|new Image/);
+});
+
+test('cada guion que carga una página va en el instalador y la comprobación del paquete lo exige', () => {
+  // Un guion que falte en el instalador deja su página en blanco, y eso solo se vería en el equipo de la persona.
+  const packed = JSON.parse(read('package.json')).build.files;
+  const checker = read('scripts/verify-package.cjs');
+  for (const name of ['launcher.html', 'live.html', 'overlay.html']) {
+    const scripts = all(read(name), /<script\b[^>]*\ssrc="([^"]+)"/g);
+    assert.ok(scripts.length >= 1, name + ' no carga ningún guion propio');
+    for (const script of scripts) {
+      assert.ok(packed.includes(script), script + ' falta en los archivos del instalador');
+      assert.ok(checker.includes("'" + script + "'"), script + ' falta en la comprobación del paquete');
+    }
+  }
 });
 
 test('la comprobación del paquete exige por nombre cada módulo de Live que existe', () => {

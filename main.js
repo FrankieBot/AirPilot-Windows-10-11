@@ -3,7 +3,7 @@
  * AirPilot — 3AiS Co. (Windows 10/11)
  * Lanzador: AirPilot Live (nuevo, visión continua + acciones) o AirPilot Clásico (app original).
  */
-const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
@@ -112,6 +112,13 @@ function liveContext() {
   return { backendDir: backendDir, pythonExe: pythonExe, backendEnv: backendEnv };
 }
 
+// La aplicación instalada no lleva el menú por defecto de Electron ni sus atajos de teclado: ninguna
+// ventana de AirPilot los usa. En desarrollo se queda. Si Electron no deja quitarlo, la aplicación abre igual.
+function dropDefaultMenu() {
+  if (!app.isPackaged) return;
+  try { Menu.setApplicationMenu(null); } catch { /* se queda el menú por defecto */ }
+}
+
 function isLauncher(event) {
   return Boolean(launcher && !launcher.isDestroyed() && event.sender === launcher.webContents &&
     event.senderFrame === launcher.webContents.mainFrame);
@@ -171,6 +178,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', () => { /* ya está abierta */ });
   app.whenReady().then(() => {
+    dropDefaultMenu();
     startUpdates();
     const args = process.argv.slice(1);
     if (args.includes('--live')) {
