@@ -16,6 +16,7 @@ const { createConfirm, CONFIRM_KEY } = require('./lib/live_confirm');
 const liveConfig = require('./lib/live_config');
 const screens = require('./lib/live_screens');
 const shield = require('./lib/live_shield');
+const guard = require('./lib/live_guard');
 const voice = require('./lib/voice');
 
 const STOP_KEY = 'Escape';
@@ -106,9 +107,11 @@ function createOverlay() {
     webPreferences: {
       preload: path.join(__dirname, 'overlay_preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      spellcheck: false
     }
   });
+  guard.seal(overlayWin);
   overlayWin.setIgnoreMouseEvents(true);
   overlayWin.setAlwaysOnTop(true, 'screen-saver');
   overlayWin.loadFile(path.join(__dirname, 'overlay.html'));
@@ -314,23 +317,26 @@ async function checkMicrophone() {
   return { ok: true, warning: voice.checkWarning(result, config.voiceLanguage) };
 }
 
+// Una orden de Live solo se atiende si la envía la ventana de Live; a cualquier otro remitente se le responde null.
+const own = (handler) => guard.only(() => liveWin, handler);
+
 let ipcReady = false;
 function registerIpc() {
   if (ipcReady) return;
   ipcReady = true;
-  ipcMain.handle('live:getConfig', () => loadConfig());
-  ipcMain.handle('live:setConfig', (_e, patch) => saveConfig(patch));
-  ipcMain.handle('live:start', (_e, instruction) => {
+  ipcMain.handle('live:getConfig', own(() => loadConfig()));
+  ipcMain.handle('live:setConfig', own((_e, patch) => saveConfig(patch)));
+  ipcMain.handle('live:start', own((_e, instruction) => {
     shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
     return runner.start(instruction);
-  });
-  ipcMain.handle('live:stop', () => { stopLoop(); return { ok: true }; });
-  ipcMain.handle('live:clear', () => { runner.clear(); return { ok: true }; });
-  ipcMain.handle('live:confirm', (_e, reply) => ({ ok: Boolean(reply && typeof reply === 'object' && confirm.answer(reply.id, reply.allow === true)) }));
-  ipcMain.handle('live:usage', () => budget.usage());
-  ipcMain.handle('live:voice', () => dictate());
-  ipcMain.handle('live:voiceCheck', () => checkMicrophone());
-  ipcMain.handle('live:screens', () => screens.panel(allScreens(), config.screen));
+  }));
+  ipcMain.handle('live:stop', own(() => { stopLoop(); return { ok: true }; }));
+  ipcMain.handle('live:clear', own(() => { runner.clear(); return { ok: true }; }));
+  ipcMain.handle('live:confirm', own((_e, reply) => ({ ok: Boolean(reply && typeof reply === 'object' && confirm.answer(reply.id, reply.allow === true)) })));
+  ipcMain.handle('live:usage', own(() => budget.usage()));
+  ipcMain.handle('live:voice', own(() => dictate()));
+  ipcMain.handle('live:voiceCheck', own(() => checkMicrophone()));
+  ipcMain.handle('live:screens', own(() => screens.panel(allScreens(), config.screen)));
   if (typeof screen.on === 'function') {
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
   }
@@ -359,9 +365,12 @@ function open(context) {
     webPreferences: {
       preload: path.join(__dirname, 'live_preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      spellcheck: false
     }
   });
+  // Antes de cargar nada: la ventana muestra solo su página.
+  guard.seal(liveWin);
   liveWin.loadFile(path.join(__dirname, 'live.html'));
   liveWin.on('closed', () => {
     liveWin = null;
