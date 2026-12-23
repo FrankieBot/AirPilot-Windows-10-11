@@ -35,6 +35,7 @@ function rig(options = {}) {
   const r = {
     events: [], acts: [], prompts: [], frames: 0, confirms: [], shapes: [], panels: [], delays: [], armed: 0, disarmed: 0,
     requests: [], held: [], // cada consulta entera, y si la tecla Esc estaba reservada al hacerla
+    checks: [], // cada comprobación del proveedor antes de empezar
     pixels: blank(), glances: 0, // lo que hay en la pantalla ficticia y cuántas veces se volvió a mirar
     // La ventana activa, con el nombre opaco que le da el ejecutor. `order` anota en qué orden se mira, se captura y se actúa.
     front: options.front === undefined ? 'W1' : options.front, expects: [], order: [], reviewed: [],
@@ -46,7 +47,11 @@ function rig(options = {}) {
   r.budget = createBudget({ now: () => r.clock, read: () => null, write: () => {}, limits: () => options.limits || { perHour: 40, perDay: 200 } });
   r.runner = createRunner({
     config: () => r.config,
-    sessionStatus: async () => (options.session === undefined ? { plan: 'max' } : options.session),
+    sessionStatus: async (provider, check) => {
+      r.checks.push({ provider: provider, check: check });
+      if (options.onStatus) return options.onStatus(r, provider, check);
+      return options.session === undefined ? { plan: 'max' } : options.session;
+    },
     ask: async (request) => {
       r.prompts.push(request.prompt);
       r.requests.push(request);
@@ -3054,4 +3059,196 @@ test('un bloqueo del equipo mientras se atiende la instrucción que se sumó inv
     assert.deepEqual(ends(r), ['joined', 'complete'], String(index));
     assert.equal(r.texts('notice').filter((text) => /^El equipo se bloqueó o se suspendió mientras atendía la instrucción que sumaste/.test(text)).length, 1, String(index));
   }
+});
+
+// --- Modelos locales: un servidor de modelos en el propio equipo (Ollama, LM Studio o el puerto 8080). Aquí el
+// proveedor es el doble de siempre: lo que se prueba es qué hace el bucle cuando el proveedor elegido es local. ---
+const QWEN = 'qwen3-vl:4b-instruct';
+const onDevice = (options) => rig(Object.assign({}, options, { config: Object.assign({ provider: 'ollama', model: QWEN, mode: 'guide' }, options && options.config) }));
+const mark = (x, y) => ({ t: 'annotate', shape: 'circle', x: x, y: y });
+const drawn = (r) => r.shapes.filter((list) => list.length > 0);
+const UNMEASURED = /no están medidas/;
+
+test('con un modelo local comprueba el servidor con el modelo escrito, y lo dice con su nombre', async () => {
+  const r = onDevice({ replies: [reply('Listo')] });
+  await r.run();
+  assert.equal(r.checks.length, 1);
+  assert.equal(r.checks[0].provider, 'ollama');
+  assert.equal(r.checks[0].check.model, QWEN);
+  assert.ok(r.checks[0].check.signal instanceof AbortSignal);
+  assert.deepEqual(r.texts('status').filter((text) => /Ollama|sesión/.test(text)), ['Comprobando el modelo local en Ollama…', 'Ollama pensando…']);
+  assert.equal(r.requests[0].provider, 'ollama');
+  assert.equal(r.requests[0].model, QWEN);
+  // Un modelo local puede tardar en cargar: tiene más plazo que una suscripción.
+  assert.equal(r.requests[0].timeoutMs, 300000);
+  const cloud = rig({ replies: [reply('Listo')] });
+  await cloud.run();
+  assert.deepEqual(cloud.texts('status').filter((text) => /Claude|sesión/.test(text)), ['Revisando sesión de Claude Code…', 'Claude Code pensando…']);
+  assert.equal(cloud.requests[0].timeoutMs, 120000);
+});
+
+test('si el servidor local no pasa la comprobación, la instrucción termina con el motivo y no captura ni consulta', async () => {
+  const why = 'Ollama no respondió en 127.0.0.1:11434. Comprueba que el programa esté abierto en este equipo. No consulté a ningún otro proveedor.';
+  const r = onDevice({ replies: [reply('x')], onStatus: () => { throw new Error(why); } });
+  await r.run();
+  assert.deepEqual(r.texts('error'), [why]);
+  assert.deepEqual([r.frames, r.prompts.length, r.checks.length], [0, 0, 1]);
+  assert.deepEqual(r.checks.map((check) => check.provider), ['ollama']); // no prueba con otro
+  assert.deepEqual(r.events.at(-1), { type: 'done', outcome: 'review' });
+  const silent = onDevice({ session: null, replies: [reply('x')] });
+  await silent.run();
+  assert.deepEqual(silent.texts('error'), ['No se confirmó el modelo local en Ollama.']);
+  assert.equal(silent.prompts.length, 0);
+});
+
+test('si la consulta a un modelo local falla, termina con el motivo, sin reintentar ni cambiar de proveedor', async () => {
+  const why = 'Ollama rechazó la consulta (código 500). Revisa que el modelo esté disponible y acepte imágenes. No reintenté.';
+  const r = onDevice({ replies: [reply('nunca')], onAsk: () => { throw new Error(why); } });
+  await r.run();
+  assert.deepEqual(r.texts('error'), [why]);
+  assert.deepEqual(r.requests.map((request) => request.provider), ['ollama']);
+  assert.equal(r.checks.length, 1);
+  assert.deepEqual(r.texts('say'), []);
+});
+
+test('un modelo local solo guía, aunque los ajustes digan Actuar y no haya tecla de parada', async () => {
+  const r = rig({ stopKey: false, config: { provider: 'studio', model: 'qwen/qwen3-vl-8b', mode: 'act' },
+    replies: [reply('El botón está aquí', [click(10, 10), { t: 'type', text: 'x' }, mark(10, 10)])] });
+  await r.run();
+  assert.equal(r.acts.length, 0);
+  assert.deepEqual(r.order.filter((step) => step !== 'capture'), []); // ni actúa ni lee la ventana activa
+  assert.match(r.prompts[0], /SOLO GUÍA/);
+  assert.equal(drawn(r).length, 1);
+  assert.deepEqual(r.texts('notice').filter((text) => /solo guía/.test(text)),
+    ['Un modelo local solo guía: indico en pantalla y no toco el ratón ni el teclado, aunque el modo diga «Actuar».']);
+  const trace = r.events.find((event) => event.type === 'trace');
+  assert.equal(trace.mode, 'guide');
+  assert.match(trace.text, /consulta a qwen\/qwen3-vl-8b \(modelo local en LM Studio, lo pedido\)/);
+  assert.match(trace.text, /Solo guía no envía ninguna/);
+  // En Solo guía de verdad, ese aviso sobra.
+  const told = onDevice({ replies: [reply('Listo')] });
+  await told.run();
+  assert.deepEqual(told.texts('notice').filter((text) => /solo guía/.test(text)), []);
+});
+
+test('las consultas a un modelo local cuentan en su propio tope y se informan como locales', async () => {
+  const r = onDevice({ replies: [reply('a', [], false), reply('b')] });
+  await r.run();
+  assert.equal(r.budget.local.usage().day.used, 2);
+  assert.equal(r.budget.usage().day.used, 0);
+  const usage = r.events.filter((event) => event.type === 'usage');
+  assert.deepEqual(usage.map((event) => event.scope), ['local', 'local']);
+  assert.deepEqual(usage[1].day, { used: 2, limit: 200 });
+  const cloud = rig({ replies: [reply('a')] });
+  await cloud.run();
+  assert.ok(!('scope' in cloud.events.find((event) => event.type === 'usage')));
+  assert.equal(cloud.budget.local.usage().day.used, 0);
+});
+
+test('con el tope local agotado no captura ni consulta, y el de la suscripción sigue libre', async () => {
+  const r = onDevice({ limits: { perHour: 1, perDay: 50 }, replies: [reply('a', [], false), reply('b')] });
+  await r.run();
+  assert.deepEqual([r.frames, r.prompts.length], [1, 1]);
+  assert.match(r.texts('error')[0], /^Llegaste a tu tope de 1 consultas locales por hora\./);
+  assert.equal(r.budget.check().ok, true);
+  // Y al revés: agotar el de la suscripción no detiene a un modelo local.
+  const other = onDevice({ limits: { perHour: 1, perDay: 50 }, replies: [reply('a')] });
+  other.budget.record();
+  await other.run();
+  assert.equal(other.prompts.length, 1);
+  assert.deepEqual(other.texts('error'), []);
+});
+
+test('la mitad del tope local se pregunta como consultas locales', async () => {
+  const r = onDevice({ limits: { perHour: 100, perDay: 2 }, answers: ['allow'], replies: [reply('a', [], false), reply('b')] });
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.confirms[0].kind, 'budget');
+  assert.equal(r.confirms[0].title, 'Vas por la mitad de tu tope diario de consultas locales');
+  assert.equal(r.confirms[0].reason, 'Llevas 1 de 2 consultas locales en las últimas 24 horas. ¿Sigo consultando?');
+  assert.equal(r.budget.local.needsHalfCheck(), false);
+  assert.equal(r.budget.needsHalfCheck(), false);
+});
+
+test('si una respuesta local no usa la escala de 0 a 1000, sus marcas no se dibujan y se dice por qué', async () => {
+  const r = onDevice({ config: { model: 'llava:13b' }, replies: [
+    reply('Mira arriba', [mark(640, 360), mark(1180, 700), panel('notas', { text: 'Uno', x: 40, y: 60, w: 300 })], false),
+    reply('Listo', [mark(0.4, 0.5)])
+  ] });
+  await r.run();
+  assert.deepEqual(drawn(r), []); // ni la que parecía válida: toda la respuesta está en otra escala
+  assert.deepEqual(shown(r), ['notas=Uno']);
+  assert.deepEqual(r.texts('say'), ['Mira arriba', 'Listo']);
+  assert.deepEqual(r.texts('notice').filter((text) => /escala/.test(text)),
+    ['Dejé sin dibujar 2 acciones que señalaban un punto de la pantalla: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde irían. Los paneles quedaron con su texto, sin la posición que traían.']);
+  assert.ok(r.prompts[1].includes('Dejé sin dibujar 2 acciones: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas. Los paneles quedaron sin la posición que pediste.'));
+  assert.deepEqual(r.texts('notice').filter((text) => UNMEASURED.test(text)), []); // no se dibujó nada que avisar
+  assert.equal(r.acts.length, 0);
+});
+
+test('de una familia que señala en píxeles no se dibuja ninguna marca, y la respuesta queda en texto', async () => {
+  const r = onDevice({ config: { provider: 'studio', model: 'ui-tars-1.5-7b' }, replies: [
+    reply('El botón Exportar está arriba a la derecha.', [{ t: 'annotate', shape: 'box', x: 100, y: 100, x2: 300, y2: 200 }, panel('a', { text: 'Uno', x: 100, y: 100 })])
+  ] });
+  await r.run();
+  assert.deepEqual(drawn(r), []);
+  assert.deepEqual(shown(r), ['a=Uno']);
+  assert.deepEqual(r.texts('say'), ['El botón Exportar está arriba a la derecha.']);
+  assert.deepEqual(r.texts('notice').filter((text) => /píxeles/.test(text)),
+    ['Dejé sin dibujar 1 acción que señalaba un punto de la pantalla: «ui-tars-1.5-7b» es de la familia UI-TARS, que señala en píxeles, y AirPilot Live todavía no convierte esa escala. Los paneles quedaron con su texto, sin la posición que traían.']);
+});
+
+test('la primera marca de un modelo local avisa, una sola vez por modelo, de que no está medida', async () => {
+  const r = onDevice({ replies: [reply('Aquí', [mark(500, 500)], false), reply('Y aquí', [mark(200, 200)]), reply('Otra', [mark(300, 300)])] });
+  await r.run();
+  await r.run('otra cosa');
+  assert.equal(drawn(r).length, 3);
+  assert.deepEqual(r.texts('notice').filter((text) => UNMEASURED.test(text)),
+    ['Las marcas de «' + QWEN + '» no están medidas en AirPilot: pueden caer lejos de lo que señalan. Compruébalas con la vista antes de fiarte.']);
+  // De una familia que no conoce, además dice qué escala le pidió.
+  const unknown = onDevice({ config: { model: 'llava:13b' }, replies: [reply('Aquí', [mark(500, 500)])] });
+  await unknown.run();
+  assert.deepEqual(unknown.texts('notice').filter((text) => UNMEASURED.test(text)),
+    ['No sé en qué escala señala «llava:13b»: le pedí la de AirPilot, de 0 a 1000. Sus marcas no están medidas en AirPilot: pueden caer lejos de lo que señalan. Compruébalas con la vista antes de fiarte.']);
+  // Con una suscripción no sale: ese aviso es de los modelos locales.
+  const cloud = rig({ config: { mode: 'guide' }, replies: [reply('Aquí', [mark(500, 500)])] });
+  await cloud.run();
+  assert.deepEqual(cloud.texts('notice').filter((text) => UNMEASURED.test(text)), []);
+});
+
+test('al observar con un modelo local, el permiso, el tope y la escala son los de los modelos locales', async () => {
+  const r = watcher({ config: { provider: 'ollama', model: QWEN, mode: 'guide' }, replies: [keep('Listo'), seen([mark(0.4, 0.5)]), seen([mark(400, 500)]), over()] });
+  await r.run();
+  assert.deepEqual(r.confirms[0], watchRules.consent({
+    provider: 'ollama', screen: { number: 1, total: 1 }, settings: FACTORY_WATCH,
+    usage: { hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } }
+  }));
+  assert.match(r.confirms[0].reason, /al modelo local de Ollama, en este equipo/);
+  assert.deepEqual(r.texts('status').filter((text) => /mirando/.test(text)),
+    ['Ollama mirando (consulta 1 de 30)…', 'Ollama mirando (consulta 2 de 30)…', 'Ollama mirando (consulta 3 de 30)…']);
+  assert.equal(drawn(r).length, 1); // la de fracciones no; la que usa la escala sí
+  assert.ok(r.prompts[2].includes('De tu respuesta anterior: Dejé sin dibujar 1 acción: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas.'));
+  assert.equal(r.texts('notice').filter((text) => /escala de 0 a 1000 que le pedí/.test(text)).length, 1);
+  assert.equal(r.texts('notice').filter((text) => UNMEASURED.test(text)).length, 1);
+  assert.equal(r.budget.local.usage().day.used, 4);
+  assert.equal(r.budget.usage().day.used, 0);
+  assert.deepEqual(r.requests.map((request) => request.timeoutMs), [300000, 300000, 300000, 300000]);
+  assert.deepEqual(r.events.filter((event) => event.type === 'usage').map((event) => event.scope), ['local', 'local', 'local', 'local']);
+});
+
+test('al renovar una observación local, la tarjeta muestra el consumo de las consultas locales', async () => {
+  const r = watcher({ config: { provider: 'ollama', model: QWEN, mode: 'guide', watch: { everySec: 5, asks: 1, minutes: 1 } },
+    answers: ['allow', 'deny'], replies: [keep('Listo'), seen()] });
+  await r.run();
+  assert.deepEqual(r.confirms.map((card) => card.kind), ['watch', 'watch']);
+  assert.match(r.confirms[1].detail, /^Cada consulta cuenta en tu tope de consultas locales: llevas 2 de 40 en la última hora/);
+});
+
+test('si solo los paneles traían una posición fuera de escala, se quedan con su texto y se dice', async () => {
+  const r = onDevice({ config: { model: 'llava:13b' }, replies: [reply('Resumen', [panel('a', { text: 'Uno', x: 0.2, y: 0.3 })], false), reply('Listo')] });
+  await r.run();
+  assert.deepEqual(shown(r), ['a=Uno']);
+  assert.deepEqual(r.texts('notice').filter((text) => /escala/.test(text)),
+    ['No usé la posición que traían los paneles: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde irían.']);
+  assert.ok(r.prompts[1].includes('Los paneles quedaron sin la posición que pediste: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas.'));
 });

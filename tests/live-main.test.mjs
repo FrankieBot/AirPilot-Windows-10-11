@@ -91,7 +91,7 @@ function boot(t, options = {}) {
 
   const r = {
     tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
-    pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
+    pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], sessions: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
     displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: [],
     power: {} // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
   };
@@ -168,7 +168,10 @@ function boot(t, options = {}) {
   }
   r.subs = {
     environment: () => ({ SystemRoot: path.join(tmp, 'Windows'), NO_COLOR: '1' }),
-    sessionStatus: async () => (options.session === undefined ? { plan: 'max' } : options.session),
+    sessionStatus: async (provider) => {
+      r.sessions.push(provider);
+      return options.session === undefined ? { plan: 'max' } : options.session;
+    },
     ask: async (request) => {
       r.asks.push(request);
       if (!r.replies.length) throw new Error('sin respuesta preparada');
@@ -960,4 +963,86 @@ test('Live abre y observa aunque Electron no ofrezca el aviso de bloqueo o falle
     await r.finished();
     assert.equal(r.lastEvent(), 'stopped', JSON.stringify(options));
   }
+});
+
+// ---- Modelos locales ----
+// Ni servidor ni modelo: lo que Live pida con `fetch` lo contesta la prueba y queda anotado. Nada sale del proceso.
+const QWEN = 'qwen3-vl:4b-instruct';
+const CARD = { capabilities: ['completion', 'vision'] };
+const listed = (...names) => ({ models: names.map((name) => ({ name: name, size: 3 * 1024 * 1024 * 1024 })) });
+const answered = (text) => ({ message: { role: 'assistant', content: text }, done: true, done_reason: 'stop' });
+
+function fakeNet(t, routes) {
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const at = new URL(url);
+    const call = { host: at.host, route: (init.method || 'GET') + ' ' + at.pathname, body: init.body ? JSON.parse(init.body) : null, init: init };
+    calls.push(call);
+    const route = routes[call.route];
+    if (route === undefined) throw new TypeError('fetch failed');
+    const out = typeof route === 'function' ? route(call.body) : route;
+    return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  t.after(() => { globalThis.fetch = real; });
+  return calls;
+}
+
+test('con un modelo local, la comprobación y la consulta se quedan en este equipo y no pasan por Claude ni ChatGPT', async (t) => {
+  const net = fakeNet(t, {
+    'GET /api/tags': listed(QWEN), 'POST /api/show': CARD,
+    'POST /api/chat': answered(reply('Pulsa aquí', [{ t: 'annotate', shape: 'box', x: 100, y: 100, x2: 500, y2: 500 }, { t: 'click', x: 300, y: 300 }]))
+  });
+  // Esc está ocupada y el modo guardado dice «Actuar»: con un modelo local nada de eso importa, porque solo guía.
+  const r = boot(t, { taken: ['Escape'], stored: { provider: 'ollama', model: QWEN, mode: 'act' } });
+  assert.equal((await r.invoke('live:getConfig')).mode, 'guide');
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.texts('error'), []);
+  assert.deepEqual(net.map((call) => call.route), ['GET /api/tags', 'POST /api/show', 'POST /api/chat']);
+  assert.ok(net.every((call) => call.host === '127.0.0.1:11434'));
+  assert.ok(net.every((call) => call.init.redirect === 'manual'));
+  const sent = net[2].body;
+  assert.equal(sent.model, QWEN);
+  assert.deepEqual(sent.messages[0].images, [jpeg(1)]);
+  assert.match(sent.messages[0].content, /MODO SOLO GUÍA/);
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual(r.acts(), []);
+  assert.equal(r.overlaySent('overlay:shapes').pop()[0].shape, 'box');
+});
+
+test('si el servidor local no responde, lo dice y no consulta a Claude ni a ChatGPT', async (t) => {
+  const net = fakeNet(t, {});
+  const r = boot(t, { stored: { provider: 'studio', model: 'qwen/qwen3-vl-4b' }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /LM Studio no respondió en 127\.0\.0\.1:1234\..*No consulté a ningún otro proveedor\./);
+  assert.deepEqual(net.map((call) => call.host + ' ' + call.route), ['127.0.0.1:1234 GET /v1/models']);
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.equal(r.captures, 0);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('las consultas a un modelo local se cuentan aparte de las de la suscripción, y la ventana ve las del proveedor elegido', async (t) => {
+  fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': answered(reply('Listo', [])) });
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('Listo', [])] });
+  assert.deepEqual(await r.invoke('live:usage'), { scope: 'local', hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } });
+  await r.invoke('live:start', 'qué ves');
+  await r.finished();
+  assert.deepEqual(r.events('usage').pop(), { type: 'usage', scope: 'local', hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+  assert.deepEqual(await r.invoke('live:usage'), { scope: 'local', hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+  await r.invoke('live:setConfig', { provider: 'claude', model: 'claude-opus-5-5' });
+  assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } });
+  const kept = JSON.parse(fs.readFileSync(path.join(r.userData, 'live-usage.json'), 'utf8'));
+  assert.equal(kept.stamps.length, 0);
+  assert.equal(kept.local.stamps.length, 1);
+  await r.invoke('live:start', 'y ahora');
+  await r.until('terminar la segunda', () => r.events('done').length === 2);
+  assert.deepEqual(r.sessions, ['claude']);
+  assert.equal(r.asks.length, 1);
+  assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
 });

@@ -14,6 +14,7 @@ const { createRunner, sleep } = require('./lib/live_loop');
 const { createBudget } = require('./lib/live_budget');
 const { createConfirm, CONFIRM_KEY } = require('./lib/live_confirm');
 const liveConfig = require('./lib/live_config');
+const liveLocal = require('./lib/live_local');
 const screens = require('./lib/live_screens');
 const shield = require('./lib/live_shield');
 const voice = require('./lib/voice');
@@ -235,10 +236,13 @@ function setup() {
     registerKey: (key, press) => globalShortcut.register(key, press),
     unregisterKey: (key) => globalShortcut.unregister(key)
   });
+  // Los modelos locales tienen su propio cliente, que solo habla con este equipo. Una consulta va al proveedor
+  // elegido y a ningún otro: si ese falla, la instrucción termina con el error, sin probar el siguiente.
+  const local = liveLocal.createLocal();
   runner = createRunner({
     config: () => config,
-    sessionStatus: (provider) => subs.sessionStatus(provider),
-    ask: (request) => subs.ask(request),
+    sessionStatus: (provider, options) => (liveLocal.supported(provider) ? local.sessionStatus(provider, options) : subs.sessionStatus(provider)),
+    ask: (request) => (liveLocal.supported(request.provider) ? local.ask(request) : subs.ask(request)),
     screens: allScreens,
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
     // «solo guía» escrita o dictada: se guarda como si se hubiera escogido en el selector, y la ventana lo refleja.
@@ -327,7 +331,8 @@ function registerIpc() {
   ipcMain.handle('live:stop', () => { stopLoop(); return { ok: true }; });
   ipcMain.handle('live:clear', () => { runner.clear(); return { ok: true }; });
   ipcMain.handle('live:confirm', (_e, reply) => ({ ok: Boolean(reply && typeof reply === 'object' && confirm.answer(reply.id, reply.allow === true)) }));
-  ipcMain.handle('live:usage', () => budget.usage());
+  // El contador del proveedor elegido: las consultas locales no gastan el tope de la suscripción, ni al revés.
+  ipcMain.handle('live:usage', () => (liveLocal.supported(config.provider) ? Object.assign({ scope: 'local' }, budget.local.usage()) : budget.usage()));
   ipcMain.handle('live:voice', () => dictate());
   ipcMain.handle('live:voiceCheck', () => checkMicrophone());
   ipcMain.handle('live:screens', () => screens.panel(allScreens(), config.screen));

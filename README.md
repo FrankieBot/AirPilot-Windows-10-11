@@ -26,7 +26,7 @@ AirPilot Live trabaja por pasos con la pantalla que elijas y, si se lo permites,
 - **Anotaciones gráficas interactivas**: el modelo dibuja cajas, círculos, líneas, flechas y textos sobre una capa transparente siempre encima, sin robar el ratón; la capa se oculta al capturar para no ensuciar la imagen. También deja **paneles** de texto fijos, hasta 4, que reescribe por su nombre.
 - **Voz y acciones simultáneas**: el botón 🎤 dicta una frase con Windows Speech en el idioma que elijas (español o inglés) y lanza la instrucción; puedes escribir o dictar otra mientras trabaja. Si el micrófono predeterminado de Windows está silenciado, no hay micrófono o falta el reconocedor de ese idioma, AirPilot dice la causa en vez de «silencio». Una frase poco clara se queda en la caja para que la revises antes de enviarla.
 - **Interrupción y redirección instantánea**: **Esc** detiene desde cualquier ventana mientras AirPilot trabaja, igual que ■ (se mata la consulta en curso y no se ejecuta ninguna acción más); una instrucción nueva redirige al instante y, si la conversación sigue viva, se suma a lo que pediste antes en vez de borrarlo. Mientras AirPilot observa, la tecla Esc global queda libre para tus programas: ahí se detiene con ■, con `detente` o con Esc en la ventana de Live.
-- **Proveedor**: Claude Code (`claude-opus-5-5`, o `claude-fable-5-2` con plan Max/Ultra) o ChatGPT Codex (modelo predeterminado del cliente), usando la suscripción local sin API key. La sesión se comprueba una vez al inicio de cada instrucción (no en cada paso) para bajar la latencia.
+- **Proveedor**: Claude Code (`claude-opus-5-5`, o `claude-fable-5-2` con plan Max/Ultra) o ChatGPT Codex (modelo predeterminado del cliente), usando la suscripción local sin API key. La sesión se comprueba una vez al inicio de cada instrucción (no en cada paso) para bajar la latencia. También puede consultar a un modelo de pesos abiertos que ya tengas abierto en tu equipo, solo para guiar (ver **Modelos locales**).
 
 Ejemplo: `abre el Bloc de notas y escribe hola` · `busca en Google "clima San Juan"` · `dibuja un círculo alrededor del botón Guardar`.
 
@@ -120,6 +120,18 @@ Al terminar cada instrucción, Live añade una línea a su registro con lo que p
 - **Cómo leerla**: el modelo y el esfuerzo son los que AirPilot pidió según tus ajustes, no una confirmación de lo que sirvió el proveedor. Las consultas son la cuenta propia de AirPilot, la misma del tope de consumo, no el gasto real de tu plan: AirPilot no conoce ese costo. «Sin enviar» incluye lo que AirPilot frenó antes de llegar al ejecutor (una zona que cambió, un permiso no concedido, una parada); el motivo de cada caso sale en su propio aviso del registro.
 - Las órdenes que Live resuelve sin consultar no dejan traza: su aviso ya dice que no hubo consulta.
 
+### Modelos locales
+
+En el selector de proveedor, debajo de Claude y ChatGPT, hay tres programas que sirven un modelo de pesos abiertos en tu propio equipo: **Ollama** (puerto 11434), **LM Studio** (puerto 1234) y un **servidor compatible** en el puerto 8080. Solo se ha ejercitado con un servidor simulado: todavía no se ha usado con un programa ni con un modelo reales, ni en Windows (ver `docs/Verificacion.md`).
+
+- **Tú abres el programa y escribes el modelo.** AirPilot no instala, no abre y no descarga nada. En la casilla «modelo» va el nombre exacto, tal como lo muestra ese programa; si no coincide, el aviso enumera los que hay.
+- **Se queda en tu equipo, hasta donde AirPilot puede saberlo.** Las consultas van a `127.0.0.1` y a ese puerto, sin credenciales y sin seguir redirecciones. Un modelo que Ollama sirve desde la nube se rechaza. Lo que AirPilot no puede comprobar es si el programa reenvía la consulta a otro sitio: eso depende de cómo lo tengas configurado.
+- **Si el programa no responde, AirPilot se detiene y lo dice.** No reintenta y no consulta a Claude ni a ChatGPT en su lugar.
+- **Antes de la primera captura comprueba que el modelo ve imágenes.** Si el programa no lo informa, le envía una imagen de prueba propia, de dos colores. Un modelo que no la describe bien no recibe capturas.
+- **Solo guía.** Con un modelo local AirPilot explica, dibuja marcas y escribe paneles, pero no mueve el ratón ni escribe en tus programas, aunque el modo guardado sea «Actuar». La ventana muestra el modo bloqueado.
+- **Las marcas pueden caer lejos de lo que señalan.** Dónde apunta cada modelo local no está medido en AirPilot, y la primera marca de cada modelo lo avisa. Si las posiciones no llegan en la escala que AirPilot pide, o el modelo es de una familia que señala en píxeles (Qwen2.5-VL, UI-TARS), no se dibuja ninguna marca y la respuesta queda en texto.
+- **Su propio tope.** Las consultas locales se cuentan aparte de las de tu suscripción, con los mismos límites por hora y por día.
+
 ### Frenos de Live
 
 - **Parada desde cualquier ventana**: mientras AirPilot trabaja, **Esc** lo detiene aunque el foco esté en otra aplicación. La acción que ya empezó termina (para no dejar una tecla o un botón del ratón a medias) y no se ejecuta ninguna más. Si Windows no le entrega la tecla Esc a AirPilot, Live se niega a actuar y lo dice; en ese caso solo queda disponible **Solo guía**.
@@ -186,6 +198,7 @@ Mientras corre no toques el ratón ni el teclado; Esc sobre una de sus ventanas 
 | `tests/` | 72 pruebas Python originales + pruebas JS de tablero, tareas y RTC. |
 | `lib/live_panels.js` | Paneles de Live: las reglas de lo que el modelo puede dejar escrito sobre la pantalla (nombre, texto limpio y recortado, hasta 4, posición propia o debajo de otro) y el tablero que los guarda mientras dura la conversación. |
 | `lib/live_watch.js` | Observación continua de Live: cada cuánto mira, cuándo vuelve a pedir permiso y qué dice la tarjeta que lo pide. Quien mira y consulta es el bucle (`lib/live_loop.js`). |
+| `lib/live_local.js` | Modelos locales de Live: las tres direcciones fijas de `127.0.0.1`, la comprobación del modelo antes de enviarle una captura y qué posiciones de su respuesta se pueden dibujar. No abre programas ni descarga modelos. |
 | `lib/live_orders.js` | Órdenes que Live resuelve sin consultar al modelo: `detente`, `borra las marcas` y `solo guía`. Solo decide si un texto es una de ellas. |
 | `lib/live_trace.js` | Traza de cada instrucción de Live: consultas, segundos, acciones enviadas y sin enviar, permisos. Solo cuentas y duraciones; nada de contenido y nada en disco. |
 | `scripts/check-claims.mjs` | Contrasta este README y `docs/Verificacion.md` con el repositorio: archivos nombrados, comando de pruebas, afirmaciones sin respaldo y, con `npm run check:claims`, cifras de pruebas. |

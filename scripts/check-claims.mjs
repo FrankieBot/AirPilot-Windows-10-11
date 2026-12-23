@@ -36,6 +36,7 @@ export const GROUPS = [
   ['Traza de Live', 'tests/live-trace.test.mjs'],
   ['Permiso con F8', 'tests/live-confirm.test.mjs'],
   ['Ajustes de Live', 'tests/live-config.test.mjs'],
+  ['Modelos locales de Live', 'tests/live-local.test.mjs'],
   ['Dictado', 'tests/live-voice.test.mjs'],
   ['Cableado del proceso principal', 'tests/live-main.test.mjs'],
   ['Contrato de páginas', 'tests/live-pages.test.mjs'],

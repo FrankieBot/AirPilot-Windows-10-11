@@ -151,3 +151,56 @@ test('sanea los topes configurados', () => {
   assert.deepEqual(sanitizeLimits({ perHour: 0, perDay: 999999 }), { perHour: DEFAULT_LIMITS.perHour, perDay: 2000 });
   assert.deepEqual(DEFAULT_LIMITS, { perHour: 40, perDay: 200 });
 });
+
+test('las consultas a un modelo local se cuentan aparte y no gastan el tope de la suscripción', () => {
+  const env = setup({ perHour: 2, perDay: 9 });
+  env.budget.local.record();
+  env.budget.local.record();
+  assert.equal(env.budget.local.check().ok, false);
+  assert.equal(env.budget.local.check().scope, 'hour');
+  assert.deepEqual(env.budget.local.usage().hour, { used: 2, limit: 2 });
+  assert.equal(env.budget.check().ok, true);
+  assert.deepEqual(env.budget.usage().hour, { used: 0, limit: 2 });
+  env.budget.record();
+  assert.equal(env.budget.usage().day.used, 1);
+  assert.equal(env.budget.local.usage().day.used, 2);
+});
+
+test('guarda los dos conteos y recupera cada uno en su sitio', () => {
+  const env = setup({ perHour: 100, perDay: 4 });
+  env.budget.record();
+  env.budget.local.record();
+  env.budget.local.record();
+  env.budget.local.ackHalf();
+  const saved = JSON.parse(env.saved);
+  assert.equal(saved.version, 1);
+  assert.equal(saved.stamps.length, 1);
+  assert.equal(saved.local.stamps.length, 2);
+  const again = setup({ perHour: 100, perDay: 4 }, env.saved).budget;
+  assert.equal(again.usage().day.used, 1);
+  assert.equal(again.local.usage().day.used, 2);
+  assert.equal(again.local.needsHalfCheck(), false);
+  assert.equal(again.needsHalfCheck(), false);
+  again.record();
+  assert.equal(again.needsHalfCheck(), true); // la revisión de la mitad también va por separado
+});
+
+test('un archivo de consumo anterior, o con el conteo local dañado, se sigue leyendo', () => {
+  const before = JSON.stringify({ version: 1, stamps: [START - MINUTE], halfAckAt: 0 });
+  const old = setup(undefined, before).budget;
+  assert.equal(old.usage().day.used, 1);
+  assert.equal(old.local.usage().day.used, 0);
+  for (const broken of ['muchas', 7, null, [1], { stamps: 'no' }, { stamps: ['ayer', START + 5 * HOUR, START - MINUTE] }]) {
+    const budget = setup(undefined, JSON.stringify({ version: 1, stamps: [START - MINUTE], local: broken })).budget;
+    assert.equal(budget.usage().day.used, 1, JSON.stringify(broken));
+    assert.equal(budget.local.usage().day.used, broken && Array.isArray(broken.stamps) ? 1 : 0, JSON.stringify(broken));
+  }
+});
+
+test('el aviso del tope dice de qué consultas habla', () => {
+  const env = setup({ perHour: 1, perDay: 9 });
+  env.budget.local.record();
+  assert.match(explain(env.budget.local.check(), 'local'), /tope de 1 consultas locales por hora/);
+  env.budget.record();
+  assert.match(explain(env.budget.check()), /tope de 1 consultas por hora/);
+});

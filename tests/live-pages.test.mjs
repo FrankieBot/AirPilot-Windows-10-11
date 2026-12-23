@@ -26,6 +26,7 @@ const ids = (html) => all(html, /\sid="([^"]+)"/g);
 const require = createRequire(import.meta.url);
 const watchRules = require('../lib/live_watch.js');
 const liveConfig = require('../lib/live_config.js');
+const liveLocal = require('../lib/live_local.js');
 
 // Un DOM de mentira, lo justo para ejecutar el script de una página y mirar qué escribe y dónde.
 // Sirve para lo que una lectura del archivo no prueba: qué queda en pantalla después de un evento.
@@ -34,7 +35,7 @@ function fakeNode(tag, id) {
   const classes = new Set();
   const paint = new Proxy({}, { get: (_target, key) => (key === 'measureText' ? () => ({ width: 10 }) : () => {}), set: () => true });
   return {
-    tag: tag, id: id || '', hidden: false, disabled: false, value: '', textContent: '', className: '', src: '', style: {}, children: [],
+    tag: tag, id: id || '', hidden: false, disabled: false, value: '', textContent: '', className: '', src: '', title: '', placeholder: '', style: {}, children: [],
     scrollTop: 0, scrollHeight: 0, width: 0, height: 0,
     classList: { toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); }, contains: (name) => classes.has(name) },
     append(...kids) { this.children.push(...kids); },
@@ -55,6 +56,10 @@ function fakeDocument(html) {
     if (!id) continue;
     const node = fakeNode(m[1], id[1]);
     node.hidden = /\shidden(?=[\s/]|$)/.test(m[2]);
+    for (const name of ['title', 'placeholder']) {
+      const written = new RegExp('\\s' + name + '="([^"]*)"').exec(m[2]);
+      if (written) node[name] = written[1];
+    }
     nodes.set(id[1], node);
   }
   const find = (id) => nodes.get(id) || null;
@@ -97,7 +102,7 @@ async function stageWindow() {
       onEvent: (cb) => { r.event = cb; },
       getConfig: async () => r.config,
       setConfig: async (patch) => { r.saved.push(patch); r.config = liveConfig.merge(r.config, patch); return r.config; },
-      usage: async () => usage,
+      usage: async () => r.usage || usage, // `r.usage`: lo que el proceso principal contesta desde ahora
       screens: async () => ({ screens: [], selected: null }),
       voiceCheck: async () => ({ warning: '' }),
       voice: async () => ({ ok: false }),
@@ -496,4 +501,73 @@ test('la capa rotula la pregunta de seguir mirando y dice qué pasa si no contes
   assert.equal(s.part('promptKeys').textContent, 'F8 = permitir · Esc = detener · si no contestas, no se hace (16 s)');
   s.feed.prompt(null);
   assert.equal(s.part('prompt').hidden, true);
+});
+
+// ---- Modelos locales ----
+test('la ventana ofrece Claude, ChatGPT y los tres servicios locales, y los ajustes aceptan cada uno', () => {
+  const select = /<select id="provider"[^>]*>([\s\S]*?)<\/select>/.exec(page)[1];
+  const offered = [...select.matchAll(/<option value="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(offered, ['claude', 'codex', ...liveLocal.PROVIDERS]);
+  for (const provider of offered) assert.equal(liveConfig.merge(null, { provider: provider }).provider, provider, provider);
+  // La ventana distingue los locales con su propia lista: tiene que ser la misma que la del módulo.
+  const known = /const LOCAL_PROVIDERS = \[([^\]]*)\]/.exec(renderer);
+  assert.ok(known, 'la ventana no declara qué proveedores son locales');
+  assert.deepEqual([...known[1].matchAll(/'([^']+)'/g)].map((m) => m[1]), liveLocal.PROVIDERS);
+  assert.match(select, /en este equipo/i);
+});
+
+test('al elegir un modelo local la ventana deja el modo en Solo guía, sin poder cambiarlo, y apaga el razonamiento', async () => {
+  const r = await stageWindow();
+  assert.equal(r.part('mode').disabled, false);
+  assert.equal(r.part('effort').disabled, false);
+  r.part('provider').value = 'ollama';
+  r.part('model').value = 'qwen3-vl:4b-instruct';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.config.provider, 'ollama');
+  assert.equal(r.config.mode, 'guide');
+  assert.equal(r.part('mode').value, 'guide');
+  assert.equal(r.part('mode').disabled, true);
+  assert.match(r.part('mode').title, /modelo local solo guía/i);
+  assert.equal(r.part('effort').disabled, true);
+  assert.match(r.part('model').placeholder, /nombre exacto/);
+  // De vuelta a una suscripción se puede elegir otra vez, pero «Actuar» no vuelve solo.
+  r.part('provider').value = 'claude';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.part('mode').disabled, false);
+  assert.equal(r.part('effort').disabled, false);
+  assert.equal(r.part('mode').title, 'Qué puede hacer AirPilot en tu equipo');
+  assert.equal(r.part('effort').title, 'Razonamiento');
+  assert.equal(r.part('mode').value, 'guide');
+  assert.equal(r.part('model').placeholder, 'modelo');
+});
+
+test('una ventana que abre con un modelo local guardado ya muestra el modo bloqueado', async () => {
+  const before = Object.assign({}, STORED);
+  Object.assign(STORED, { provider: 'studio', model: 'qwen/qwen3-vl-4b' });
+  try {
+    const r = await stageWindow();
+    assert.equal(r.part('provider').value, 'studio');
+    assert.equal(r.part('mode').value, 'guide');
+    assert.equal(r.part('mode').disabled, true);
+  } finally {
+    Object.assign(STORED, before);
+  }
+});
+
+test('la ventana rotula aparte el consumo de un modelo local', async () => {
+  const r = await stageWindow();
+  assert.equal(r.part('usage').textContent, 'Consultas: 0/40 esta hora · 0/200 en 24 h');
+  r.event({ type: 'usage', scope: 'local', hour: { used: 3, limit: 40 }, day: { used: 5, limit: 200 } });
+  assert.equal(r.part('usage').textContent, 'Consultas locales: 3/40 esta hora · 5/200 en 24 h');
+  r.event({ type: 'usage', hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+  assert.equal(r.part('usage').textContent, 'Consultas: 1/40 esta hora · 1/200 en 24 h');
+  // Al cambiar de proveedor la ventana vuelve a pedir el consumo, y enseña el del que quedó elegido.
+  r.usage = { scope: 'local', hour: { used: 3, limit: 40 }, day: { used: 5, limit: 200 } };
+  r.part('provider').value = 'local';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.part('usage').textContent, 'Consultas locales: 3/40 esta hora · 5/200 en 24 h');
+  assert.match(page, /Las consultas a un modelo local se cuentan aparte/);
 });

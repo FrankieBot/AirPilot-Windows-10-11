@@ -22,9 +22,14 @@ function setBusy(value) {
   statusEl.classList.toggle('on', value);
 }
 
+// Los proveedores que son un programa en este mismo equipo. La lista manda en lib/live_local.js; una prueba las compara.
+const LOCAL_PROVIDERS = ['ollama', 'studio', 'local'];
+
+/** El consumo del proveedor elegido. El de un modelo local va rotulado: no gasta el tope de la suscripción. */
 function showUsage(usage) {
   if (!usage || !usage.hour || !usage.day) return;
-  $('#usage').textContent = 'Consultas: ' + usage.hour.used + '/' + usage.hour.limit + ' esta hora · ' + usage.day.used + '/' + usage.day.limit + ' en 24 h';
+  $('#usage').textContent = (usage.scope === 'local' ? 'Consultas locales: ' : 'Consultas: ')
+    + usage.hour.used + '/' + usage.hour.limit + ' esta hora · ' + usage.day.used + '/' + usage.day.limit + ' en 24 h';
 }
 
 /** El selector de pantalla solo aparece con más de una. Elegir ahí es lo mismo que escribir «pantalla N». */
@@ -181,11 +186,20 @@ async function init() {
     pace: $('#pace'), voiceLanguage: $('#voiceLanguage'), perHour: $('#perHour'), perDay: $('#perDay'),
     watchEvery: $('#watchEvery'), watchAsks: $('#watchAsks'), watchMinutes: $('#watchMinutes')
   };
+  const modeTitle = fields.mode.title;
+  const effortTitle = fields.effort.title;
   const fill = (cfg) => {
     fields.provider.value = cfg.provider || 'claude';
     fields.model.value = cfg.model || '';
     fields.effort.value = cfg.effort || 'max';
     fields.mode.value = cfg.mode || 'act';
+    // Un modelo local solo guía: el modo queda a la vista y sin poder cambiarse, y el razonamiento no se le envía.
+    const onDevice = LOCAL_PROVIDERS.includes(fields.provider.value);
+    fields.mode.disabled = onDevice;
+    fields.mode.title = onDevice ? 'Un modelo local solo guía: indica en pantalla y no toca el ratón ni el teclado.' : modeTitle;
+    fields.effort.disabled = onDevice;
+    fields.effort.title = onDevice ? 'El razonamiento solo se elige con Claude o ChatGPT.' : effortTitle;
+    fields.model.placeholder = onDevice ? 'nombre exacto del modelo local' : 'modelo';
     fields.pace.value = String(cfg.paceMs || 400);
     fields.voiceLanguage.value = cfg.voiceLanguage || 'es';
     fields.perHour.value = String(cfg.limits ? cfg.limits.perHour : '');
