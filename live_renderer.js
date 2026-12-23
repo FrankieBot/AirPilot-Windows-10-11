@@ -7,6 +7,7 @@ const input = $('#instruction');
 let busy = false;
 let question = null; // pregunta de permiso que está en pantalla
 let countdown = null;
+let stored = null; // los últimos ajustes que el proceso principal confirmó
 
 function addLine(kind, text) {
   const div = document.createElement('div');
@@ -108,7 +109,13 @@ window.liveApi.onEvent((ev) => {
   } else if (ev.type === 'usage') { showUsage(ev); }
   else if (ev.type === 'confirm') { showQuestion(ev.request); }
   else if (ev.type === 'screens') { showScreens(ev); }
-  else if (ev.type === 'mode') { $('#mode').value = ev.mode === 'guide' ? 'guide' : 'act'; }
+  else if (ev.type === 'mode') {
+    // El proceso principal ya guardó ese modo: también es lo último confirmado. Si no, un guardado que falle después
+    // repintaría el de antes, y el cambio siguiente de cualquier ajuste lo guardaría.
+    const mode = ev.mode === 'guide' ? 'guide' : 'act';
+    $('#mode').value = mode;
+    if (stored) stored = Object.assign({}, stored, { mode: mode });
+  }
   else if (ev.type === 'trace') { addLine('info', ev.text); }
   else if (ev.type === 'done' && ev.outcome === 'joined') {
     // Se le sumó una instrucción, que arranca enseguida: el trabajo sigue y la ventana sigue ocupada.
@@ -202,7 +209,6 @@ async function init() {
   // Entre Claude y ChatGPT lo escrito se conserva, como siempre; solo si el cuadro llega vacío vuelve el que tenía.
   const models = {};
   let shown = ''; // el proveedor al que pertenece lo que hay en el cuadro del modelo
-  let stored = null; // los últimos ajustes que el proceso principal confirmó
   let flying = 0; // guardados que salieron y todavía no han contestado
   let latest = 0; // el número del último guardado que salió
   let settled = 0; // el número del guardado más reciente que el proceso principal confirmó
@@ -234,7 +240,7 @@ async function init() {
   };
   const save = async () => {
     const picked = fields.provider.value;
-    const written = fields.model.value;
+    const written = fields.model.value.trim(); // un nombre hecho solo de espacios es un cuadro vacío
     let model = written;
     if (shown && picked !== shown) {
       // El cuadro pasa a ser del proveedor elegido ahora, no cuando el guardado conteste: lo que se elija o se
@@ -265,7 +271,9 @@ async function init() {
       failed = true;
     }
     flying -= 1;
-    if (failed) addLine('error', 'No pude guardar ese ajuste. Lo dejé como estaba.');
+    // Cada guardado lleva la ventana entera. Si después de este salió otro, lo que este llevaba va también en aquel:
+    // solo se dice que no se guardó cuando el que falla es el último que salió.
+    if (failed) { if (turn === latest) addLine('error', 'No pude guardar ese ajuste. Lo dejé como estaba.'); }
     else if (turn > settled) { settled = turn; stored = saved; }
     // Mientras otro guardado siga en camino, la ventana es de lo que la persona está eligiendo: la respuesta de un
     // guardado anterior no la devuelve a un proveedor que ya dejó ni le borra lo que escribió después. Cuando contesta
@@ -273,7 +281,7 @@ async function init() {
     // la ventana tampoco se queda enseñando un ajuste que no es el que está en uso.
     if (flying) return;
     fill(stored);
-    showUsage(await window.liveApi.usage());
+    await refreshUsage();
   };
   fill(await window.liveApi.getConfig());
   for (const field of Object.values(fields)) field.addEventListener('change', save);

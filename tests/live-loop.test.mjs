@@ -4038,3 +4038,113 @@ test('si la instrucción se detuvo mientras el ejecutor contestaba, no se le añ
     assert.equal(r.last(), 'stopped');
   }
 });
+
+// --- Lo que el repaso del séptimo commit encontró. ---
+
+test('con los ajustes cambiados no promete volver a mirar la pantalla: dice qué pasó con la acción y termina ahí', async () => {
+  for (const [flip, told] of [[toGuide, GUIDED], [toCodex, MIDWAY]]) {
+    const name = told === GUIDED ? 'guía' : 'proveedor';
+    // Cambian durante la mirada de antes del clic, que encuentra cambiada esa zona de la pantalla.
+    const stale = rig({ replies: [reply('Clic', [click(500, 500)]), reply('Otra vez', [click(500, 500)])],
+      onGlance: (rr) => { paint(rr.pixels, 500, 500, 6, 100); flip(rr); } });
+    await stale.run();
+    assert.deepEqual(stale.texts('notice'), ['La pantalla cambió justo donde iba «Clic», así que no lo hice.', told], name);
+    assert.deepEqual([stale.frames, stale.prompts.length, stale.acts.length, stale.delays], [1, 1, 0, []], name);
+    // Cambian mientras el ejecutor contesta que no hizo la acción, o que la dejó a medias.
+    for (const [code, count, action, said] of [
+      ['own', 0, click(100, 100), 'No hice «Clic»: el punto cae sobre una ventana de AirPilot.'],
+      ['focus', 0, click(100, 100), 'La ventana activa cambió antes de «Clic», así que no lo hice.'],
+      ['focus', 1, type('uno'), 'La ventana activa cambió mientras hacía «Escribir «uno»» y lo dejé a medias.'],
+      ['self', 0, type('hola'), 'No envié «Escribir «hola»»: la ventana activa era la de AirPilot y las teclas habrían caído aquí.']]) {
+      const refused = rig({ replies: [reply('Hago', [action]), reply('Otra vez', [action])],
+        onAct: (rr) => { flip(rr); return refusal(code, count); } });
+      await refused.run();
+      assert.deepEqual(refused.texts('notice'), [said, told], name + ' ' + code + ' ' + count);
+      assert.deepEqual([refused.frames, refused.prompts.length, refused.acts.length, refused.delays], [1, 1, 1, []], name + ' ' + code + ' ' + count);
+      assert.deepEqual(refused.texts('error'), [], name + ' ' + code + ' ' + count);
+    }
+    // Cambian mientras se hace una acción que deja activa otra ventana, con más acciones detrás.
+    const after = rig({ replies: [reply('Muevo y escribo', [{ t: 'move', x: 500, y: 500 }, type('hola')]), reply('Sigo', [type('hola')])],
+      onAct: (rr) => { rr.front = 'W2'; flip(rr); } });
+    await after.run();
+    assert.deepEqual(after.texts('notice'), ['La ventana activa cambió después de «Mover el puntero», así que no hice lo que seguía.', told], name);
+    assert.deepEqual([after.frames, after.prompts.length, after.acts.length, after.delays], [1, 1, 1, []], name);
+  }
+  // Sin ningún cambio se dice lo mismo que siempre, y se vuelve a mirar.
+  const own = rig({ replies: [reply('Clic', [click(100, 100)]), reply('Fin')], onAct: (rr) => (rr.acts.length === 1 ? refusal('own') : undefined) });
+  await own.run();
+  assert.deepEqual(own.texts('notice'), ['No hice «Clic»: el punto cae sobre una ventana de AirPilot. Vuelvo a mirar la pantalla.']);
+  assert.deepEqual([own.frames, own.prompts.length], [2, 2]);
+  let shade = 60;
+  const stale = rig({ replies: [reply('Clic', [click(500, 500)]), reply('Fin')], onGlance: (rr) => { if (rr.glances === 1) paint(rr.pixels, 500, 500, 6, shade += 40); } });
+  await stale.run();
+  assert.deepEqual(stale.texts('notice'), ['La pantalla cambió justo donde iba «Clic», así que no lo hice. Vuelvo a mirar la pantalla.']);
+  assert.deepEqual([stale.frames, stale.prompts.length], [2, 2]);
+  const after = rig({ replies: [reply('Muevo y escribo', [{ t: 'move', x: 500, y: 500 }, type('hola')]), reply('Fin')], onAct: (rr) => { rr.front = 'W2'; } });
+  await after.run();
+  assert.deepEqual(after.texts('notice'), ['La ventana activa cambió después de «Mover el puntero», así que no hice lo que seguía. Vuelvo a mirar la pantalla.']);
+  assert.deepEqual([after.frames, after.prompts.length], [2, 2]);
+});
+
+test('después de Detener no se añade ningún aviso ni error por la acción que estaba en curso, ni se vuelve a mirar la pantalla', async () => {
+  const cases = [
+    ['hecha', click(100, 100), () => undefined],
+    ['own', click(100, 100), () => refusal('own')],
+    ['focus', click(100, 100), () => refusal('focus')],
+    ['a medias', type('uno'), () => refusal('focus', 1)],
+    ['self', type('hola'), () => refusal('self')],
+    ['fallo', click(100, 100), () => ({ ok: false, error: 'fallo.' })],
+    ['otra ventana', { t: 'move', x: 500, y: 500 }, (rr) => { rr.front = 'W2'; }]
+  ];
+  for (const [name, action, answer] of cases) {
+    const r = rig({ replies: [reply('Hago', [action, type('más')]), reply('Otra vez', [action])],
+      onAct: (rr) => { rr.runner.stop(); return answer(rr); } });
+    await r.run();
+    const looks = action.t === 'click' ? 1 : 0; // la de antes del clic; después de Detener, ninguna
+    assert.deepEqual([r.texts('notice'), r.texts('error')], [[], []], name);
+    assert.deepEqual([r.acts.length, r.glances, r.frames, r.prompts.length, r.confirms.length], [1, looks, 1, 1, 0], name);
+    assert.equal(r.last(), 'stopped', name);
+  }
+  // Tampoco el error de «dos veces seguidas»: la segunda vez la detuvo la persona.
+  const twice = rig({ replies: [reply('a', [type('x')]), reply('b', [type('x')]), reply('c', [type('x')])],
+    onAct: (rr) => { if (rr.acts.length === 2) rr.runner.stop(); return refusal('focus'); } });
+  await twice.run();
+  assert.deepEqual(twice.texts('error'), []);
+  assert.equal(twice.texts('notice').length, 1); // el del primer paso, anterior a Detener
+  assert.equal(twice.last(), 'stopped');
+  // Ni la tarjeta de una ventana delicada, con los ajustes como estaban.
+  const card = rig({ replies: [reply('Abro', [click(100, 100)])],
+    onAct: (rr, _actions, _expected, reviewed) => { if (reviewed) return undefined; rr.runner.stop(); return delicate('unknown'); },
+    onConfirm: () => 'allow' });
+  await card.run();
+  assert.deepEqual([card.confirms, card.reviewed, card.texts('notice')], [[], [false], []]);
+  assert.equal(card.last(), 'stopped');
+  // Ni nada por el segundo envío, el que sigue al sí de esa tarjeta.
+  const second = rig({ answers: ['allow'], replies: [reply('Abro', [click(100, 100)]), reply('Otra vez', [click(100, 100)])],
+    onAct: (rr, _actions, _expected, reviewed) => { if (!reviewed) return delicate('unknown'); rr.runner.stop(); return refusal('focus'); } });
+  await second.run();
+  assert.deepEqual([second.reviewed, second.texts('notice'), second.texts('error')], [[false, true], [], []]);
+  assert.equal(second.last(), 'stopped');
+});
+
+test('de la respuesta que ya estaba pedida se dibuja lo que trae antes de su primera acción, y lo de después no', async () => {
+  const layer = (r) => (drawn(r).at(-1) || []).length; // marcas que quedaron en la capa
+  const panels = (r) => r.panels.filter((view) => view.stacks.length).length; // veces que se enseñó algún panel
+  const between = [mark(500, 500), click(100, 100), mark(200, 200), panel('a', { text: 'Uno' })];
+  const first = [click(100, 100), mark(200, 200), panel('a', { text: 'Uno' })];
+  const last = [mark(500, 500), panel('a', { text: 'Uno' }), click(100, 100)];
+  for (const [flip, told] of [[toGuide, GUIDED], [toCodex, MIDWAY]]) {
+    const name = told === GUIDED ? 'guía' : 'proveedor';
+    for (const [actions, marks, shown] of [[between, 1, 0], [first, 0, 0], [last, 1, 1]]) {
+      const r = rig({ replies: [reply('Señalo, abro y anoto', actions), reply('Otra vez', actions)], onAsk: flip });
+      await r.run();
+      assert.deepEqual(r.texts('say'), ['Señalo, abro y anoto'], name); // el texto se enseña entero, mencione lo que mencione
+      assert.deepEqual([layer(r), panels(r), r.acts.length, r.confirms.length, r.frames], [marks, shown, 0, 0, 1], name + ' ' + actions.map((a) => a.t).join(','));
+      assert.deepEqual(r.texts('notice').filter((text) => text === told), [told], name);
+    }
+  }
+  // Sin ningún cambio, la misma respuesta se dibuja entera y su acción se hace.
+  const calm = rig({ replies: [reply('Señalo, abro y anoto', between), reply('Fin')] });
+  await calm.run();
+  assert.deepEqual([layer(calm), panels(calm) > 0, calm.acts.length], [2, true, 1]);
+});
