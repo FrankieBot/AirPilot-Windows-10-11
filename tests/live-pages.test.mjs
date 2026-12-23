@@ -571,3 +571,60 @@ test('la ventana rotula aparte el consumo de un modelo local', async () => {
   assert.equal(r.part('usage').textContent, 'Consultas locales: 3/40 esta hora · 5/200 en 24 h');
   assert.match(page, /Las consultas a un modelo local se cuentan aparte/);
 });
+
+test('al terminar o detenerse una instrucción la ventana vuelve a pedir el consumo del proveedor elegido', async () => {
+  const local = { scope: 'local', hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } };
+  for (const ending of [{ type: 'done', outcome: 'complete' }, { type: 'done', outcome: 'review' }, { type: 'stopped' }]) {
+    const r = await stageWindow();
+    // Una instrucción en marcha con Claude; a mitad, la persona elige Ollama.
+    r.usage = local;
+    r.part('provider').value = 'ollama';
+    r.part('provider').fire('change');
+    await settle();
+    assert.equal(r.part('usage').textContent, 'Consultas locales: 0/40 esta hora · 0/200 en 24 h');
+    // La consulta que ya iba de camino cuenta en el tope de Claude, y así se enseña mientras dura.
+    r.event({ type: 'usage', hour: { used: 3, limit: 40 }, day: { used: 3, limit: 200 } });
+    assert.equal(r.part('usage').textContent, 'Consultas: 3/40 esta hora · 3/200 en 24 h');
+    // Al acabar, el rótulo vuelve a ser el del proveedor que quedó elegido.
+    r.event(ending);
+    await settle();
+    assert.equal(r.part('usage').textContent, 'Consultas locales: 0/40 esta hora · 0/200 en 24 h', JSON.stringify(ending));
+  }
+});
+
+test('el nombre del modelo no pasa de un programa local a una suscripción ni al revés', async () => {
+  const r = await stageWindow(); // Claude, con su modelo guardado
+  const pick = async (provider) => { r.part('provider').value = provider; r.part('provider').fire('change'); await settle(); };
+  await pick('studio');
+  assert.equal(r.config.provider, 'studio');
+  assert.equal(r.config.model, ''); // a LM Studio no se le pide el modelo de Claude
+  assert.equal(r.part('model').value, '');
+  // Un nombre local puede ser más largo que lo que admite una suscripción.
+  const long = 'lmstudio-community/' + 'q'.repeat(100) + '-GGUF';
+  r.part('model').value = long;
+  r.part('model').fire('change');
+  await settle();
+  assert.equal(r.config.model, long);
+  await pick('claude');
+  assert.equal(r.config.provider, 'claude');
+  assert.equal(r.config.model, STORED.model); // vuelve el que tenía Claude, no el nombre local
+  assert.equal(r.part('model').value, STORED.model);
+  await pick('studio');
+  assert.equal(r.config.model, long); // entero: no pasó por el recorte de las suscripciones
+  assert.equal(r.part('model').value, long);
+  // Entre dos programas locales tampoco pasa: cada uno sirve sus propios modelos.
+  await pick('ollama');
+  assert.equal(r.config.model, '');
+  await pick('studio');
+  assert.equal(r.config.model, long);
+});
+
+test('entre Claude y ChatGPT el modelo escrito se conserva, como antes', async () => {
+  const r = await stageWindow();
+  r.part('provider').value = 'codex';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.config.provider, 'codex');
+  assert.equal(r.config.model, STORED.model);
+  assert.equal(r.part('model').value, STORED.model);
+});

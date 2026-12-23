@@ -200,7 +200,15 @@ test('un archivo de consumo anterior, o con el conteo local dañado, se sigue le
 test('el aviso del tope dice de qué consultas habla', () => {
   const env = setup({ perHour: 1, perDay: 9 });
   env.budget.local.record();
-  assert.match(explain(env.budget.local.check(), 'local'), /tope de 1 consultas locales por hora/);
+  assert.match(explain(env.budget.local.check(), 'local'), /^Llegaste a tu tope de 1 consulta local por hora\./);
   env.budget.record();
-  assert.match(explain(env.budget.check()), /tope de 1 consultas por hora/);
+  assert.match(explain(env.budget.check()), /^Llegaste a tu tope de 1 consulta por hora\./);
+  // Con más de una, en plural; y lo mismo con el tope del día.
+  const more = setup({ perHour: 9, perDay: 2 });
+  for (let n = 0; n < 2; n++) { more.budget.local.record(); more.budget.record(); }
+  assert.match(explain(more.budget.local.check(), 'local'), /^Llegaste a tu tope de 2 consultas locales por día\./);
+  assert.match(explain(more.budget.check()), /^Llegaste a tu tope de 2 consultas por día\./);
+  const one = setup({ perHour: 9, perDay: 1 });
+  one.budget.local.record();
+  assert.match(explain(one.budget.local.check(), 'local'), /^Llegaste a tu tope de 1 consulta local por día\./);
 });

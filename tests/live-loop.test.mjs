@@ -410,7 +410,7 @@ test('con el tope agotado no captura ni consulta', async () => {
   await r.run();
   assert.equal(r.prompts.length, 1);
   assert.equal(r.frames, 1);
-  assert.match(r.texts('error')[0], /tope de 1 consultas por hora/);
+  assert.match(r.texts('error')[0], /tope de 1 consulta por hora/);
 });
 
 test('pregunta al llegar a la mitad del tope diario y sigue si se permite', async () => {
@@ -3149,7 +3149,7 @@ test('con el tope local agotado no captura ni consulta, y el de la suscripción 
   const r = onDevice({ limits: { perHour: 1, perDay: 50 }, replies: [reply('a', [], false), reply('b')] });
   await r.run();
   assert.deepEqual([r.frames, r.prompts.length], [1, 1]);
-  assert.match(r.texts('error')[0], /^Llegaste a tu tope de 1 consultas locales por hora\./);
+  assert.match(r.texts('error')[0], /^Llegaste a tu tope de 1 consulta local por hora\./);
   assert.equal(r.budget.check().ok, true);
   // Y al revés: agotar el de la suscripción no detiene a un modelo local.
   const other = onDevice({ limits: { perHour: 1, perDay: 50 }, replies: [reply('a')] });
@@ -3179,9 +3179,13 @@ test('si una respuesta local no usa la escala de 0 a 1000, sus marcas no se dibu
   assert.deepEqual(drawn(r), []); // ni la que parecía válida: toda la respuesta está en otra escala
   assert.deepEqual(shown(r), ['notas=Uno']);
   assert.deepEqual(r.texts('say'), ['Mira arriba', 'Listo']);
-  assert.deepEqual(r.texts('notice').filter((text) => /escala/.test(text)),
-    ['Dejé sin dibujar 2 acciones que señalaban un punto de la pantalla: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde irían. Los paneles quedaron con su texto, sin la posición que traían.']);
-  assert.ok(r.prompts[1].includes('Dejé sin dibujar 2 acciones: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas. Los paneles quedaron sin la posición que pediste.'));
+  // La primera vez, el motivo entero. Después, cada respuesta que se queda sin sus marcas lo dice en corto: la
+  // persona no lee «marqué el botón» sin que algo le avise de que esa marca no está.
+  assert.deepEqual(r.texts('notice').filter((text) => /dibuj/.test(text)), [
+    'Dejé sin dibujar 2 marcas: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde irían. El panel quedó con su texto, sin la posición que traía.',
+    'Tampoco dibujé 1 marca de esta respuesta, por el mismo motivo.'
+  ]);
+  assert.ok(r.prompts[1].includes('Dejé sin dibujar 2 marcas: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas. El panel quedó sin la posición que pediste.'));
   assert.deepEqual(r.texts('notice').filter((text) => UNMEASURED.test(text)), []); // no se dibujó nada que avisar
   assert.equal(r.acts.length, 0);
 });
@@ -3195,7 +3199,7 @@ test('de una familia que señala en píxeles no se dibuja ninguna marca, y la re
   assert.deepEqual(shown(r), ['a=Uno']);
   assert.deepEqual(r.texts('say'), ['El botón Exportar está arriba a la derecha.']);
   assert.deepEqual(r.texts('notice').filter((text) => /píxeles/.test(text)),
-    ['Dejé sin dibujar 1 acción que señalaba un punto de la pantalla: «ui-tars-1.5-7b» es de la familia UI-TARS, que señala en píxeles, y AirPilot Live todavía no convierte esa escala. Los paneles quedaron con su texto, sin la posición que traían.']);
+    ['Dejé sin dibujar 1 marca: «ui-tars-1.5-7b» es de la familia UI-TARS, que señala en píxeles, y AirPilot Live todavía no convierte esa escala. El panel quedó con su texto, sin la posición que traía.']);
 });
 
 test('la primera marca de un modelo local avisa, una sola vez por modelo, de que no está medida', async () => {
@@ -3227,7 +3231,7 @@ test('al observar con un modelo local, el permiso, el tope y la escala son los d
   assert.deepEqual(r.texts('status').filter((text) => /mirando/.test(text)),
     ['Ollama mirando (consulta 1 de 30)…', 'Ollama mirando (consulta 2 de 30)…', 'Ollama mirando (consulta 3 de 30)…']);
   assert.equal(drawn(r).length, 1); // la de fracciones no; la que usa la escala sí
-  assert.ok(r.prompts[2].includes('De tu respuesta anterior: Dejé sin dibujar 1 acción: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas.'));
+  assert.ok(r.prompts[2].includes('De tu respuesta anterior: Dejé sin dibujar 1 marca: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas.'));
   assert.equal(r.texts('notice').filter((text) => /escala de 0 a 1000 que le pedí/.test(text)).length, 1);
   assert.equal(r.texts('notice').filter((text) => UNMEASURED.test(text)).length, 1);
   assert.equal(r.budget.local.usage().day.used, 4);
@@ -3241,7 +3245,9 @@ test('al renovar una observación local, la tarjeta muestra el consumo de las co
     answers: ['allow', 'deny'], replies: [keep('Listo'), seen()] });
   await r.run();
   assert.deepEqual(r.confirms.map((card) => card.kind), ['watch', 'watch']);
-  assert.match(r.confirms[1].detail, /^Cada consulta cuenta en tu tope de consultas locales: llevas 2 de 40 en la última hora/);
+  const lines = r.confirms[1].detail.split('\n');
+  assert.equal(lines[0], 'Las capturas siguen yendo al modelo local de Ollama, en este equipo.');
+  assert.match(lines[1], /^Cada consulta cuenta en tu tope de consultas locales: llevas 2 de 40 en la última hora/);
 });
 
 test('si solo los paneles traían una posición fuera de escala, se quedan con su texto y se dice', async () => {
@@ -3249,6 +3255,153 @@ test('si solo los paneles traían una posición fuera de escala, se quedan con s
   await r.run();
   assert.deepEqual(shown(r), ['a=Uno']);
   assert.deepEqual(r.texts('notice').filter((text) => /escala/.test(text)),
+    ['No usé la posición que traía el panel: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde iría.']);
+  assert.ok(r.prompts[1].includes('El panel quedó sin la posición que pediste: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas.'));
+  // Con más de uno, en plural: a la persona y al modelo.
+  const two = onDevice({ config: { model: 'llava:13b' }, replies: [reply('Resumen', [panel('a', { text: 'Uno', x: 0.2, y: 0.3 }), panel('b', { text: 'Dos', x: 0.6, y: 0.3 })], false), reply('Listo')] });
+  await two.run();
+  assert.deepEqual(two.texts('notice').filter((text) => /escala/.test(text)),
     ['No usé la posición que traían los paneles: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde irían.']);
-  assert.ok(r.prompts[1].includes('Los paneles quedaron sin la posición que pediste: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas.'));
+  assert.ok(two.prompts[1].includes('Los paneles quedaron sin la posición que pediste: alguna coordenada'));
+});
+
+test('si después de avisar solo de unos paneles una respuesta se queda sin sus marcas, también se dice', async () => {
+  const r = onDevice({ config: { model: 'llava:13b' }, replies: [
+    reply('Resumen', [panel('a', { text: 'Uno', x: 0.2, y: 0.3 })], false),
+    reply('Marqué el botón Exportar con un círculo', [mark(1280, 40)], false),
+    reply('Y este otro', [mark(1300, 90), mark(20, 30)], false),
+    reply('Otro panel', [panel('b', { text: 'Dos', x: 0.5, y: 0.5 })])
+  ] });
+  await r.run();
+  assert.deepEqual(drawn(r), []);
+  assert.deepEqual(r.texts('notice').filter((text) => /dibuj|posición que tra/.test(text)), [
+    'No usé la posición que traía el panel: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde iría.',
+    'Dejé sin dibujar 1 marca: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde iría.',
+    'Tampoco dibujé 2 marcas de esta respuesta, por el mismo motivo.'
+  ]); // y de los paneles, que siguen a la vista con su texto, una sola vez
+});
+
+test('una marca sin posición de un modelo local no se dibuja en la esquina, y se dice', async () => {
+  // Una familia que señala en píxeles y trae la posición con otro nombre: ni marca ni aviso de «no están medidas».
+  const tars = onDevice({ config: { provider: 'studio', model: 'ui-tars-1.5-7b' }, replies: [reply('El botón está arriba', [{ t: 'annotate', shape: 'circle', text: 'Exportar', point: [812, 44] }])] });
+  await tars.run();
+  assert.deepEqual(drawn(tars), []);
+  assert.deepEqual(tars.texts('notice').filter((text) => /dibuj/.test(text)),
+    ['Dejé sin dibujar 1 marca: «ui-tars-1.5-7b» es de la familia UI-TARS, que señala en píxeles, y AirPilot Live todavía no convierte esa escala.']);
+  assert.deepEqual(tars.texts('notice').filter((text) => UNMEASURED.test(text)), []);
+  // Una familia de la escala pedida: la marca que sí trae «x» e «y» se dibuja; las que no, no tienen dónde ir.
+  const r = onDevice({ replies: [
+    reply('Mira', [mark(500, 500), { t: 'annotate', shape: 'text', text: 'Exportar' }, { t: 'annotate', shape: 'box', x1: 100, y1: 200, x2: 300, y2: 400 }], false),
+    reply('Otra', [{ t: 'annotate', shape: 'circle', point: [10, 10] }], false), reply('Listo')
+  ] });
+  await r.run();
+  assert.deepEqual(drawn(r).at(-1).map((shape) => [shape.shape, shape.x, shape.y]), [['circle', 500, 500]]);
+  assert.deepEqual(r.texts('notice').filter((text) => /dibuj/.test(text)),
+    ['Dejé sin dibujar 2 marcas: el modelo no dijo dónde iban.', 'Tampoco dibujé 1 marca de esta respuesta, por el mismo motivo.']);
+  assert.ok(r.prompts[1].includes('Dejé sin dibujar 2 marcas: una marca lleva su posición en "x" e "y", de 0 a 1000 sobre la captura.'));
+  assert.ok(r.prompts[2].includes('Dejé sin dibujar 1 marca: una marca lleva su posición en "x" e "y", de 0 a 1000 sobre la captura.'));
+});
+
+test('al modelo se le dice cada vez que su respuesta se quedó sin dibujar, no solo la primera', async () => {
+  const r = onDevice({ config: { model: 'llava:13b' }, replies: [reply('a', [mark(1180, 700)], false), reply('b', [mark(1500, 20)], false), reply('Listo')] });
+  await r.run();
+  const lesson = 'Dejé sin dibujar 1 marca: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura.';
+  assert.equal(r.prompts[1].split(lesson).length - 1, 1);
+  assert.equal(r.prompts[2].split(lesson).length - 1, 2); // la del primer paso y la del segundo
+});
+
+test('el motivo de unas marcas sin dibujar se vuelve a explicar entero en la instrucción siguiente', async () => {
+  const r = onDevice({ config: { model: 'llava:13b' }, replies: [reply('a', [mark(1180, 700)]), reply('b', [mark(1500, 20)])] });
+  await r.run();
+  await r.run('otra cosa');
+  assert.equal(r.texts('notice').filter((text) => /escala de 0 a 1000 que le pedí/.test(text)).length, 2);
+  assert.equal(r.texts('notice').filter((text) => /Tampoco dibujé/.test(text)).length, 0);
+});
+
+test('cada modelo local avisa en su primera marca, aunque lo sirva el mismo programa', async () => {
+  const r = onDevice({ replies: [reply('Aquí', [mark(500, 500)]), reply('Y aquí', [mark(200, 200)])] });
+  await r.run();
+  r.config = Object.assign({}, r.config, { model: 'llava:13b' });
+  await r.run('otra cosa');
+  const notices = r.texts('notice').filter((text) => UNMEASURED.test(text));
+  assert.equal(notices.length, 2);
+  assert.match(notices[0], /qwen3-vl:4b-instruct/);
+  assert.match(notices[1], /llava:13b/);
+});
+
+test('si la respuesta que pide seguir mirando se quedó sin sus marcas, la primera mirada se lo dice al modelo', async () => {
+  const r = watcher({ config: { provider: 'ollama', model: 'llava:13b', mode: 'guide' },
+    replies: [keep('Marqué el botón y sigo mirando', [mark(0.4, 0.5), panel('a', { text: 'Uno', x: 0.1, y: 0.1 })]), seen(), over()] });
+  await r.run();
+  assert.equal(r.prompts.length, 3);
+  // El aviso de mirada no lleva historial: sin esto, el modelo pasaría la observación creyendo que su marca está en pantalla.
+  assert.ok(r.prompts[1].includes('De tu respuesta anterior: Dejé sin dibujar 1 marca: alguna coordenada de tu respuesta no estaba en la escala de 0 a 1000 sobre la captura. Usa esa escala en todas. El panel quedó sin la posición que pediste.'));
+  assert.ok(!r.prompts[2].includes('De tu respuesta anterior')); // la mirada siguiente ya no lo arrastra
+  // Con una respuesta sin nada que quitar, la primera mirada no lleva ninguna nota.
+  const clean = watcher({ config: { provider: 'ollama', model: QWEN, mode: 'guide' }, replies: [keep('Listo', [mark(400, 500)]), over()] });
+  await clean.run();
+  assert.ok(!clean.prompts[1].includes('De tu respuesta anterior'));
+});
+
+test('al observar con un modelo local, el tope por hora que corta es el local y no el de la suscripción', async () => {
+  const r = watcher({ config: { provider: 'ollama', model: QWEN, mode: 'guide' }, limits: { perHour: 2, perDay: 200 }, replies: [keep('Listo'), seen(), seen()] });
+  await r.run();
+  assert.deepEqual([r.frames, r.prompts.length], [2, 2]);
+  assert.match(r.texts('error').at(-1), /^Llegaste a tu tope de 2 consultas locales por hora\./);
+  // Y al revés: con el tope de la suscripción agotado, la observación local sigue.
+  const other = watcher({ config: { provider: 'ollama', model: QWEN, mode: 'guide' }, limits: { perHour: 3, perDay: 200 }, replies: [keep('Listo'), seen(), over()] });
+  for (let n = 0; n < 3; n++) other.budget.record();
+  await other.run();
+  assert.equal(other.prompts.length, 3);
+  assert.deepEqual(other.texts('error'), []);
+});
+
+test('al observar con un modelo local, la mitad del tope diario se pregunta sobre el conteo local', async () => {
+  const r = watcher({ config: { provider: 'ollama', model: QWEN, mode: 'guide' }, limits: { perHour: 40, perDay: 4 }, answers: ['allow', 'deny'], replies: [keep('Listo'), seen()] });
+  await r.run();
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch', 'budget']);
+  assert.equal(r.confirms[1].title, 'Vas por la mitad de tu tope diario de consultas locales');
+  assert.equal(r.confirms[1].reason, 'Llevas 2 de 4 consultas locales en las últimas 24 horas. ¿Sigo consultando?');
+  assert.deepEqual([r.frames, r.prompts.length], [2, 2]);
+  // Con el sí, queda anotado en el conteo local y no se vuelve a preguntar.
+  const yes = watcher({ config: { provider: 'ollama', model: QWEN, mode: 'guide' }, limits: { perHour: 40, perDay: 4 }, answers: ['allow', 'allow'], replies: [keep('Listo'), seen(), over()] });
+  await yes.run();
+  assert.deepEqual(yes.confirms.map((c) => c.kind), ['watch', 'budget']);
+  assert.equal(yes.budget.local.needsHalfCheck(), false);
+  assert.equal(yes.prompts.length, 3);
+});
+
+const MIDWAY = 'Cambiaste de proveedor o de modelo a mitad de la instrucción, así que la terminé aquí: no sigo con el de antes ni envío tu pantalla a otro sin que lo pidas. Repite la instrucción para hacerla con el nuevo.';
+
+test('si la persona cambia de proveedor o de modelo a mitad de los pasos, la instrucción termina sin otra captura ni otra acción', async () => {
+  // A un modelo local (la ventana pasa a decir «Solo guía»), a la otra suscripción o a otro modelo: en los tres casos.
+  for (const change of [{ provider: 'ollama', model: QWEN, mode: 'guide' }, { provider: 'codex' }, { model: 'otro' }]) {
+    // Mientras el modelo piensa el primer paso: su clic ya no se hace.
+    const thinking = rig({ replies: [reply('Abro el menú', [click(100, 100)], false), reply('Sigo', [click(200, 200)])],
+      onAsk: (rr) => { rr.config = Object.assign({}, rr.config, change); } });
+    await thinking.run();
+    assert.deepEqual([thinking.frames, thinking.prompts.length, thinking.acts.length], [1, 1, 0], JSON.stringify(change));
+    assert.deepEqual(thinking.texts('notice').filter((text) => /Cambiaste/.test(text)), [MIDWAY]);
+    assert.deepEqual(thinking.events.at(-1), { type: 'done', outcome: 'review' });
+    assert.deepEqual(thinking.requests.map((request) => request.provider), ['claude']);
+    // Mientras se hace la primera acción de un paso: ni la segunda acción ni otra captura.
+    const acting = rig({ replies: [reply('Abro y escribo', [click(100, 100), { t: 'type', text: 'hola' }], false), reply('Sigo', [click(200, 200)])],
+      onAct: (rr) => { rr.config = Object.assign({}, rr.config, change); } });
+    await acting.run();
+    assert.deepEqual([acting.frames, acting.prompts.length, acting.acts.length], [1, 1, 1], JSON.stringify(change));
+    assert.deepEqual(acting.texts('notice').filter((text) => /Cambiaste/.test(text)), [MIDWAY]);
+    assert.deepEqual(acting.texts('action'), ['Clic']);
+  }
+  // Mientras espera el permiso de una ventana delicada: con el sí ya dado, la acción tampoco se envía.
+  const waiting = rig({ answers: ['allow'], replies: [reply('Abro', [click(100, 100)])],
+    onAct: (_rr, _actions, _expected, reviewed) => (reviewed ? undefined : delicate('unknown')),
+    onConfirm: (rr) => { rr.config = Object.assign({}, rr.config, { provider: 'ollama', model: QWEN, mode: 'guide' }); return 'allow'; } });
+  await waiting.run();
+  assert.deepEqual(waiting.reviewed, [false]); // el ejecutor solo recibió el primer intento, que no tocó nada
+  assert.deepEqual(waiting.texts('notice').filter((text) => /Cambiaste/.test(text)), [MIDWAY]);
+  // Cambiar otra cosa (el ritmo, los topes) no corta nada.
+  const same = rig({ replies: [reply('Abro', [click(100, 100)], false), reply('Listo')], onAsk: (rr) => { rr.config = Object.assign({}, rr.config, { paceMs: 0, maxSteps: 8 }); } });
+  await same.run();
+  assert.deepEqual([same.prompts.length, same.acts.length], [2, 1]);
+  assert.deepEqual(same.texts('notice').filter((text) => /Cambiaste/.test(text)), []);
 });

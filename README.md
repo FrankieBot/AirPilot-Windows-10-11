@@ -122,15 +122,16 @@ Al terminar cada instrucción, Live añade una línea a su registro con lo que p
 
 ### Modelos locales
 
-En el selector de proveedor, debajo de Claude y ChatGPT, hay tres programas que sirven un modelo de pesos abiertos en tu propio equipo: **Ollama** (puerto 11434), **LM Studio** (puerto 1234) y un **servidor compatible** en el puerto 8080. Solo se ha ejercitado con un servidor simulado: todavía no se ha usado con un programa ni con un modelo reales, ni en Windows (ver `docs/Verificacion.md`).
+En el selector de proveedor, debajo de Claude y ChatGPT, hay tres programas que sirven un modelo de pesos abiertos en tu propio equipo: **Ollama** (puerto 11434), **LM Studio** (puerto 1234) y un **servidor compatible** en el puerto 8080. Solo se ha ejercitado con dobles y con un servidor de prueba: todavía no se ha usado con un programa ni con un modelo reales, ni en Windows (ver `docs/Verificacion.md`).
 
-- **Tú abres el programa y escribes el modelo.** AirPilot no instala, no abre y no descarga nada. En la casilla «modelo» va el nombre exacto, tal como lo muestra ese programa; si no coincide, el aviso enumera los que hay.
-- **Se queda en tu equipo, hasta donde AirPilot puede saberlo.** Las consultas van a `127.0.0.1` y a ese puerto, sin credenciales y sin seguir redirecciones. Un modelo que Ollama sirve desde la nube se rechaza. Lo que AirPilot no puede comprobar es si el programa reenvía la consulta a otro sitio: eso depende de cómo lo tengas configurado.
+- **Tú abres el programa y escribes el modelo.** AirPilot no instala, no abre y no descarga nada. Elige primero el programa y escribe después, en la casilla «modelo», el nombre exacto tal como lo muestra ese programa; si no coincide, el aviso enumera los que hay.
+- **Se queda en tu equipo, hasta donde AirPilot puede saberlo.** Las consultas van a `127.0.0.1` y a ese puerto, sin credenciales y sin seguir redirecciones. Un modelo que Ollama marca como servido desde la nube se rechaza, y por precaución tampoco se usa ninguno que lleve «cloud» en el nombre; si es un modelo de tu equipo, basta con darle otro nombre en ese programa. Lo que AirPilot no puede comprobar es si el programa reenvía la consulta a otro sitio: eso depende de cómo lo tengas configurado.
 - **Si el programa no responde, AirPilot se detiene y lo dice.** No reintenta y no consulta a Claude ni a ChatGPT en su lugar.
-- **Antes de la primera captura comprueba que el modelo ve imágenes.** Si el programa no lo informa, le envía una imagen de prueba propia, de dos colores. Un modelo que no la describe bien no recibe capturas.
+- **Antes de la primera captura comprueba que el modelo ve imágenes.** Si el programa no lo informa, le envía una imagen de prueba propia, de dos colores, que no sale de tu pantalla y no cuenta en el tope. Un modelo que no la describe bien no recibe capturas, y la prueba se repite en la instrucción siguiente.
 - **Solo guía.** Con un modelo local AirPilot explica, dibuja marcas y escribe paneles, pero no mueve el ratón ni escribe en tus programas, aunque el modo guardado sea «Actuar». La ventana muestra el modo bloqueado.
-- **Las marcas pueden caer lejos de lo que señalan.** Dónde apunta cada modelo local no está medido en AirPilot, y la primera marca de cada modelo lo avisa. Si las posiciones no llegan en la escala que AirPilot pide, o el modelo es de una familia que señala en píxeles (Qwen2.5-VL, UI-TARS), no se dibuja ninguna marca y la respuesta queda en texto.
+- **Las marcas pueden caer lejos de lo que señalan.** Dónde apunta cada modelo local no está medido en AirPilot, y la primera marca de cada modelo lo avisa. Si las posiciones de una respuesta no llegan en la escala que AirPilot pide, o el nombre del modelo es de una familia que señala en píxeles (Qwen2.5-VL, UI-TARS), no se dibuja ninguna marca de esa respuesta, AirPilot te lo dice y queda el texto. Una marca que llega sin posición tampoco se dibuja. En la traza, esas marcas siguen contando como pedidas por el modelo.
 - **Su propio tope.** Las consultas locales se cuentan aparte de las de tu suscripción, con los mismos límites por hora y por día.
+- **Si cambias de proveedor o de modelo a mitad, la instrucción termina.** No sigue con el de antes ni envía tu pantalla al nuevo: repite la instrucción para hacerla con el que elegiste. Vale también entre Claude y ChatGPT.
 
 ### Frenos de Live
 

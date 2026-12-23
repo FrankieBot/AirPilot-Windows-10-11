@@ -144,11 +144,12 @@ test('la pregunta de seguir también habla en singular', () => {
 });
 
 test('las dos tarjetas caben enteras en la pregunta de permiso, con los valores más largos', () => {
-  const widest = {
-    provider: 'codex', why: 'minutes', screen: { number: 16, total: 16 }, settings: { everySec: 300, asks: 200, minutes: 120 },
+  // Con cada destino: las de un modelo local llevan más texto que las de una suscripción.
+  const widest = (provider) => ({
+    provider: provider, why: 'minutes', screen: { number: 16, total: 16 }, settings: { everySec: 300, asks: 200, minutes: 120 },
     usage: { hour: { used: 500, limit: 500 }, day: { used: 2000, limit: 2000 } }
-  };
-  for (const card of [watch.consent(widest), watch.renewal(widest)]) {
+  });
+  for (const card of ['claude', 'codex', 'ollama', 'studio', 'local'].flatMap((provider) => [watch.consent(widest(provider)), watch.renewal(widest(provider))])) {
     const shown = [];
     const confirm = createConfirm({
       show: (view) => { if (view) shown.push(view); }, registerKey: () => true, unregisterKey: () => {}, setTimer: () => 1, clearTimer: () => {}
@@ -176,7 +177,22 @@ test('con un modelo local el permiso dice que la captura va a un programa de est
 
 test('al renovar una observación local el consumo que se muestra es el de las consultas locales', () => {
   const card = watch.renewal({ provider: 'studio', why: 'asks', screen: { number: 1, total: 1 }, settings: FACTORY, usage: usage });
-  assert.equal(card.detail.split('\n')[0], 'Cada consulta cuenta en tu tope de consultas locales: llevas 3 de 40 en la última hora y 12 de 200 en las últimas 24 horas.');
+  assert.equal(card.detail.split('\n')[1], 'Cada consulta cuenta en tu tope de consultas locales: llevas 3 de 40 en la última hora y 12 de 200 en las últimas 24 horas.');
   assert.equal(watch.renewal({ provider: 'claude', why: 'asks', settings: FACTORY, usage: usage }).detail.split('\n')[0],
     'Cada consulta cuenta en tu tope: llevas 3 de 40 en la última hora y 12 de 200 en las últimas 24 horas.');
+});
+
+test('al renovar una observación local, la tarjeta vuelve a decir adónde van las capturas', () => {
+  const lines = (provider) => watch.renewal({ provider: provider, why: 'asks', screen: { number: 1, total: 1 }, settings: FACTORY, usage: usage }).detail.split('\n');
+  assert.deepEqual(lines('ollama'), [
+    'Las capturas siguen yendo al modelo local de Ollama, en este equipo.',
+    'Cada consulta cuenta en tu tope de consultas locales: llevas 3 de 40 en la última hora y 12 de 200 en las últimas 24 horas.',
+    'Si no contestas, dejo de mirar y los paneles quedan como están.',
+    'Para parar: ■ en AirPilot Live o di «detente».'
+  ]);
+  assert.equal(lines('studio')[0], 'Las capturas siguen yendo al modelo local de LM Studio, en este equipo.');
+  assert.equal(lines('local')[0], 'Las capturas siguen yendo al modelo local del servidor del puerto 8080, en este equipo.');
+  // La de una suscripción queda como estaba.
+  assert.equal(lines('claude').length, 3);
+  assert.equal(lines('codex').length, 3);
 });

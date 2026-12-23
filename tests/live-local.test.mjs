@@ -1,5 +1,7 @@
-// Modelos locales de AirPilot Live. Aquí no hay ningún servidor ni ningún modelo: `request` es un doble que
-// contesta lo que cada prueba prepara y anota cada llamada, y ninguna prueba abre una conexión de red.
+// Modelos locales de AirPilot Live. Aquí no hay ningún modelo ni ningún programa de modelos: `request` es un doble
+// que contesta lo que cada prueba prepara y anota cada llamada. Las últimas pruebas del archivo sí hacen consultas
+// HTTP de verdad, con el `fetch` de Node, a un servidor propio de la prueba en 127.0.0.1 y en un puerto libre que
+// elige el sistema: ninguna sale de este equipo ni toca los puertos 11434, 1234 u 8080.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -7,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import http from 'node:http';
 
 const require = createRequire(import.meta.url);
 const local = require('../lib/live_local.js');
@@ -111,6 +114,21 @@ test('ninguna consulta lleva credenciales ni sigue una redirección, y todas van
   }
 });
 
+test('tampoco a LM Studio ni al servidor del puerto 8080 les llegan credenciales, ni se siguen sus redirecciones', async () => {
+  for (const [provider, host] of [['studio', '127.0.0.1:1234'], ['local', '127.0.0.1:8080']]) {
+    const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': (body) => chose(body.max_tokens === 1400 ? REPLY : 'blue yellow') });
+    const client = local.createLocal({ request: s.request });
+    await client.sessionStatus(provider, { model: 'm' });
+    await ask(client, { provider: provider, model: 'm' });
+    assert.deepEqual(s.paths(), ['GET /v1/models', 'POST /v1/chat/completions', 'POST /v1/chat/completions']);
+    for (const call of s.calls) {
+      assert.equal(call.host, host);
+      assert.equal(call.init.redirect, 'manual');
+      assert.deepEqual(Object.keys(call.init.headers).map((name) => name.toLowerCase()).filter((name) => name !== 'content-type'), []);
+    }
+  }
+});
+
 test('con un modelo instalado que ve imágenes, la comprobación pasa sin consultar al modelo', async () => {
   const s = server(ollama());
   const client = local.createLocal({ request: s.request });
@@ -134,8 +152,10 @@ test('sin modelo escrito, o con uno que el servidor no tiene, dice cuáles hay y
 test('un modelo que Ollama sirve desde la nube no recibe capturas', async () => {
   const listed = server(ollama({ 'GET /api/tags': tags(installed(QWEN), installed('gpt-oss:120b', { remote_host: 'https://ollama.com' }), installed('qwen3-vl:235b-cloud')) }));
   const client = local.createLocal({ request: listed.request });
-  await fails(client.sessionStatus('ollama', { model: 'gpt-oss:120b' }), /nube/);
-  await fails(client.sessionStatus('ollama', { model: 'qwen3-vl:235b-cloud' }), /nube/);
+  // Si lo dice el propio Ollama, se afirma. Si solo lo sugiere el nombre, se dice así y cómo salir del paso.
+  await fails(client.sessionStatus('ollama', { model: 'gpt-oss:120b' }), /^«gpt-oss:120b» es un modelo que Ollama sirve desde la nube, no en este equipo\. Aquí no se usa: la captura de tu pantalla saldría de tu equipo\.$/);
+  await fails(client.sessionStatus('ollama', { model: 'qwen3-vl:235b-cloud' }),
+    /^«qwen3-vl:235b-cloud» lleva «cloud» en el nombre, que es como Ollama marca los modelos que sirve desde la nube\. Por si lo es, aquí no se usa: la captura de tu pantalla saldría de tu equipo\. Si es un modelo de este equipo, dale otro nombre en Ollama\.$/);
   assert.deepEqual([...new Set(listed.paths())], ['GET /api/tags']);
   // La lista lo da por local, pero su ficha dice que se sirve desde fuera: manda la ficha.
   for (const card of [{ capabilities: ['vision'], remote_host: 'https://ollama.com' }, { capabilities: ['vision'], remote_model: 'gpt-oss:120b' }]) {
@@ -143,6 +163,21 @@ test('un modelo que Ollama sirve desde la nube no recibe capturas', async () => 
     await fails(local.createLocal({ request: hidden.request }).sessionStatus('ollama', { model: QWEN }), /nube/);
     assert.ok(!hidden.paths().includes('POST /api/chat'));
   }
+});
+
+test('«cloud» en el nombre cuenta con cualquier combinación de mayúsculas, en los tres programas', async () => {
+  const s = server(ollama({ 'GET /api/tags': tags(installed(QWEN), installed('Qwen3-VL:235B-Cloud')) }));
+  const client = local.createLocal({ request: s.request });
+  assert.deepEqual(await client.models('ollama'), [QWEN]);
+  await fails(client.sessionStatus('ollama', { model: 'Qwen3-VL:235B-Cloud' }), /nube/);
+  assert.ok(!s.paths().includes('POST /api/show'));
+  // En LM Studio y en el puerto 8080 el nombre es la única señal: un modelo local que la lleve por casualidad
+  // tampoco pasa, y el motivo lo dice sin darlo por hecho.
+  const lm = server({ 'GET /v1/models': { data: [{ id: 'm' }, { id: 'Algo-CLOUD' }, { id: 'pointcloud-vl-7b' }] } });
+  const studio = local.createLocal({ request: lm.request });
+  assert.deepEqual(await studio.models('studio'), ['m']);
+  await fails(studio.sessionStatus('studio', { model: 'pointcloud-vl-7b' }), /lleva «cloud» en el nombre.*Por si lo es.*dale otro nombre en LM Studio\.$/s);
+  assert.ok(!lm.paths().includes('POST /v1/chat/completions'));
 });
 
 test('un modelo de Ollama que no acepta imágenes se rechaza antes de enviarle nada', async () => {
@@ -187,8 +222,37 @@ test('la prueba de visión vale en español y exige el orden: azul a la izquierd
     const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': chose(answer) });
     try { await local.createLocal({ request: s.request }).sessionStatus('local', { model: 'm' }); return true; } catch (error) { assert.match(error.message, /imagen de prueba/); return false; }
   };
-  for (const good of ['blue yellow', 'Azul y amarillo', '<think>dos mitades</think>\nBlue (left), Yellow (right)']) assert.equal(await outcome(good), true, good);
+  for (const good of ['blue yellow', 'Azul y amarillo', '<think>dos mitades</think>\nBlue (left), Yellow (right)', 'Left: blue. Right: yellow.',
+    'The left half is blue and the right half is yellow.', 'I can see blue on the left and yellow on the right.']) assert.equal(await outcome(good), true, good);
   for (const bad of ['red blue', 'yellow blue', 'amarillo, azul', 'No veo ninguna imagen.', 'bluish yellowish', '']) assert.equal(await outcome(bad), false, bad);
+});
+
+test('la prueba de visión no da por buena una respuesta que solo nombra los colores de pasada', async () => {
+  const outcome = async (answer) => {
+    const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': chose(answer) });
+    try { await local.createLocal({ request: s.request }).sessionStatus('local', { model: 'm' }); return true; } catch (error) { assert.match(error.message, /imagen de prueba/); return false; }
+  };
+  const bad = [
+    'blueish yellowish', 'bluetooth, yellowstone',                              // las palabras enteras, no trozos de otras
+    'I cannot see any image. Common colours are red, green, blue and yellow.',  // dice que no ve, y además nombra otros colores
+    'Red, green, blue and yellow.',                                             // una lista de colores no describe dos mitades
+    "I can't see the picture, but blue and yellow are common.", 'I am unable to view images; blue, then yellow?',
+    'No puedo ver imágenes. Azul y amarillo son colores primarios.', 'No veo la imagen: ¿azul y amarillo?',
+    '<think>The left is blue and the right is yellow',                          // un razonamiento sin cerrar no es una respuesta
+    'x'.repeat(400) + ' blue yellow'                                            // se pidieron dos palabras: no se busca más allá del principio
+  ];
+  for (const answer of bad) assert.equal(await outcome(answer), false, answer);
+});
+
+test('una respuesta enorme a la imagen de prueba se rechaza enseguida, sin dejar colgado el programa', { timeout: 5000 }, async () => {
+  // Cabe en el tope de 1 MiB. Con una expresión que retrocede, comprobarla tardaba decenas de segundos y nada más podía correr.
+  const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': chose('blue '.repeat(120000)) });
+  let ticks = 0;
+  const clock = setInterval(() => { ticks += 1; }, 20);
+  const from = Date.now();
+  await fails(local.createLocal({ request: s.request }).sessionStatus('local', { model: 'm' }), /imagen de prueba/);
+  clearInterval(clock);
+  assert.ok(Date.now() - from < 1000, 'tardó ' + (Date.now() - from) + ' ms');
 });
 
 test('un modelo que falla la prueba de visión no queda comprobado: se le vuelve a preguntar', async () => {
@@ -199,6 +263,24 @@ test('un modelo que falla la prueba de visión no queda comprobado: se le vuelve
   answer = 'blue yellow';
   await client.sessionStatus('studio', { model: 'm' });
   assert.equal(s.paths().filter((p) => p === 'POST /v1/chat/completions').length, 2);
+});
+
+test('lo comprobado en un programa no vale para otro programa con un modelo del mismo nombre', async () => {
+  const calls = [];
+  const request = async (url, init = {}) => {
+    const at = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ port: at.port, path: at.pathname, capture: Boolean(body && body.max_tokens === 1400) });
+    if (at.pathname === '/v1/models') return json({ data: [{ id: 'm' }] });
+    // LM Studio (1234) sirve un modelo que ve; el del 8080 sirve otro, con el mismo nombre, que no ve.
+    if (at.pathname === '/v1/chat/completions') return json(chose(body.max_tokens === 1400 ? REPLY : (at.port === '1234' ? 'blue yellow' : 'No veo ninguna imagen.')));
+    throw new TypeError('fetch failed');
+  };
+  const client = local.createLocal({ request: request });
+  await client.sessionStatus('studio', { model: 'm' });
+  await fails(client.sessionStatus('local', { model: 'm' }), /no describió bien la imagen de prueba/);
+  await fails(client.ask({ provider: 'local', model: 'm', prompt: 'Mira la pantalla', frame: 'RlJBTUU=', skipCheck: true }), /no describió bien la imagen de prueba/);
+  assert.deepEqual(calls.filter((call) => call.port === '8080' && call.capture), []);
 });
 
 test('con un Ollama que no informa de la visión, la prueba va por su propia ruta', async () => {
@@ -262,7 +344,9 @@ test('una respuesta que no sea un 200 legible termina la consulta sin reintentar
     [json({ error: 'no' }, 404), /código 404/],
     [new Response(null, { status: 302, headers: { location: 'https://example.com/v1/chat' } }), /otra dirección.*no la seguí/s],
     [new Response('<html>', { status: 200 }), /No pude leer/],
-    [new Response('x'.repeat(1024 * 1024 + 1), { status: 200 }), /No pude leer/],
+    [new Response('x'.repeat(1024 * 1024 + 1), { status: 200 }), /La respuesta de Ollama pasa de 1 MiB y no la leí\. No reintenté\./],
+    // Bien formada y con una respuesta válida dentro: lo que la detiene es el tamaño, no que no se pueda leer.
+    [new Response(JSON.stringify(Object.assign(said(REPLY), { relleno: 'x'.repeat(1024 * 1024) })), { status: 200 }), /pasa de 1 MiB y no la leí/],
     [json({ message: { content: 7 } }), /no devolvió una respuesta válida/],
     [json({ message: {} }), /no devolvió una respuesta válida/],
     [json([]), /no devolvió una respuesta válida/],
@@ -283,7 +367,9 @@ test('una respuesta que no sea un 200 legible termina la consulta sin reintentar
 });
 
 test('una lista de modelos que no se puede leer también detiene, sin enviar nada más', async () => {
+  const long = new Response(JSON.stringify(Object.assign(tags(installed(QWEN)), { relleno: 'x'.repeat(1024 * 1024) })), { status: 200 });
   for (const [response, pattern] of [[json({ models: 'muchos' }), /lista de modelos/], [json({}), /lista de modelos/], [new Response('no', { status: 200 }), /No pude leer/],
+    [long, /La respuesta de Ollama pasa de 1 MiB y no la leí/],
     [json({}, 503), /código 503/], [new Response(null, { status: 307, headers: { location: 'http://otro:11434/api/tags' } }), /otra dirección/]]) {
     const s = server({ 'GET /api/tags': () => response.clone() });
     await fails(local.createLocal({ request: s.request }).sessionStatus('ollama', { model: QWEN }), pattern);
@@ -320,6 +406,16 @@ test('si el modelo tarda más que el plazo, lo dice con los segundos y no reinte
   await fails(local.createLocal({ request: list.request, listTimeoutMs: 20 }).sessionStatus('ollama', { model: QWEN }), /Ollama no contestó en 0,02 segundos/);
   const probe = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': hangs });
   await fails(local.createLocal({ request: probe.request, probeTimeoutMs: 20 }).sessionStatus('studio', { model: 'm' }), /LM Studio no contestó en 0,02 segundos/);
+});
+
+test('el plazo también corta cuando la consulta lleva la señal de Detener, que es como la envía el bucle', { timeout: 5000 }, async () => {
+  const stop = new AbortController(); // la que siempre pasa el bucle; aquí nadie la dispara
+  const s = server(ollama({ 'POST /api/chat': hangs }));
+  const client = local.createLocal({ request: s.request });
+  await client.sessionStatus('ollama', { model: QWEN, signal: stop.signal });
+  await fails(ask(client, { timeoutMs: 30, signal: stop.signal }), /Ollama no contestó en 0,03 segundos.*No reintenté/s);
+  const list = server({ 'GET /api/tags': hangs });
+  await fails(local.createLocal({ request: list.request, listTimeoutMs: 20 }).sessionStatus('ollama', { model: QWEN, signal: stop.signal }), /Ollama no contestó en 0,02 segundos/);
 });
 
 test('quita el razonamiento que un modelo escribe antes de contestar, y nada más', () => {
@@ -376,8 +472,13 @@ test('si una sola posición se sale de la escala, ninguna marca de esa respuesta
   const before = JSON.stringify(actions);
   const fit = local.fit(actions, 'llava:13b');
   // 1180 no cabe en 0..1000: el modelo escribió píxeles, así que 640 tampoco significa lo que parece.
-  assert.deepEqual(fit.actions, [{ t: 'panel', id: 'p', title: 'T', text: 'texto' }, { t: 'wait', ms: 100 }]);
-  assert.deepEqual([fit.dropped, fit.unplaced, fit.reason], [3, 1, 'scale']);
+  // Un clic no se dibuja: sigue su camino hasta las reglas de Live, que en Solo guía lo descartan.
+  assert.deepEqual(fit.actions, [{ t: 'panel', id: 'p', title: 'T', text: 'texto' }, { t: 'wait', ms: 100 }, { t: 'click', x: 10, y: 10 }]);
+  assert.deepEqual([fit.dropped, fit.unplaced, fit.reason], [2, 1, 'scale']);
+  // La coordenada de un clic también delata la escala en la que escribió el modelo.
+  assert.deepEqual(local.fit([mark(640, 360), { t: 'click', x: 1280, y: 40 }], 'llava:13b').actions, [{ t: 'click', x: 1280, y: 40 }]);
+  // Sin nada que dibujar no hay nada que quitar, venga en la escala que venga.
+  assert.equal(local.fit([{ t: 'click', x: 1280, y: 40 }, { t: 'wait', ms: 5 }], 'llava:13b').reason, '');
   assert.equal(JSON.stringify(actions), before); // no toca lo que recibió
   assert.equal(local.fit([mark(-5, 10)], QWEN).reason, 'scale');
   assert.equal(local.fit([mark(10, 1000.5)], QWEN).reason, 'scale');
@@ -398,12 +499,138 @@ test('de una familia que señala en píxeles no se dibuja ninguna marca, y sus p
   const actions = [{ t: 'annotate', shape: 'box', x: 100, y: 100, x2: 300, y2: 200 }, { t: 'panel', id: 'p', text: 'resumen', x: 100, y: 100, w: 400 },
     { t: 'panel', id: 'q', text: 'otro' }, { t: 'panel_remove', id: 'z' }, { t: 'click', x: 5, y: 5 }];
   const fit = local.fit(actions, 'ui-tars-1.5-7b');
-  assert.deepEqual(fit.actions, [{ t: 'panel', id: 'p', text: 'resumen' }, { t: 'panel', id: 'q', text: 'otro' }, { t: 'panel_remove', id: 'z' }]);
-  assert.deepEqual([fit.dropped, fit.unplaced, fit.reason], [2, 1, 'pixels']);
+  assert.deepEqual(fit.actions, [{ t: 'panel', id: 'p', text: 'resumen' }, { t: 'panel', id: 'q', text: 'otro' }, { t: 'panel_remove', id: 'z' }, { t: 'click', x: 5, y: 5 }]);
+  assert.deepEqual([fit.dropped, fit.unplaced, fit.reason], [1, 1, 'pixels']);
   assert.equal(local.fit([{ t: 'panel', id: 'q', text: 'otro' }], 'ui-tars-1.5-7b').reason, '');
+  // Ninguna es ninguna: tampoco la que trae su posición con otros nombres, o no trae posición.
+  for (const loose of [{ t: 'annotate', shape: 'circle', text: 'Exportar', point: [812, 44] }, { t: 'annotate', shape: 'box', bbox_2d: [10, 20, 300, 400] }, { t: 'annotate', shape: 'text', text: 'Aquí' }]) {
+    for (const model of ['ui-tars-1.5-7b', 'qwen2.5-vl:7b']) {
+      assert.deepEqual(local.fit([loose, { t: 'wait', ms: 5 }], model), { actions: [{ t: 'wait', ms: 5 }], dropped: 1, unplaced: 0, reason: 'pixels' }, model);
+    }
+  }
+});
+
+test('una marca que no trae «x» e «y» no tiene dónde ir: no se dibuja en la esquina', () => {
+  const placed = { t: 'annotate', shape: 'circle', x: 500, y: 500 };
+  const loose = [{ t: 'annotate', shape: 'text', text: 'Exportar' }, { t: 'annotate', shape: 'box', x1: 100, y1: 200, x2: 300, y2: 400 },
+    { t: 'annotate', shape: 'circle', x: 300 }, { t: 'annotate', shape: 'circle', y: 300 }, { t: 'annotate', shape: 'circle', point: [812, 44] }];
+  const panel = { t: 'panel', id: 'p', text: 'resumen', x: 100, y: 100, w: 400 };
+  const actions = [loose[0], placed, loose[1], panel, loose[2], loose[3], loose[4]];
+  const before = JSON.stringify(actions);
+  const fit = local.fit(actions, QWEN);
+  // Solo se quitan esas: lo demás de la respuesta estaba en la escala y se queda como vino, paneles incluidos.
+  assert.deepEqual(fit, { actions: [placed, panel], dropped: 5, unplaced: 0, reason: 'missing' });
+  assert.equal(JSON.stringify(actions), before);
+  assert.equal(local.fit([loose[0]], 'llava:13b').reason, 'missing');
+});
+
+test('el ancho de un panel no esconde unas posiciones escritas como fracciones', () => {
+  const mark = { t: 'annotate', shape: 'circle', x: 0.4, y: 0.5 };
+  const fit = local.fit([mark, { t: 'panel', id: 'a', text: 'Uno', x: 0.1, y: 0.1, w: 280 }], 'llava:13b');
+  assert.deepEqual(fit, { actions: [{ t: 'panel', id: 'a', text: 'Uno' }], dropped: 1, unplaced: 1, reason: 'scale' });
+  assert.equal(local.fit([mark, { t: 'panel', id: 'a', text: 'Uno', w: 280 }], QWEN).reason, 'scale');
+  // Un ancho solo, sin ninguna posición, no dice nada de la escala.
+  assert.equal(local.fit([{ t: 'panel', id: 'a', text: 'Uno', w: 280 }], QWEN).reason, '');
+});
+
+test('un panel al que se le quita la posición no la recupera por otra puerta', () => {
+  // JSON.parse deja «__proto__» como una clave más; copiarla sin cuidado convertiría su valor en el prototipo del panel.
+  const actions = JSON.parse('[{"t":"panel","id":"a","text":"Uno","x":1280,"y":40,"__proto__":{"x":1280,"y":40,"w":900}}]');
+  for (const model of ['llava:13b', 'ui-tars-1.5-7b']) {
+    const fit = local.fit(actions, model);
+    assert.equal(fit.unplaced, 1);
+    const kept = fit.actions[0];
+    assert.deepEqual([kept.t, kept.id, kept.text], ['panel', 'a', 'Uno']);
+    assert.deepEqual([kept.x, kept.y, kept.w], [undefined, undefined, undefined], model);
+    assert.equal(Object.getPrototypeOf(kept), Object.prototype);
+  }
 });
 
 test('lo que no es una acción con forma de objeto se deja para que lo juzguen las reglas de Live', () => {
   const actions = [null, 'click', 7, { t: 'annotate', shape: 'box', x: 10, y: 10 }];
   assert.deepEqual(local.fit(actions, QWEN).actions, actions);
+});
+
+// --- Con el `fetch` de Node. Hasta aquí `request` era un doble; estas pruebas hacen consultas HTTP de verdad contra
+// un servidor que levanta la propia prueba en 127.0.0.1, en un puerto libre que elige el sistema. El módulo solo
+// conoce sus tres puertos fijos, así que el `request` de estas pruebas no contesta nada: cambia el puerto y deja
+// que `fetch` haga la consulta. Lo que demuestran vale para el `fetch` de Node; el de Electron queda sin comprobar. ---
+async function loopback(t, handler) {
+  const hits = [];
+  const srv = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      const hit = { route: req.method + ' ' + req.url, headers: req.headers, body: body };
+      hits.push(hit);
+      handler(hit, res);
+    });
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { srv.closeAllConnections(); srv.close(resolve); }));
+  const port = srv.address().port;
+  const request = (url, init) => fetch(String(url).replace(/^http:\/\/127\.0\.0\.1:\d+/, 'http://127.0.0.1:' + port), init);
+  return { hits: hits, port: port, request: request, routes: () => hits.map((hit) => hit.route) };
+}
+const reply = (res, value, status = 200, headers = {}) => { res.writeHead(status, Object.assign({ 'content-type': 'application/json' }, headers)); res.end(JSON.stringify(value)); };
+const fakeOllama = (chat) => (hit, res) => {
+  if (hit.route === 'GET /api/tags') return reply(res, tags(installed(QWEN)));
+  if (hit.route === 'POST /api/show') return reply(res, SEES);
+  if (hit.route === 'POST /api/chat') return chat(hit, res);
+  return reply(res, { error: 'no' }, 404);
+};
+
+test('con el fetch de Node: una instrucción completa llega al servidor de prueba sin ninguna cabecera de credenciales', { timeout: 10000 }, async (t) => {
+  const s = await loopback(t, fakeOllama((hit, res) => reply(res, said(REPLY))));
+  const client = local.createLocal({ request: s.request });
+  assert.deepEqual(await client.sessionStatus('ollama', { model: QWEN }), { session: 'local', plan: 'local', model: QWEN });
+  assert.equal(await ask(client), REPLY);
+  assert.deepEqual(s.routes(), ['GET /api/tags', 'POST /api/show', 'POST /api/chat']);
+  for (const hit of s.hits) {
+    for (const name of ['authorization', 'cookie', 'proxy-authorization', 'x-api-key']) assert.ok(!(name in hit.headers), hit.route + ' ' + name);
+  }
+  const sent = JSON.parse(s.hits[2].body);
+  assert.deepEqual([sent.model, sent.stream, sent.format, sent.messages[0].images], [QWEN, false, 'json', ['RlJBTUU=']]);
+  assert.equal(s.hits[2].headers['content-type'], 'application/json');
+});
+
+test('con el fetch de Node: una redirección no se sigue, ni al pedir la lista ni al consultar', { timeout: 10000 }, async (t) => {
+  let s;
+  s = await loopback(t, fakeOllama((hit, res) => { res.writeHead(307, { location: 'http://127.0.0.1:' + s.port + '/otra' }); res.end(); }));
+  const client = local.createLocal({ request: s.request });
+  await client.sessionStatus('ollama', { model: QWEN });
+  await fails(ask(client), /Ollama quiso enviar la consulta a otra dirección y no la seguí/);
+  let list;
+  list = await loopback(t, (hit, res) => { res.writeHead(302, { location: 'http://127.0.0.1:' + list.port + '/otra' }); res.end(); });
+  await fails(local.createLocal({ request: list.request }).sessionStatus('ollama', { model: QWEN }), /otra dirección/);
+  // Si alguna se hubiera seguido, el servidor habría recibido una consulta a «/otra».
+  assert.deepEqual(s.routes(), ['GET /api/tags', 'POST /api/show', 'POST /api/chat']);
+  assert.deepEqual(list.routes(), ['GET /api/tags']);
+});
+
+test('con el fetch de Node: el plazo corta una consulta que no contesta, y Detener también', { timeout: 10000 }, async (t) => {
+  const s = await loopback(t, fakeOllama(() => { /* acepta la consulta y no contesta nunca */ }));
+  const client = local.createLocal({ request: s.request });
+  const stop = new AbortController();
+  await client.sessionStatus('ollama', { model: QWEN, signal: stop.signal });
+  await fails(ask(client, { timeoutMs: 80, signal: stop.signal }), /Ollama no contestó en 0,08 segundos.*No reintenté/s);
+  setTimeout(() => stop.abort(), 50);
+  assert.equal(await ask(client, { timeoutMs: 5000, signal: stop.signal }), null);
+  assert.equal(s.routes().filter((route) => route === 'POST /api/chat').length, 2); // una por intento de la prueba: ninguna se repitió sola
+});
+
+test('con el fetch de Node: una respuesta que pasa de 1 MiB se deja de leer', { timeout: 10000 }, async (t) => {
+  let closed;
+  const gone = new Promise((resolve) => { closed = resolve; });
+  const s = await loopback(t, fakeOllama((hit, res) => {
+    // Un cuerpo que no acabaría nunca: solo deja de enviarse cuando el cliente corta la conexión.
+    res.writeHead(200, { 'content-type': 'application/json' });
+    const chunk = '"' + 'x'.repeat(64 * 1024 - 2) + '"';
+    const more = setInterval(() => res.write(chunk), 1);
+    res.on('close', () => { clearInterval(more); closed(); });
+  }));
+  const client = local.createLocal({ request: s.request });
+  await client.sessionStatus('ollama', { model: QWEN });
+  await fails(ask(client), /La respuesta de Ollama pasa de 1 MiB y no la leí\. No reintenté\./);
+  await gone; // el cliente soltó la conexión: no se quedó leyendo
 });

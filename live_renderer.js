@@ -32,6 +32,14 @@ function showUsage(usage) {
     + usage.hour.used + '/' + usage.hour.limit + ' esta hora · ' + usage.day.used + '/' + usage.day.limit + ' en 24 h';
 }
 
+/**
+ * Mientras una instrucción corre, el rótulo es el del proveedor con el que empezó. Al acabar se vuelve a pedir, para
+ * que sea el del proveedor que quedó elegido si la persona lo cambió a mitad.
+ */
+async function refreshUsage() {
+  try { showUsage(await window.liveApi.usage()); } catch { /* queda el último consumo que se enseñó */ }
+}
+
 /** El selector de pantalla solo aparece con más de una. Elegir ahí es lo mismo que escribir «pantalla N». */
 function showScreens(panel) {
   const list = panel && Array.isArray(panel.screens) ? panel.screens : [];
@@ -108,12 +116,13 @@ window.liveApi.onEvent((ev) => {
   }
   else if (ev.type === 'done') {
     setBusy(false);
+    refreshUsage();
     // 'ended': una observación que terminó sin fallo (la cerró el modelo, un tope sin renovar o el bloqueo del equipo).
     statusEl.textContent = ev.outcome === 'complete' ? 'Listo'
       : ev.outcome === 'limit' ? 'Límite de pasos alcanzado'
         : ev.outcome === 'ended' ? 'Observación terminada' : 'Revisar';
   }
-  else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; }
+  else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; refreshUsage(); }
 });
 
 async function send() {
@@ -188,8 +197,14 @@ async function init() {
   };
   const modeTitle = fields.mode.title;
   const effortTitle = fields.effort.title;
+  // El modelo que cada proveedor tenía escrito mientras la ventana está abierta. Un nombre local no vale para una
+  // suscripción, ni el de un programa para otro: al cruzar, el cuadro muestra el del proveedor elegido, o queda vacío.
+  const models = {};
+  let shown = ''; // el proveedor al que pertenece lo que hay en el cuadro del modelo
+  const isLocal = (provider) => LOCAL_PROVIDERS.includes(provider);
   const fill = (cfg) => {
     fields.provider.value = cfg.provider || 'claude';
+    shown = fields.provider.value;
     fields.model.value = cfg.model || '';
     fields.effort.value = cfg.effort || 'max';
     fields.mode.value = cfg.mode || 'act';
@@ -209,6 +224,11 @@ async function init() {
     fields.watchMinutes.value = String(cfg.watch ? cfg.watch.minutes : '');
   };
   const save = async () => {
+    const picked = fields.provider.value;
+    if (shown && picked !== shown && (isLocal(shown) || isLocal(picked))) {
+      models[shown] = fields.model.value;
+      fields.model.value = models[picked] || '';
+    }
     fill(await window.liveApi.setConfig({
       provider: fields.provider.value, model: fields.model.value, effort: fields.effort.value, mode: fields.mode.value,
       paceMs: Number(fields.pace.value), voiceLanguage: fields.voiceLanguage.value,

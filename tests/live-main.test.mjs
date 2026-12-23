@@ -363,7 +363,7 @@ test('el tope por hora corta antes de capturar otra vez', async (t) => {
   await r.invoke('live:start', 'segunda');
   await r.until('el aviso del tope', () => r.texts('error').length > 0);
   await r.until('terminar la segunda', () => r.events().filter((e) => e.type === 'done').length === 2);
-  assert.match(r.texts('error')[0], /tope de 1 consultas por hora/);
+  assert.match(r.texts('error')[0], /tope de 1 consulta por hora/);
   assert.equal(r.captures, 1);
   assert.equal(r.asks.length, 1);
 });
@@ -1045,4 +1045,19 @@ test('las consultas a un modelo local se cuentan aparte de las de la suscripció
   assert.deepEqual(r.sessions, ['claude']);
   assert.equal(r.asks.length, 1);
   assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+});
+
+test('si la consulta al modelo local falla después de comprobarlo, no se reenvía a Claude ni a ChatGPT', async (t) => {
+  const net = fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': () => { throw new TypeError('fetch failed'); } });
+  // La suscripción de mentira tiene una respuesta lista: si el cableado saltara a ella, la entregaría.
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /Ollama no respondió en 127\.0\.0\.1:11434\..*No consulté a ningún otro proveedor\./);
+  assert.equal(net.filter((call) => call.route === 'POST /api/chat').length, 1); // una sola vez: tampoco reintenta
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.deepEqual(r.acts(), []);
+  assert.deepEqual(r.texts('say'), []);
 });
