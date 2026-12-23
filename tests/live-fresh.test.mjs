@@ -157,3 +157,42 @@ test('un cambio de dimensiones o una mirada inválida dejan el resultado sin com
     assert.equal(fresh.effect(look(), bad), 'unseen');
   }
 });
+
+// --- Observación continua: ¿cambió la pantalla lo bastante desde la última captura enviada como para consultar otra vez? ---
+
+test('entre dos miradas iguales la pantalla no se movió', () => {
+  assert.equal(fresh.moved(look(), look()), 'same');
+});
+
+test('un cursor que parpadea o un reloj que cambia de minuto no cuentan como pantalla movida', () => {
+  assert.equal(fresh.moved(look(), paint(look(), 300, 300, 2, 20)), 'same');
+  assert.equal(fresh.moved(look(), paint(look(), 1200, 700, 60, 7)), 'same'); // 420 píxeles
+});
+
+test('un rótulo nuevo, un cambio de plano o una página que se desplaza sí cuentan', () => {
+  assert.equal(fresh.moved(look(), paint(look(), 100, 600, 400, 40)), 'changed');
+  assert.equal(fresh.moved(look(), look(W, H, 200)), 'changed');
+  assert.equal(fresh.moved(look(), paint(look(), W - 60, H - 40, 60, 40)), 'changed'); // en la última esquina
+});
+
+test('el umbral es la parte de la pantalla que declara el módulo', () => {
+  assert.equal(fresh.MOVED, 0.0005);
+  // 0,05 % de 1280 × 720 son 460,8 píxeles: con 460 distintos todavía es la misma pantalla y con 462 ya no.
+  assert.equal(fresh.moved(look(), paint(look(), 0, 0, 46, 10)), 'same');
+  assert.equal(fresh.moved(look(), paint(look(), 0, 0, 42, 11)), 'changed');
+});
+
+test('el ruido de color por debajo de la tolerancia no mueve la pantalla y la transparencia tampoco', () => {
+  assert.equal(fresh.moved(look(), look(W, H, 60)), 'same');
+  const alpha = look();
+  for (let i = 3; i < alpha.data.length; i += 4) alpha.data[i] = 255;
+  assert.equal(fresh.moved(look(), alpha), 'same');
+});
+
+test('dos miradas que no se pueden comparar no dicen ni que cambió ni que sigue igual', () => {
+  assert.equal(fresh.moved(look(), look(1024, 576)), 'unseen');
+  for (const bad of [null, undefined, {}, { width: W, height: H, data: Buffer.alloc(10) }, 'imagen']) {
+    assert.equal(fresh.moved(bad, look()), 'unseen');
+    assert.equal(fresh.moved(look(), bad), 'unseen');
+  }
+});

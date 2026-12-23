@@ -19,13 +19,13 @@ El instalador de esta versión carece de firma Authenticode. Puedes contrastar l
 
 Al abrir AirPilot puedes elegir entre dos modos: **AirPilot Live** y **AirPilot Clásico** (la app original descrita más abajo).
 
-AirPilot Live trabaja por pasos con la pantalla que elijas.
+AirPilot Live trabaja por pasos con la pantalla que elijas y, si se lo permites, se queda mirándola para mantener al día lo que dejó escrito.
 
-- **Visión continua de la pantalla**: en cada paso captura una pantalla completa y la envía al modelo como imagen, en bucle hasta terminar (máx. 8 pasos). Con varias pantallas captura solo la que le indiques (ver **Varias pantallas**).
+- **Visión continua de la pantalla**: en cada paso captura una pantalla completa y la envía al modelo como imagen, en bucle hasta terminar (máx. 8 pasos). Con varias pantallas captura solo la que le indiques (ver **Varias pantallas**). Al terminar, si el modelo lo pide y tú lo permites, sigue mirándola a intervalos, con tope de consumo y sin tocar nada (ver **Paneles, observación continua e instrucciones que se suman**).
 - **Acciones en tiempo real**: clic, doble clic, clic derecho, movimiento, desplazamiento con la rueda (en muescas, hasta 10 por acción), teclado (`ctrl+s`, teclas especiales) y texto Unicode por SendInput. Se ejecutan de una en una, con una marca ámbar que avisa dónde va a actuar, y lo delicado espera tu permiso (ver **Frenos de Live**).
-- **Anotaciones gráficas interactivas**: el modelo dibuja cajas, círculos, líneas, flechas y textos sobre una capa transparente siempre encima, sin robar el ratón; la capa se oculta al capturar para no ensuciar la imagen.
+- **Anotaciones gráficas interactivas**: el modelo dibuja cajas, círculos, líneas, flechas y textos sobre una capa transparente siempre encima, sin robar el ratón; la capa se oculta al capturar para no ensuciar la imagen. También deja **paneles** de texto fijos, hasta 4, que reescribe por su nombre.
 - **Voz y acciones simultáneas**: el botón 🎤 dicta una frase con Windows Speech en el idioma que elijas (español o inglés) y lanza la instrucción; puedes escribir o dictar otra mientras trabaja. Si el micrófono predeterminado de Windows está silenciado, no hay micrófono o falta el reconocedor de ese idioma, AirPilot dice la causa en vez de «silencio». Una frase poco clara se queda en la caja para que la revises antes de enviarla.
-- **Interrupción y redirección instantánea**: **Esc** detiene desde cualquier ventana mientras AirPilot trabaja, igual que ■ (se mata la consulta en curso y no se ejecuta ninguna acción más); enviar una instrucción nueva redirige al instante.
+- **Interrupción y redirección instantánea**: **Esc** detiene desde cualquier ventana mientras AirPilot trabaja, igual que ■ (se mata la consulta en curso y no se ejecuta ninguna acción más); una instrucción nueva redirige al instante y, si la conversación sigue viva, se suma a lo que pediste antes en vez de borrarlo. Mientras AirPilot observa, la tecla Esc global queda libre para tus programas: ahí se detiene con ■, con `detente` o con Esc en la ventana de Live.
 - **Proveedor**: Claude Code (`claude-opus-5-5`, o `claude-fable-5-2` con plan Max/Ultra) o ChatGPT Codex (modelo predeterminado del cliente), usando la suscripción local sin API key. La sesión se comprueba una vez al inicio de cada instrucción (no en cada paso) para bajar la latencia.
 
 Ejemplo: `abre el Bloc de notas y escribe hola` · `busca en Google "clima San Juan"` · `dibuja un círculo alrededor del botón Guardar`.
@@ -47,19 +47,64 @@ La rueda se mide en muescas: positivo sube, negativo baja, entero entre −10 y 
 
 Nada de esto se ha probado todavía en Windows con monitores reales (ver `docs/Verificacion.md`).
 
+### Paneles, observación continua e instrucciones que se suman
+
+Tres piezas para una misma escena: pedirle a AirPilot que deje un cuadro de texto junto a un video, que lo mantenga al día mientras el video avanza y, sin detenerlo, pedirle otro cuadro más. Solo se han ejercitado con pantallas, modelo y Electron simulados: todavía no se han usado en Windows ni con un modelo real (ver `docs/Verificacion.md`).
+
+**Paneles.** Un panel es una nota de texto que el modelo deja fija sobre la pantalla, encima de las aplicaciones, y que vuelve a escribir por su nombre sin crear otra.
+
+- Caben 4 a la vez. Cada uno lleva un título de una línea (60 caracteres) y hasta 600 caracteres en 12 líneas. Si no cabe otro, AirPilot no quita ninguno por su cuenta: te lo avisa una vez y se lo dice al modelo, que decide cuál reescribe o cuál retira.
+- Es solo texto. Lo que manda el modelo se limpia de caracteres de control, se recorta y la capa lo escribe como texto, nunca como HTML. Los paneles no reciben el ratón.
+- El modelo dice dónde va cada uno y qué ancho tiene, o lo cuelga justo debajo de otro, al que sigue. Sin posición, el primero va arriba a la derecha y los demás debajo del último.
+- Cada panel muestra «FIJO» o, mientras AirPilot observa, «● EN VIVO». Ese rótulo lo pone AirPilot, no el modelo.
+- Hay un panel de adorno, una barra animada. La capa la rotula siempre «Simulación: AirPilot no mide el sonido», porque AirPilot ve la pantalla y no oye nada.
+- El modelo no ve sus paneles en la captura, así que en cada consulta AirPilot le dice cuáles hay y le recuerda que son contenido suyo, no instrucciones.
+- También se dibujan en **Solo guía**: un panel no toca el equipo.
+- Se quedan en pantalla cuando la instrucción termina. Los quitan el botón ✕ de la ventana, `borra las marcas`, detener una observación o el propio modelo. Cuando el modelo borra sus marcas, los paneles se quedan.
+
+**Observación continua.** Al terminar sus pasos, el modelo puede pedir seguir mirando la pantalla para mantener al día lo que dejó escrito. AirPilot nunca empieza por su cuenta:
+
+- **Pregunta primero.** Una tarjeta dice qué se envía, a quién, cada cuánto, hasta cuándo, cuánto llevas gastado y cómo parar. F8 o «Seguir mirando» lo permiten; sin respuesta en 30 segundos, no mira.
+- **Tiene tope.** De fábrica mira cada 20 segundos, hasta 30 consultas o 20 minutos, lo que llegue primero, y entonces vuelve a preguntar. Los tres valores se cambian en la ventana (5 a 300 segundos, 1 a 200 consultas, 1 a 120 minutos). Cada consulta cuenta además en el tope por hora y por día de siempre; si se agota, AirPilot deja de mirar y lo dice.
+- **No gasta si no hay nada nuevo.** Cada mirada es una captura que se compara en el propio equipo con la última que vio el modelo: solo se envía, y solo cuenta, si la pantalla cambió. Si no puede compararlas, lo dice y consulta en cada mirada.
+- **No toca nada.** Mientras observa no usa el ratón ni el teclado: lo que el modelo pida en ese sentido se descarta y te lo dice. Solo escribe paneles y marcas.
+- **Se nota.** La capa muestra un aviso fijo con la cuenta de consultas y cómo parar, y cada panel dice «● EN VIVO».
+- **Se para al momento.** ■, `detente` o Esc con la ventana de Live al frente la detienen y quitan los paneles, porque ya nadie los mantiene al día. El botón ✕ y `borra las marcas` también la detienen.
+- **Termina sola** si el equipo se bloquea o se suspende, si cambias de proveedor o de modelo, si cambian las pantallas conectadas, si el modelo la da por terminada o contesta fuera del formato acordado, o si no renuevas el permiso. En esos casos los paneles se quedan como estaban.
+
+Límites que conviene saber antes de usarla:
+
+- AirPilot ve la pantalla; no oye el sonido.
+- No distingue qué hay en la pantalla que mira. Si abres ahí algo privado, sale en la captura siguiente: detén la observación antes.
+- Un video cambia en cada mirada, así que con él el filtro de «nada nuevo» ahorra poco. El ritmo real lo ponen el intervalo y lo que tarde el modelo en contestar, y una observación larga puede agotar el tope por hora.
+- Si Windows no confirma que la capa queda fuera de las capturas, AirPilot la esconde un instante en cada mirada y los paneles parpadean.
+- Mientras observa no hay una tecla global para detenerla: Esc solo vale con la ventana de Live al frente.
+- El umbral de cambio y los valores de fábrica son un punto de partida sin medir en un equipo real.
+
+**Instrucciones que se suman.** Una instrucción nueva ya no borra lo anterior mientras la conversación siga viva:
+
+- **Mientras AirPilot observa**, la instrucción se atiende y la observación continúa con el mismo permiso, la misma cuenta y el mismo reloj, sin otra tarjeta. Los paneles se quedan.
+- **Con paneles de la instrucción anterior en pantalla**, la siguiente continúa la conversación: los paneles se quedan y el modelo recibe lo que pediste antes.
+- **A mitad de los pasos de otra**, la nueva la interrumpe, como siempre, pero hereda lo que pediste y los paneles.
+- La conversación guarda hasta 8 instrucciones, contando la de ahora. De las anteriores el modelo recibe los primeros 600 caracteres y su estado (atendida, interrumpida o sin completar); si se contradicen, manda la más reciente.
+- **Empieza de cero** la instrucción que llega sin paneles en pantalla, la que sigue a ■ o a `detente`, la que cambia de pantalla (`pantalla 2, …`) y la primera tras cambiar de proveedor o de modelo. Empezar de cero quita los paneles que hubiera.
+- **El permiso para observar no se hereda a ciegas.** Si entretanto el equipo se bloqueó o se suspendió, cambió la pantalla indicada o cambiaste de proveedor o de modelo, AirPilot vuelve a preguntar antes de seguir mirando.
+
+AirPilot atiende una sola cosa a la vez: una instrucción que llega a mitad de un paso lo corta, no corre a la par. `solo guía` dicho a mitad de los pasos de una instrucción que se había sumado a una observación lo detiene todo, también la observación.
+
 ### Órdenes que Live resuelve sin consultar al modelo
 
 Tres órdenes cortas, escritas o dictadas, se resuelven en el propio equipo: Live no captura la pantalla, no consulta al modelo y no gasta del tope de consumo. Contesta en su registro qué hizo.
 
 | Dices | Qué hace |
 | --- | --- |
-| `detente`, `detén`, `para`, `alto`, `basta`, `cancela`, `no sigas`, `stop`, `cancel`, `halt` | Detiene la instrucción en marcha. Si no había ninguna, lo dice. |
-| `borra las marcas`, `limpia las anotaciones`, `quita los dibujos`, `clear the marks` | Borra lo que AirPilot dibujó sobre la pantalla. No toca ningún documento. |
-| `solo guía`, `modo guía`, `guide only` | Detiene lo que estuviera haciendo y pasa a **Solo guía**: desde ahí AirPilot indica y no toca nada. |
+| `detente`, `detén`, `para`, `alto`, `basta`, `cancela`, `no sigas`, `stop`, `cancel`, `halt` | Detiene la instrucción en marcha. Si no había ninguna, lo dice. Si AirPilot estaba observando, deja de mirar y quita sus paneles. |
+| `borra las marcas`, `limpia las anotaciones`, `quita los dibujos`, `clear the marks` | Borra lo que AirPilot dibujó sobre la pantalla: marcas y paneles. No toca ningún documento. |
+| `solo guía`, `modo guía`, `guide only` | Pasa a **Solo guía**: desde ahí AirPilot indica y no toca nada. Si estaba ejecutando pasos, los detiene; si estaba observando, sigue observando, porque ahí ya no toca nada. |
 
 - **Solo cuenta la frase entera.** `para el video` o `borra las marcas del documento` son instrucciones corrientes y van al modelo. Se admite cortesía alrededor (`por favor`, `oye`, `ya`, `gracias`, `please`).
 - **Ninguna le da más alcance a AirPilot.** Las tres detienen, borran lo suyo o le quitan permiso para actuar. No existe una frase para volver a **Actuar**: eso se escoge a mano en el selector, para que un dictado mal entendido no le devuelva el ratón y el teclado.
-- **Como cualquier texto nuevo, detienen la instrucción en marcha.** Escribir `borra las marcas` a mitad de una tarea también la corta; el botón «Limpiar marcas» de la ventana no.
+- **`detente` y `borra las marcas` detienen la instrucción en marcha y cierran la conversación.** Escribir `borra las marcas` a mitad de una tarea también la corta; el botón ✕ de la ventana no, salvo que AirPilot esté observando: ahí también deja de mirar, porque seguir mirando volvería a escribir los paneles. `solo guía` solo corta una instrucción que esté ejecutando pasos.
 - `pantalla N` (apartado anterior) también se resuelve sin consultar y se puede combinar: `pantalla 2, detente`.
 
 La lista es corta a propósito y es un punto de partida. Con dictado real no se ha ensayado todavía (ver `docs/Verificacion.md`).
@@ -139,6 +184,8 @@ Mientras corre no toques el ratón ni el teclado; Esc sobre una de sus ventanas 
 | `lib/rtc.js`, `native/airpilotrtc/`, `scripts/build-rtc.cmd` | Componente nativo AirPilotRTC 1.0.0. |
 | `scripts/build-backend.py` | Prepara `build/runtime/python` (Python embebido + Tk) para el instalador. |
 | `tests/` | 72 pruebas Python originales + pruebas JS de tablero, tareas y RTC. |
+| `lib/live_panels.js` | Paneles de Live: las reglas de lo que el modelo puede dejar escrito sobre la pantalla (nombre, texto limpio y recortado, hasta 4, posición propia o debajo de otro) y el tablero que los guarda mientras dura la conversación. |
+| `lib/live_watch.js` | Observación continua de Live: cada cuánto mira, cuándo vuelve a pedir permiso y qué dice la tarjeta que lo pide. Quien mira y consulta es el bucle (`lib/live_loop.js`). |
 | `lib/live_orders.js` | Órdenes que Live resuelve sin consultar al modelo: `detente`, `borra las marcas` y `solo guía`. Solo decide si un texto es una de ellas. |
 | `lib/live_trace.js` | Traza de cada instrucción de Live: consultas, segundos, acciones enviadas y sin enviar, permisos. Solo cuentas y duraciones; nada de contenido y nada en disco. |
 | `scripts/check-claims.mjs` | Contrasta este README y `docs/Verificacion.md` con el repositorio: archivos nombrados, comando de pruebas, afirmaciones sin respaldo y, con `npm run check:claims`, cifras de pruebas. |

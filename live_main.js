@@ -5,7 +5,7 @@
  * frenos (Esc global, permiso con F8, tope de consumo).
  * La lógica vive en lib/live_*.js; aquí solo se conecta con Electron, Python y PowerShell.
  */
-const { BrowserWindow, ipcMain, screen, desktopCapturer, app, globalShortcut } = require('electron');
+const { BrowserWindow, ipcMain, screen, desktopCapturer, app, globalShortcut, powerMonitor } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
@@ -118,6 +118,11 @@ function createOverlay() {
 
 function pushShapes(list) {
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:shapes', list);
+}
+
+/** Los paneles que el modelo tiene sobre la pantalla (lib/live_panels.js), para que la capa los dibuje. */
+function pushPanels(view) {
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:panels', view);
 }
 
 /** Muestra (o retira, con null) la pregunta de permiso en la capa y en la ventana de Live. */
@@ -251,6 +256,7 @@ function setup() {
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,
+    panels: pushPanels,
     emit: send,
     budget: budget,
     delay: sleep,
@@ -328,6 +334,11 @@ function registerIpc() {
   if (typeof screen.on === 'function') {
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
   }
+  // Con el equipo bloqueado o suspendido nadie mira la pantalla: una observación termina ahí y no gasta más consultas.
+  // Si Electron no ofrece el aviso, la observación sigue acotada por su tope de consultas y de minutos.
+  try {
+    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => runner.freeze());
+  } catch { /* sin avisos del equipo */ }
 }
 
 function open(context) {

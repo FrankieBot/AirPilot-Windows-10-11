@@ -46,8 +46,9 @@ test('una instrucción sin consultas lo dice y no inventa cifras', () => {
     modelMs: 0,
     captures: 0,
     glances: 0,
+    skipped: 0,
     questions: { asked: 0, allowed: 0, waitMs: 0 },
-    actions: { proposed: 0, local: 0, invalid: 0, sent: 0, partial: 0, unsent: 0, refused: { focus: 0, self: 0, own: 0, review: 0, other: 0 } }
+    actions: { proposed: 0, local: 0, panels: 0, invalid: 0, sent: 0, partial: 0, unsent: 0, refused: { focus: 0, self: 0, own: 0, review: 0, other: 0 } }
   });
 });
 
@@ -107,6 +108,21 @@ test('las acciones pedidas se clasifican solo por su tipo', () => {
   assert.equal(actions.unsent, 5);
 });
 
+test('los paneles se cuentan aparte de las marcas y las esperas, y solo por su tipo', () => {
+  const b = bench();
+  b.trace.proposed([{ t: 'panel', id: 'a', text: 'TEXTO-PRIVADO' }, { t: 'panel_remove', id: 'a' }, { t: 'annotate', shape: 'box' }]);
+  const report = b.trace.report('complete');
+  assert.equal(report.actions.panels, 2);
+  assert.equal(report.actions.local, 1);
+  assert.equal(report.actions.invalid, 0);
+  assert.equal(report.actions.proposed, 0);
+  assert.equal(report.text, 'Traza: sin consultas al modelo. 1 marca o espera. 2 paneles escritos o quitados. Duración total: 0,0 s.');
+  assert.ok(!JSON.stringify(report).includes('TEXTO-PRIVADO'));
+  const one = bench();
+  one.trace.proposed([{ t: 'panel', id: 'a' }]);
+  assert.match(one.trace.report('complete').text, / 1 panel escrito o quitado\. /);
+});
+
 test('lo enviado, lo que quedó a medias y lo rechazado se cuentan por el código del ejecutor', async () => {
   const results = [
     { ok: true, count: 1, focus: 'W1' },
@@ -123,7 +139,7 @@ test('lo enviado, lo que quedó a medias y lo rechazado se cuentan por el códig
   b.trace.proposed(Array.from({ length: 9 }, () => ({ t: 'click', x: 1, y: 1 })));
   for (let i = 0; i < 9; i++) await b.io.act([{ t: 'click' }], {}, 'W1', false);
   const actions = b.trace.report('review').actions;
-  assert.deepEqual(actions, { proposed: 9, local: 0, invalid: 0, sent: 2, partial: 1, unsent: 6, refused: { focus: 1, self: 1, own: 1, review: 1, other: 3 } });
+  assert.deepEqual(actions, { proposed: 9, local: 0, panels: 0, invalid: 0, sent: 2, partial: 1, unsent: 6, refused: { focus: 1, self: 1, own: 1, review: 1, other: 3 } });
 });
 
 test('lo no enviado nunca es negativo aunque el ejecutor reciba más llamadas que acciones pedidas', async () => {
@@ -265,4 +281,59 @@ test('una respuesta rara no rompe la llamada: la traza es contabilidad, no un fr
   const report = b.trace.report('review');
   assert.equal(report.actions.sent, 0);
   assert.equal(report.questions.asked, 1);
+});
+
+// --- Observación continua: termina sola, salta capturas sin cambios y hace muchas consultas ---
+
+test('una observación que terminó sola se anota con su propio resultado', () => {
+  assert.equal(bench().trace.report('ended').outcome, 'ended');
+  assert.equal(bench().trace.report('inventado').outcome, 'review');
+});
+
+test('una instrucción que le pasó el relevo a otra que se le sumó se anota así, no como detenida ni por revisar', () => {
+  assert.equal(bench().trace.report('joined').outcome, 'joined');
+});
+
+test('las capturas que no se enviaron porque la pantalla no cambió se cuentan aparte', async () => {
+  const b = bench();
+  await b.io.capture({});
+  b.trace.skipped();
+  await b.io.capture({});
+  b.trace.skipped();
+  await b.io.capture({});
+  await b.io.ask({});
+  const report = b.trace.report('ended');
+  assert.equal(report.skipped, 2);
+  assert.equal(report.captures, 3);
+  assert.equal(report.text,
+    'Traza: 1 consulta a claude-opus-5-5 (esfuerzo max, lo pedido), 1,2 s en el modelo. ' +
+    '3 capturas y 0 miradas. 2 capturas no se enviaron porque la pantalla no había cambiado. Duración total: 1,4 s.');
+  const one = bench();
+  await one.io.capture({});
+  one.trace.skipped();
+  assert.equal(one.trace.report('ended').text,
+    'Traza: sin consultas al modelo. 1 captura y 0 miradas. 1 captura no se envió porque la pantalla no había cambiado. Duración total: 0,1 s.');
+});
+
+test('una captura saltada después de cerrar el informe no lo cambia, y describe la ignora si no es un número', () => {
+  const b = bench();
+  const first = b.trace.report('ended');
+  b.trace.skipped();
+  assert.equal(b.trace.report('ended').skipped, 0);
+  assert.equal(describe(Object.assign({}, first, { skipped: 'muchas' })), first.text);
+});
+
+test('hasta ocho consultas la línea enumera sus tiempos; con más da el intervalo', async () => {
+  const times = [900, 1200, 4100, 800, 1500, 2000, 700, 1300, 3000];
+  const run = async (howMany) => {
+    let turn = 0;
+    const b = bench({ askMs: 0, ask: () => { b.clock += times[turn++]; return '{"say":"","actions":[],"done":false}'; } });
+    for (let i = 0; i < howMany; i++) await b.io.ask({});
+    return b.trace.report('ended').text;
+  };
+  assert.equal(await run(8),
+    'Traza: 8 consultas a claude-opus-5-5 (esfuerzo max, lo pedido), 12,5 s en el modelo ' +
+    '(0,9 s, 1,2 s, 4,1 s, 0,8 s, 1,5 s, 2,0 s, 0,7 s y 1,3 s). Duración total: 12,5 s.');
+  assert.equal(await run(9),
+    'Traza: 9 consultas a claude-opus-5-5 (esfuerzo max, lo pedido), 15,5 s en el modelo (de 0,7 s a 4,1 s cada una). Duración total: 15,5 s.');
 });

@@ -153,3 +153,9 @@ test('la pregunta por la pantalla llega a la ventana con su propio tipo', () => 
   r.confirm.ask(request({ kind: 'screen', title: '¿En cuál pantalla trabajo?' }));
   assert.equal(r.view().kind, 'screen');
 });
+
+test('la pregunta por seguir mirando llega a la ventana con su propio tipo', () => {
+  const r = rig();
+  r.confirm.ask(request({ kind: 'watch', title: '¿Sigo mirando la pantalla?' }));
+  assert.equal(r.view().kind, 'watch');
+});

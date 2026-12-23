@@ -31,6 +31,8 @@ export const GROUPS = [
   ['Tope de consumo', 'tests/live-budget.test.mjs'],
   ['Bucle de Live', 'tests/live-loop.test.mjs'],
   ['Órdenes locales de Live', 'tests/live-orders.test.mjs'],
+  ['Paneles de Live', 'tests/live-panels.test.mjs'],
+  ['Observación continua de Live', 'tests/live-watch.test.mjs'],
   ['Traza de Live', 'tests/live-trace.test.mjs'],
   ['Permiso con F8', 'tests/live-confirm.test.mjs'],
   ['Ajustes de Live', 'tests/live-config.test.mjs'],
@@ -195,4 +197,15 @@ function main() {
     + (withCounts ? ', y cifras de pruebas.' : '. Las cifras de pruebas se comprueban con --counts.'));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// ¿Se llamó a este archivo, o lo importó una prueba? Se comparan las rutas ya resueltas: Node resuelve los enlaces
+// del archivo de entrada, y comparando los nombres tal cual una ruta que pasara por un enlace simbólico o una unión
+// de carpetas dejaba el comprobador sin comprobar nada y sin avisar.
+function called() {
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (called()) main();
