@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { missing, unlisted, overclaims, statedCounts, statedTotals, compare, pythonCount, countJs, quick, GROUPS }
   from '../scripts/check-claims.mjs';
 
@@ -193,5 +194,68 @@ test('las reglas rápidas señalan cada clase de falta en un repositorio de ment
     assert.ok(faults.some((f) => f.includes('probado en un equipo real')));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- Llamado desde la línea de órdenes ---
+
+// En Windows un antivirus puede tener abierto un instante un archivo recién escrito: se reintenta antes de fallar.
+const discard = (dir) => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+
+// Un repositorio de mentira con una falta y una copia del comprobador dentro.
+function copyWithFault(root) {
+  fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'docs'));
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'check-claims.mjs'), path.join(root, 'scripts', 'check-claims.mjs'));
+  fs.writeFileSync(path.join(root, 'README.md'), 'Usa `lib/fantasma.js`.\n');
+  fs.writeFileSync(path.join(root, 'docs', 'Verificacion.md'), 'Nada que decir.\n');
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { 'test:node': 'node --test' } }));
+}
+
+test('llamado por una ruta que pasa por un enlace, comprueba igual que por la ruta real', () => {
+  // El enlace apunta a la copia y nunca a este repositorio: es una unión de carpetas en Windows, que no pide
+  // permisos, y un enlace simbólico en los demás sistemas.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
+  const real = path.join(dir, 'real');
+  const link = path.join(dir, 'enlace');
+  try {
+    copyWithFault(real);
+    fs.symlinkSync(real, link, 'junction');
+    const run = (root, flags = []) => spawnSync(process.execPath, [...flags, path.join(root, 'scripts', 'check-claims.mjs')],
+      { encoding: 'utf8', cwd: dir });
+    const direct = run(real);
+    assert.equal(direct.status, 1);
+    assert.match(direct.stderr, /lib\/fantasma\.js/);
+    // Node resuelve el enlace del archivo de entrada, salvo que se le pida conservarlo. En los dos modos debe comprobar.
+    for (const flags of [[], ['--preserve-symlinks-main']]) {
+      const linked = run(link, flags);
+      assert.equal(linked.status, 1, 'node ' + flags.join(' '));
+      assert.equal(linked.stderr, direct.stderr, 'node ' + flags.join(' '));
+    }
+  } finally {
+    // El enlace se quita solo, sin borrado recursivo, antes de vaciar la carpeta temporal.
+    try { fs.unlinkSync(link); } catch { try { fs.rmdirSync(link); } catch { /* no llegó a crearse */ } }
+    discard(dir);
+  }
+});
+
+test('importado, desde otro archivo o desde una orden sin archivo, no se pone a comprobar', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claims-'));
+  try {
+    copyWithFault(dir);
+    fs.writeFileSync(path.join(dir, 'importa.mjs'), "import './scripts/check-claims.mjs';\nconsole.log('importado');\n");
+    const url = pathToFileURL(path.join(dir, 'scripts', 'check-claims.mjs')).href;
+    const ways = [
+      [path.join(dir, 'importa.mjs')],
+      ['--input-type=module', '-e', 'await import(' + JSON.stringify(url) + "); console.log('importado');"],
+    ];
+    for (const args of ways) {
+      const run = spawnSync(process.execPath, args, { encoding: 'utf8', cwd: dir });
+      assert.equal(run.status, 0, args[0]);
+      assert.match(run.stdout, /^importado\r?\n$/, args[0]);
+      assert.doesNotMatch(run.stderr, /fantasma/, args[0]);
+    }
+  } finally {
+    discard(dir);
   }
 });

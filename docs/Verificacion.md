@@ -298,6 +298,24 @@ Fallos provocados a propósito, por partes:
 - **Las pruebas de las páginas no miran la pantalla.** Ejecutan el script con un DOM de mentira: comprueban qué se escribe y dónde, no cómo se ve. Aparte hubo una revisión visual a mano, en Chromium sin ventana sobre Linux y con datos de mentira, que no forma parte de las pruebas.
 - La ventana de Live solo existe en español en esta parte.
 
+## Comprobador de documentos · llamado a través de un enlace (23 de diciembre de 2026)
+
+**Fallo.** `scripts/check-claims.mjs` decidía si lo habían llamado, o si lo estaba importando una prueba, comparando dos nombres de archivo tal cual. Node resuelve los enlaces del archivo de entrada, así que, llamado por una ruta que pasara por un enlace simbólico, los dos nombres no coincidían: el comprobador terminaba sin comprobar nada, sin escribir nada y con salida 0. Las reglas rápidas seguían corriendo dentro de la suite, que las llama por otro camino. Lo que se perdía en silencio era la orden suelta y, con ella, la regla de cifras.
+
+**Cómo se reprodujo.** En el contenedor Linux (Node 22), con un enlace simbólico a la carpeta del repositorio y llamando al comprobador con Node por la ruta del enlace: no escribía nada y salía con 0, y por la ruta real escribía su línea de resultado. Desde dentro de la carpeta, `npm run check:claims` sí funcionaba, porque Linux da la carpeta actual ya resuelta. Windows conserva en la carpeta actual el nombre de una unión de carpetas, así que allí habría fallado también `npm run check:claims`: eso se deduce de cómo resuelve Node el archivo de entrada y no de una corrida en Windows.
+
+**Corrección.** Las dos rutas se comparan ya resueltas. Si alguna no se puede resolver, el archivo se da por importado y no hace nada.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **675 pruebas de JavaScript** (673 anteriores y 2 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Comprobador de documentos | 27 (antes 25) | Con una copia del comprobador dentro de un repositorio de mentira que tiene una falta: llamado por la ruta real y por un enlace a esa carpeta, en los dos modos en que Node trata el enlace del archivo de entrada, señala la misma falta y sale con 1; importado desde otro archivo, o desde una orden sin archivo, no se pone a comprobar. El enlace es una unión de carpetas en Windows y un enlace simbólico en los demás sistemas, y apunta siempre a la copia, nunca a este repositorio. |
+
+Fallos provocados a propósito en esas líneas: 9, uno de ellos volver al código anterior. Las pruebas detectan los 9.
+
+**Límites.** Hasta este cambio ninguna prueba llamaba al comprobador como orden, y por eso el fallo no se vio. Las dos pruebas nuevas no han corrido en Windows. Otras maneras de llegar a una carpeta por otro nombre, como una unidad sustituida o una carpeta de red, no se probaron.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
