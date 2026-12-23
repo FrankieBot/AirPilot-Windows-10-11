@@ -229,10 +229,16 @@ async function init() {
   const save = async () => {
     const picked = fields.provider.value;
     const written = fields.model.value;
-    const from = shown; // de quién era lo escrito: otro guardado puede cambiar `shown` antes de que este conteste
-    const hop = Boolean(from) && picked !== from;
     let model = written;
-    if (hop && (isLocal(from) || isLocal(picked) || !written)) model = models[picked] || '';
+    if (shown && picked !== shown) {
+      // El cuadro pasa a ser del proveedor elegido ahora, no cuando el guardado conteste: lo que se elija o se
+      // escriba entretanto ya es suyo, y lo que había escrito se le queda a quien lo tenía. Así una ráfaga de
+      // cambios acaba igual que los mismos cambios hechos con calma.
+      if (isLocal(shown) || isLocal(picked) || !written) model = models[picked] || '';
+      models[shown] = written;
+      shown = picked;
+      fields.model.value = model;
+    }
     let saved = null;
     try {
       saved = await window.liveApi.setConfig({
@@ -243,12 +249,12 @@ async function init() {
         watch: { everySec: fields.watchEvery.value, asks: fields.watchAsks.value, minutes: fields.watchMinutes.value }
       });
     } catch (_error) {
-      // No se guardó: la ventana no puede quedarse enseñando un ajuste que no es el que está en uso.
+      // No se guardó: la ventana no puede quedarse enseñando un ajuste que no es el que está en uso. El cuadro
+      // vuelve a ser del proveedor guardado, con su modelo.
       fill(stored);
       addLine('error', 'No pude guardar ese ajuste. Lo dejé como estaba.');
       return;
     }
-    if (hop) models[from] = written; // solo cuando el cambio de proveedor quedó guardado
     fill(saved);
     showUsage(await window.liveApi.usage());
   };

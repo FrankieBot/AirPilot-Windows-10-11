@@ -249,7 +249,7 @@ test('si el servidor no dice si el modelo ve, se lo pregunta una vez con la imag
   assert.deepEqual(s.paths().slice(2), ['GET /v1/models']);
 });
 
-test('la prueba de visión vale en español y exige el orden: primero el azul, después el amarillo y, si nombra los lados, el izquierdo primero', async () => {
+test('la prueba de visión vale en español y exige el orden: primero el azul, después el amarillo y, si dice en qué lado está un color, que sea el suyo', async () => {
   const outcome = async (answer) => {
     const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': chose(answer) });
     try { await local.createLocal({ request: s.request }).sessionStatus('local', { model: 'm' }); return true; } catch (error) { assert.match(error.message, /imagen de prueba/); return false; }
@@ -259,13 +259,35 @@ test('la prueba de visión vale en español y exige el orden: primero el azul, d
     // «mitad» es femenino: quien contesta con una frase dice «amarilla».
     'La mitad izquierda es azul y la mitad derecha es amarilla.', 'Azul y amarilla', 'Izquierda: azul. Derecha: amarilla.', 'Veo azul a la izquierda y amarillo a la derecha.',
     'The left half is coloured blue and the right half is colored yellow.', 'Dark blue, bright yellow', 'BLUE / YELLOW',
-    'El lado izquierdo es azul y el derecho es amarillo.'
+    'El lado izquierdo es azul y el derecho es amarillo.',
+    // El azul sin lado y el amarillo «a la derecha»: es lo que hay en la imagen, aunque el primer lado nombrado sea el derecho.
+    'Blue, with yellow on the right.', 'Blue, then yellow on the right.', 'Blue. The right half is yellow.', 'Blue; yellow is on the right.',
+    'The first half is blue and the right half is yellow.', 'Azul, y amarillo a la derecha.', 'Azul; el lado derecho es amarillo.',
+    'La primera mitad es azul y la de la derecha es amarilla.', '{"left":"blue","right":"yellow"}', 'Blue (left), Yellow (right)',
+    // Un lado dicho respecto del otro color: también es lo que hay.
+    'To the right of the blue half is the yellow half.', 'A la derecha del azul está el amarillo.', 'Blue, to the left of the yellow.', 'Azul, a la izquierda del amarillo.', 'Azul, a la izquierda de la mitad amarilla.',
+    'First blue, then yellow.', 'Primero azul y después amarillo.', 'To the left, blue; to the right, yellow.',
+    // Los dos colores en el mismo trozo: no se sabe de cuál es el lado, y no se juzga.
+    'Blue with yellow on the right'
   ]) assert.equal(await outcome(good), true, good);
   for (const bad of ['red blue', 'yellow blue', 'amarillo, azul', 'amarilla y azul', 'No veo ninguna imagen.', 'bluish yellowish', 'blue', 'yellow', '']) assert.equal(await outcome(bad), false, bad);
   // La imagen al revés: nombra el azul primero, pero lo pone a la derecha. Eso no es lo que se le enseñó.
   for (const mirrored of ['The right half is blue and the left half is yellow.', 'Right: blue. Left: yellow.', 'Blue is on the right and yellow is on the left.',
-    'Derecha: azul. Izquierda: amarillo.', 'La mitad derecha es azul y la mitad izquierda es amarilla.', 'Azul en el lado derecho, amarillo en el izquierdo'
+    'Derecha: azul. Izquierda: amarillo.', 'La mitad derecha es azul y la mitad izquierda es amarilla.', 'Azul en el lado derecho, amarillo en el izquierdo',
+    // Con un lado izquierdo nombrado antes, o con ordinales: sigue siendo la imagen al revés.
+    'Blue. Left: yellow. Right: blue.', 'The second half is blue and the first half is yellow.', 'La segunda mitad es azul y la primera es amarilla.',
+    'Blue (right), Yellow (left)', 'Blue, with yellow on the left.', 'Azul, y amarillo a la izquierda.',
+    // Una por cada palabra de lado, sola en su trozo, para que quitar cualquiera de la lista se note.
+    'Azul, y amarillo en el lado izquierdo.', 'Blue. The first half is yellow.', 'Azul. El primero es amarillo.', 'Azul. La primera mitad es amarilla.',
+    'The right half is blue. Yellow.', 'La derecha es azul. Amarillo.', 'El lado derecho es azul. Amarillo.',
+    'The second half is blue. Yellow.', 'El segundo es azul. Amarillo.', 'La segunda mitad es azul. Amarilla.'
   ]) assert.equal(await outcome(mirrored), false, mirrored);
+  // Límite conocido: solo se juzga el trozo de frase que nombra un único color con su lado. Una descripción al revés
+  // que pone los dos colores en el mismo trozo, que dice un lado respecto del otro color o que separa el lado de su
+  // color con una coma, pasa. Si esto cambia, cambia también lo que dice el documento de verificación.
+  for (const unjudged of ['To the left of the blue half is the yellow half.', 'Blue has yellow on its left.', 'A la izquierda del azul está el amarillo.',
+    'El azul tiene el amarillo a la izquierda.', 'Blue right yellow left', 'To the right, blue; to the left, yellow.'
+  ]) assert.equal(await outcome(unjudged), true, unjudged);
 });
 
 test('la prueba de visión solo admite una respuesta hecha con las palabras de describir las dos mitades', async () => {
@@ -756,7 +778,7 @@ test('con el fetch de Node: una respuesta que pasa de 1 MiB se deja de leer', { 
   await gone; // el cliente soltó la conexión: no se quedó leyendo
 });
 
-test('con el fetch de Node: una respuesta rechazada o redirigida no deja abierta su conexión', { timeout: 15000 }, async (t) => {
+test('con el fetch de Node: una respuesta rechazada o redirigida cuyo cuerpo sigue llegando se corta, y su conexión se cierra', { timeout: 15000 }, async (t) => {
   for (const status of [500, 404, 307]) {
     let closed;
     const gone = new Promise((resolve) => { closed = resolve; });

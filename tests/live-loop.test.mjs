@@ -3376,6 +3376,9 @@ test('al observar con un modelo local, la mitad del tope diario se pregunta sobr
 });
 
 const MIDWAY = 'Cambiaste de proveedor o de modelo a mitad de la instrucción, así que la terminé aquí: no sigo con el de antes ni envío tu pantalla a otro sin que lo pidas. Repite la instrucción para hacerla con el nuevo.';
+const GUIDED = 'Los ajustes pasaron a «Solo guía» a mitad de la instrucción, así que desde ahí no toqué el ratón ni el teclado y la terminé aquí. Repite la instrucción para que te guíe sin tocar nada.';
+const toGuide = (rr) => { rr.config = Object.assign({}, rr.config, { mode: 'guide' }); };
+const toCodex = (rr) => { rr.config = Object.assign({}, rr.config, { provider: 'codex' }); };
 
 test('si la persona cambia de proveedor o de modelo a mitad de los pasos, la instrucción termina sin otra captura ni otra acción', async () => {
   // A un modelo local (la ventana pasa a decir «Solo guía»), a la otra suscripción o a otro modelo: en los tres casos.
@@ -3746,8 +3749,6 @@ test('si el proveedor ya cambió, no se pide permiso para una acción que no se 
 });
 
 test('si la persona pasa a «Solo guía» en los ajustes a mitad de la instrucción, el ratón y el teclado ya no se tocan', async () => {
-  const GUIDED = 'Pasaste a «Solo guía» a mitad de la instrucción, así que desde ahí no toqué el ratón ni el teclado y la terminé aquí. Repite la instrucción para que te guíe sin tocar nada.';
-  const toGuide = (rr) => { rr.config = Object.assign({}, rr.config, { mode: 'guide' }); };
   // Mientras el modelo contesta: su clic no se hace, ni se pide permiso, ni se vuelve a mirar la pantalla.
   const thinking = rig({ replies: [reply('Abro el menú', [click(100, 100)], false), reply('Sigo', [click(200, 200)])], onAsk: toGuide });
   await thinking.run();
@@ -3809,9 +3810,140 @@ test('si la persona pasa a «Solo guía» en los ajustes a mitad de la instrucci
   assert.deepEqual([only.prompts.length, only.acts.length], [2, 0]);
   assert.deepEqual(only.texts('notice'), []);
   assert.deepEqual(only.events.at(-1), { type: 'done', outcome: 'complete' });
-  // Al revés no cambia nada: empezó en «Solo guía» y sigue sin tocar nada aunque el selector pase a «Actuar».
+  // Una instrucción que EMPEZÓ en «Solo guía» sigue sin tocar nada aunque el selector pase a «Actuar»: su modo se leyó al empezar.
   const back = rig({ config: { mode: 'guide' }, replies: [reply('Abro', [click(100, 100)], false), reply('Listo')],
     onAsk: (rr) => { rr.config = Object.assign({}, rr.config, { mode: 'act' }); } });
   await back.run();
   assert.equal(back.acts.length, 0);
+});
+
+// --- Lo que el repaso de los commits cuarto y quinto encontró. ---
+
+test('con una tarjeta en pantalla, si cambia el proveedor o el modo no se enseña otra ni se vuelve a mirar por una acción que ya no se va a hacer', async () => {
+  for (const [flip, told] of [[toGuide, GUIDED], [toCodex, MIDWAY]]) {
+    const ended = (r, name) => assert.deepEqual(r.texts('notice').filter((text) => text === GUIDED || text === MIDWAY), [told], name);
+    // La persona movió el ratón y contesta a esa tarjeta: la acción siguiente, que pedía su propio permiso, ya no lo pide.
+    const moved = rig({ replies: [reply('Clic y Ejecutar', [click(100, 100), { t: 'key', keys: 'win+r' }])],
+      onGlance: (rr) => { if (rr.acts.length === 1) rr.pointer = { x: 700, y: 700 }; },
+      onConfirm: (rr, request) => { if (request.kind === 'takeover') flip(rr); return 'allow'; } });
+    await moved.run();
+    assert.deepEqual(moved.confirms.map((card) => card.kind), ['takeover']);
+    assert.equal(moved.acts.length, 1);
+    ended(moved, 'moved');
+    // Con la tarjeta de una zona que no para de cambiar: tras el sí no se vuelve a mirar ni se hace el clic.
+    let shade = 60;
+    const restless = rig({ replies: [reply('Clic', [click(500, 500)]), reply('Otra vez', [click(500, 500)]), reply('Fin')],
+      onGlance: (rr) => paint(rr.pixels, 500, 500, 6, shade += 40),
+      onConfirm: (rr) => { flip(rr); return 'allow'; } });
+    await restless.run();
+    assert.deepEqual([restless.confirms.length, restless.glances, restless.acts.length], [1, 2, 0]);
+    ended(restless, 'restless');
+    // Si además tocaba preguntar por repetir el clic, esa segunda tarjeta no sale.
+    let cards = 0;
+    const both = rig({ replies: [reply('A', [click(500, 500)], false), reply('B', [click(500, 500)], false), reply('C', [click(500, 500)])],
+      onGlance: (rr) => { if (rr.glances >= 3) paint(rr.pixels, 500, 500, 6, 60 + (rr.glances * 37) % 180); },
+      onConfirm: (rr) => { cards += 1; if (cards === 1) flip(rr); return 'allow'; } });
+    await both.run();
+    assert.equal(both.confirms.length, 1);
+    assert.equal(both.acts.length, 1);
+    ended(both, 'both');
+    // Cambia durante la mirada de antes del clic, con la pregunta de repetirlo pendiente: no se pregunta.
+    const repeat = rig({ still: true, replies: [reply('Clic', [click(500, 500)], false), reply('Otra vez', [click(500, 500)])],
+      onAct: (rr) => { rr.pixels.data.fill(220, 0, 12 * 4); },
+      onGlance: (rr) => { if (rr.glances === 3) flip(rr); },
+      onConfirm: () => 'allow' });
+    await repeat.run();
+    assert.deepEqual([repeat.confirms.length, repeat.glances, repeat.acts.length], [0, 3, 1]);
+    ended(repeat, 'repeat');
+    // Y con la tarjeta de repetir el clic ya en pantalla: tras el sí no se vuelve a mirar.
+    const again = rig({ still: true, replies: [reply('Clic', [click(500, 500)], false), reply('Otra vez', [click(500, 500)])],
+      onAct: (rr) => { rr.pixels.data.fill(220, 0, 12 * 4); },
+      onConfirm: (rr) => { flip(rr); return 'allow'; } });
+    await again.run();
+    assert.deepEqual([again.confirms.length, again.glances, again.acts.length], [1, 3, 1]);
+    ended(again, 'again');
+    // Cambia mientras el primer envío vuelve con que la ventana es delicada: no se pide permiso para repetirlo.
+    const fragile = rig({ replies: [reply('Abro', [click(100, 100)])],
+      onAct: (rr, _actions, _expected, reviewed) => { if (reviewed) return undefined; flip(rr); return delicate('unknown'); },
+      onConfirm: () => 'allow' });
+    await fragile.run();
+    assert.deepEqual(fragile.confirms, []);
+    assert.deepEqual(fragile.reviewed, [false]);
+    ended(fragile, 'fragile');
+  }
+});
+
+test('ya en «Solo guía», tampoco se pregunta por el ratón movido: el freno va antes que esa tarjeta', async () => {
+  const r = rig({ replies: [reply('Dos clics', [click(100, 100), click(200, 200)])],
+    onGlance: (rr) => { if (rr.acts.length === 1) { rr.pointer = { x: 700, y: 700 }; toGuide(rr); } },
+    onConfirm: () => 'allow' });
+  await r.run();
+  assert.deepEqual(r.confirms, []);
+  assert.equal(r.acts.length, 1);
+  assert.deepEqual(r.texts('notice'), [GUIDED]);
+});
+
+test('el freno de «Solo guía» mira lo que dice el selector en el momento de cada acción', async () => {
+  // Unos ajustes sin modo no son «Solo guía»: la acción se hace.
+  const bare = rig({ replies: [reply('Abro', [click(100, 100)])],
+    onAsk: (rr) => { const rest = Object.assign({}, rr.config); delete rest.mode; rr.config = rest; } });
+  await bare.run();
+  assert.equal(bare.acts.length, 1);
+  assert.deepEqual(bare.texts('notice'), []);
+  assert.deepEqual(bare.events.at(-1), { type: 'done', outcome: 'complete' });
+  // Pasó a «Solo guía» y volvió a «Actuar» antes de que hubiera ninguna acción que frenar: no se frenó nada, y la
+  // acción siguiente se hace porque el selector dice «Actuar». No queda un freno escondido que el selector no enseñe.
+  const back = rig({ replies: [reply('Señalo', [mark(400, 500)], false), reply('Abro', [click(100, 100)])],
+    onAsk: (rr) => { rr.config = Object.assign({}, rr.config, { mode: rr.prompts.length === 1 ? 'guide' : 'act' }); } });
+  await back.run();
+  assert.deepEqual([back.prompts.length, back.acts.length], [2, 1]);
+  assert.deepEqual(back.texts('notice'), []);
+  assert.deepEqual(back.events.at(-1), { type: 'done', outcome: 'complete' });
+  // En cambio, una acción frenada termina la instrucción: volver a «Actuar» después ya no la reanuda.
+  const braked = rig({ replies: [reply('Abro', [click(100, 100)], false), reply('Sigo', [click(200, 200)])], onAsk: toGuide });
+  await braked.run();
+  braked.config = Object.assign({}, braked.config, { mode: 'act' });
+  await braked.runner.idle();
+  assert.deepEqual([braked.prompts.length, braked.acts.length], [1, 0]);
+  assert.deepEqual(braked.events.at(-1), { type: 'done', outcome: 'review' });
+});
+
+test('si el freno termina una instrucción sumada a una observación, la observación tampoco sigue, como con cualquier otra que no termina bien', async () => {
+  const r = watcher({ screen: adding('haz clic en el botón'),
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Clic', [click(100, 100)]), seen(), over()],
+    onAsk: (rr) => { if (rr.prompts.length === 2) toGuide(rr); } });
+  await r.run('comenta el video');
+  await added(r);
+  assert.equal(r.acts.length, 0);
+  assert.deepEqual(r.texts('notice').slice(-2), [GUIDED,
+    'No seguí mirando porque la instrucción que sumaste no terminó bien. Los paneles quedan como están; repite lo que quieras mantener al día.']);
+  assert.deepEqual(ends(r), ['joined', 'review']);
+  assert.equal(r.prompts.length, 2); // ni una mirada más
+});
+
+test('si cambió el proveedor, la observación que había se da por terminada aunque la instrucción sumada trabajara en otra pantalla', async () => {
+  const DUO = [display(11, 0, 0), display(22, -1000, 0)];
+  for (const lock of [false, true]) {
+    // Se miraba la pantalla 3 de 3. Al sumarse la instrucción ya solo hay dos, así que trabaja en otra.
+    const r = watcher({ displays: TRIO, config: { screen: said(3) }, answers: ['allow', 'allow', 'allow'],
+      screen: { at: { 1: (rr) => { rr.displays = DUO; rr.pointer = { x: -500, y: 500 }; rr.second = rr.runner.start('añade un panel con los recursos'); } } },
+      replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Añadí los recursos', [panel('recursos', { text: 'Fuentes' })])],
+      onAsk: (rr) => { if (rr.prompts.length === 2) { if (lock) rr.runner.freeze(); toCodex(rr); } } });
+    await r.run('comenta el video');
+    await added(r);
+    assert.deepEqual(r.texts('notice').filter((text) => /Cambiaste/.test(text)), [SWITCHED_WATCH], 'lock=' + lock);
+    assert.deepEqual(ends(r), ['joined', 'ended'], 'lock=' + lock);
+    assert.deepEqual(r.texts('notice').filter((text) => /te vuelvo a preguntar/.test(text)), [], 'lock=' + lock);
+  }
+});
+
+test('«por el mismo motivo» sí se dice si entremedias se leyó un aviso de paneles por ese mismo motivo', async () => {
+  const r = onDevice({ config: { model: 'llava:13b' }, replies: [
+    reply('a', [mark(0.4, 0.5)], false), reply('b', [panel('a', { text: 'Uno', x: 0.2, y: 0.3 })], false), reply('c', [mark(0.3, 0.3)])] });
+  await r.run();
+  assert.deepEqual(r.texts('notice').filter((text) => /dibuj|posición que traía/.test(text)), [
+    'Dejé sin dibujar 1 marca: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde iría.',
+    'No usé la posición que traía el panel: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde iría.',
+    'Tampoco dibujé 1 marca de esta respuesta, por el mismo motivo.' // el motivo al que apunta es el que acaba de leer
+  ]);
 });

@@ -666,7 +666,9 @@ test('dos cambios de proveedor seguidos no le dejan a una suscripción el nombre
   r.part('provider').fire('change');
   await settle();
   assert.equal(r.config.provider, 'codex');
-  assert.equal(r.config.model, ''); // ChatGPT no tenía ninguno escrito
+  // Lo mismo que si se hubiera hecho con calma: a Claude le vuelve su modelo y, entre Claude y ChatGPT, lo escrito se conserva.
+  assert.equal(r.config.model, STORED.model);
+  assert.equal(r.part('model').value, STORED.model);
   // Con calma, a Claude: tiene que volver su modelo, no el que estaba escrito para Ollama.
   await pick('claude');
   assert.equal(r.config.model, STORED.model);
@@ -674,6 +676,56 @@ test('dos cambios de proveedor seguidos no le dejan a una suscripción el nombre
   // Y Ollama conserva el suyo.
   await pick('ollama');
   assert.equal(r.config.model, 'qwen3-vl:4b');
+});
+
+test('elegir un proveedor y escribir enseguida su modelo no le deja ese nombre al proveedor anterior', async () => {
+  const pick = async (r, provider) => { r.part('provider').value = provider; r.part('provider').fire('change'); await settle(); };
+  // Sin esperar a que el primer guardado conteste: de Claude a Ollama y, enseguida, el nombre del modelo local.
+  const first = await stageWindow();
+  first.part('provider').value = 'ollama';
+  first.part('provider').fire('change');
+  assert.equal(first.part('model').value, ''); // el cuadro ya es de Ollama: no enseña el modelo de Claude mientras se guarda
+  first.part('model').value = 'qwen3-vl:4b';
+  first.part('model').fire('change');
+  await settle();
+  assert.deepEqual([first.config.provider, first.config.model], ['ollama', 'qwen3-vl:4b']); // lo escrito se guarda, no se borra
+  assert.equal(first.part('model').value, 'qwen3-vl:4b');
+  await pick(first, 'claude');
+  assert.equal(first.config.model, STORED.model); // y Claude no se queda con el nombre local
+  await pick(first, 'ollama');
+  assert.equal(first.config.model, 'qwen3-vl:4b');
+  // Al revés: de Ollama a Claude y, enseguida, otro modelo de Claude.
+  const second = await stageWindow();
+  await pick(second, 'ollama');
+  second.part('model').value = 'qwen3-vl:4b';
+  second.part('model').fire('change');
+  await settle();
+  second.part('provider').value = 'claude';
+  second.part('provider').fire('change');
+  second.part('model').value = 'claude-fable-5-2';
+  second.part('model').fire('change');
+  await settle();
+  assert.deepEqual([second.config.provider, second.config.model], ['claude', 'claude-fable-5-2']);
+  await pick(second, 'ollama');
+  assert.equal(second.config.model, 'qwen3-vl:4b'); // Ollama conserva el suyo
+  await pick(second, 'claude');
+  assert.equal(second.config.model, 'claude-fable-5-2');
+  // Una ráfaga más larga: LM Studio, su modelo, el puerto 8080 y ChatGPT. Cada nombre queda con quien lo tenía.
+  const third = await stageWindow();
+  third.part('provider').value = 'studio';
+  third.part('provider').fire('change');
+  third.part('model').value = 'qwen/qwen3-vl-8b';
+  third.part('model').fire('change');
+  third.part('provider').value = 'local';
+  third.part('provider').fire('change');
+  third.part('provider').value = 'codex';
+  third.part('provider').fire('change');
+  await settle();
+  assert.deepEqual([third.config.provider, third.config.model], ['codex', '']); // ChatGPT no tenía ninguno, y no hereda el de LM Studio
+  await pick(third, 'studio');
+  assert.equal(third.config.model, 'qwen/qwen3-vl-8b');
+  await pick(third, 'claude');
+  assert.equal(third.config.model, STORED.model);
 });
 
 test('si un ajuste no se pudo guardar, la ventana vuelve a mostrar lo que sí está guardado', { timeout: 5000 }, async (t) => {
