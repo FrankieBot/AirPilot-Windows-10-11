@@ -3947,3 +3947,94 @@ test('«por el mismo motivo» sí se dice si entremedias se leyó un aviso de pa
     'Tampoco dibujé 1 marca de esta respuesta, por el mismo motivo.' // el motivo al que apunta es el que acaba de leer
   ]);
 });
+
+// --- Lo que el repaso del sexto commit encontró. ---
+
+test('con el ritmo que la app usa siempre, tampoco sale otra tarjeta, ni marca, ni pausa por una acción que ya no se va a hacer', async () => {
+  for (const [flip, told] of [[toGuide, GUIDED], [toCodex, MIDWAY]]) {
+    for (const paceMs of [150, 400, 1000]) {
+      const name = told === GUIDED ? 'guía ' + paceMs : 'proveedor ' + paceMs;
+      // Cambia durante la pausa del ritmo, y además se mueve el ratón: no se pregunta por él.
+      const paused = rig({ config: { paceMs: paceMs }, replies: [reply('Pulso', [click(250, 750)])],
+        onDelay: (rr) => { flip(rr); rr.pointer = { x: 700, y: 700 }; },
+        onConfirm: () => 'allow' });
+      await paused.run();
+      assert.deepEqual(paused.confirms, [], name);
+      assert.deepEqual([paused.delays, paused.glances, paused.acts.length], [[paceMs], 0, 0], name);
+      assert.deepEqual(paused.texts('notice'), [told], name);
+      // Cambia con esa tarjeta del ratón movido en pantalla, la que sale tras la pausa: después del sí no se vuelve
+      // a mirar la pantalla para el clic.
+      const taken = rig({ config: { paceMs: paceMs }, replies: [reply('Pulso', [click(250, 750)])],
+        onDelay: (rr) => { rr.pointer = { x: 700, y: 700 }; },
+        onConfirm: (rr, request) => { if (request.kind === 'takeover') flip(rr); return 'allow'; } });
+      await taken.run();
+      assert.deepEqual(taken.confirms.map((card) => card.kind), ['takeover'], name);
+      assert.deepEqual([taken.delays, taken.glances, taken.acts.length], [[paceMs], 0, 0], name);
+      assert.deepEqual(taken.texts('notice'), [told], name);
+      // Cambia con la tarjeta de una acción delicada en pantalla: tras el sí no hay pausa ni otra tarjeta.
+      const asked = rig({ config: { paceMs: paceMs }, replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])],
+        onDelay: (rr) => { rr.pointer = { x: 700, y: 700 }; },
+        onConfirm: (rr, request) => { if (request.kind === 'action') flip(rr); return 'allow'; } });
+      await asked.run();
+      assert.deepEqual(asked.confirms.map((card) => card.kind), ['action'], name);
+      assert.deepEqual([asked.delays, asked.acts.length], [[], 0], name);
+      assert.deepEqual(asked.texts('notice'), [told], name);
+      // Y con un clic que pedía permiso: la marca de «voy a actuar aquí» no llega a dibujarse.
+      const flagged = rig({ config: { paceMs: paceMs }, replies: [reply('Borro', [Object.assign(click(100, 100), { confirm: 'Borra el archivo' })])],
+        onConfirm: (rr) => { flip(rr); return 'allow'; } });
+      await flagged.run();
+      assert.deepEqual([flagged.confirms.length, flagged.delays, flagged.glances, flagged.acts.length], [1, [], 0, 0], name);
+      assert.equal(flagged.shapes.flat().filter((shape) => shape.shape === 'target').length, 0, name);
+      assert.deepEqual(flagged.texts('notice'), [told], name);
+    }
+  }
+  // Sin ningún cambio, el ritmo sigue igual: marca, pausa, y la tarjeta del ratón movido si se movió.
+  const usual = rig({ config: { paceMs: 400 }, replies: [reply('Pulso', [click(250, 750)])],
+    onDelay: (rr) => { rr.pointer = { x: 700, y: 700 }; }, onConfirm: () => 'allow' });
+  await usual.run();
+  assert.deepEqual(usual.confirms.map((card) => card.kind), ['takeover']);
+  assert.deepEqual([usual.delays, usual.acts.length], [[400], 1]);
+  assert.equal(usual.shapes.flat().filter((shape) => shape.shape === 'target').length, 1);
+});
+
+test('si los ajustes cambian durante la mirada de antes del clic, tampoco se pregunta por la zona que sigue cambiando', async () => {
+  for (const [flip, told] of [[toGuide, GUIDED], [toCodex, MIDWAY]]) {
+    let shade = 60;
+    const r = rig({ replies: [reply('Clic', [click(500, 500)]), reply('Otra vez', [click(500, 500)]), reply('Fin')],
+      onGlance: (rr) => { paint(rr.pixels, 500, 500, 6, shade += 40); if (rr.glances === 2) flip(rr); },
+      onConfirm: () => 'allow' });
+    await r.run();
+    assert.deepEqual(r.confirms, []);
+    assert.deepEqual([r.glances, r.acts.length], [2, 0]);
+    assert.deepEqual(r.texts('notice').filter((text) => text === GUIDED || text === MIDWAY), [told]);
+  }
+});
+
+test('justo antes de cada envío al ejecutor se comprueba también el proveedor, no solo el modo', async () => {
+  // Cambia durante la mirada de antes de un primer clic: el clic no sale.
+  const looking = rig({ replies: [reply('Abro', [click(100, 100)])], onGlance: toCodex });
+  await looking.run();
+  assert.deepEqual([looking.glances, looking.acts.length], [1, 0]);
+  assert.deepEqual(looking.texts('notice'), [MIDWAY]);
+  assert.deepEqual(looking.events.at(-1), { type: 'done', outcome: 'review' });
+  // Cambia mientras se vuelve a mirar la pantalla después del sí a una ventana delicada: el segundo envío no sale.
+  const rechecking = rig({ answers: ['allow'], replies: [reply('Abro', [click(100, 100)])],
+    onAct: (_rr, _actions, _expected, reviewed) => (reviewed ? undefined : delicate('unknown')),
+    onGlance: (rr) => { if (rr.glances === 2) toCodex(rr); } });
+  await rechecking.run();
+  assert.deepEqual(rechecking.reviewed, [false]);
+  assert.deepEqual(rechecking.texts('notice'), [MIDWAY]);
+});
+
+test('si la instrucción se detuvo mientras el ejecutor contestaba, no se le añade el aviso de los ajustes', async () => {
+  for (const flip of [toGuide, toCodex]) {
+    const r = rig({ replies: [reply('Abro', [click(100, 100)])],
+      onAct: (rr, _actions, _expected, reviewed) => { if (reviewed) return undefined; flip(rr); rr.runner.stop(); return delicate('unknown'); },
+      onConfirm: () => 'allow' });
+    await r.run();
+    assert.deepEqual(r.confirms, []);
+    assert.deepEqual(r.reviewed, [false]);
+    assert.deepEqual(r.texts('notice'), []);
+    assert.equal(r.last(), 'stopped');
+  }
+});

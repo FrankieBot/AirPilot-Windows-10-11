@@ -203,7 +203,19 @@ async function init() {
   const models = {};
   let shown = ''; // el proveedor al que pertenece lo que hay en el cuadro del modelo
   let stored = null; // los últimos ajustes que el proceso principal confirmó
+  let flying = 0; // guardados que salieron y todavía no han contestado
+  let latest = 0; // el número del último guardado que salió
+  let settled = 0; // el número del guardado más reciente que el proceso principal confirmó
   const isLocal = (provider) => LOCAL_PROVIDERS.includes(provider);
+  // Un modelo local solo guía: el modo queda a la vista y sin poder cambiarse, y el razonamiento no se le envía.
+  const lock = (provider) => {
+    const onDevice = isLocal(provider);
+    fields.mode.disabled = onDevice;
+    fields.mode.title = onDevice ? 'Un modelo local solo guía: indica en pantalla y no toca el ratón ni el teclado.' : modeTitle;
+    fields.effort.disabled = onDevice;
+    fields.effort.title = onDevice ? 'El razonamiento solo se elige con Claude o ChatGPT.' : effortTitle;
+    fields.model.placeholder = onDevice ? 'nombre exacto del modelo local' : 'modelo';
+  };
   const fill = (cfg) => {
     stored = cfg;
     fields.provider.value = cfg.provider || 'claude';
@@ -211,13 +223,7 @@ async function init() {
     fields.model.value = cfg.model || '';
     fields.effort.value = cfg.effort || 'max';
     fields.mode.value = cfg.mode || 'act';
-    // Un modelo local solo guía: el modo queda a la vista y sin poder cambiarse, y el razonamiento no se le envía.
-    const onDevice = LOCAL_PROVIDERS.includes(fields.provider.value);
-    fields.mode.disabled = onDevice;
-    fields.mode.title = onDevice ? 'Un modelo local solo guía: indica en pantalla y no toca el ratón ni el teclado.' : modeTitle;
-    fields.effort.disabled = onDevice;
-    fields.effort.title = onDevice ? 'El razonamiento solo se elige con Claude o ChatGPT.' : effortTitle;
-    fields.model.placeholder = onDevice ? 'nombre exacto del modelo local' : 'modelo';
+    lock(fields.provider.value);
     fields.pace.value = String(cfg.paceMs || 400);
     fields.voiceLanguage.value = cfg.voiceLanguage || 'es';
     fields.perHour.value = String(cfg.limits ? cfg.limits.perHour : '');
@@ -232,14 +238,21 @@ async function init() {
     let model = written;
     if (shown && picked !== shown) {
       // El cuadro pasa a ser del proveedor elegido ahora, no cuando el guardado conteste: lo que se elija o se
-      // escriba entretanto ya es suyo, y lo que había escrito se le queda a quien lo tenía. Así una ráfaga de
-      // cambios acaba igual que los mismos cambios hechos con calma.
+      // escriba entretanto ya es suyo, y lo que había escrito se le queda a quien lo tenía. Con el modo pasa lo
+      // mismo: un programa local lo deja en Solo guía en el momento, y por eso «Actuar» no vuelve solo si enseguida
+      // se elige una suscripción. Así, mientras ningún guardado falle, una ráfaga de cambios acaba igual que los
+      // mismos cambios hechos con calma.
       if (isLocal(shown) || isLocal(picked) || !written) model = models[picked] || '';
       models[shown] = written;
       shown = picked;
       fields.model.value = model;
+      if (isLocal(picked)) fields.mode.value = 'guide';
+      lock(picked);
     }
+    const turn = ++latest;
+    flying += 1;
     let saved = null;
+    let failed = false;
     try {
       saved = await window.liveApi.setConfig({
         provider: picked, model: model, effort: fields.effort.value, mode: fields.mode.value,
@@ -249,13 +262,17 @@ async function init() {
         watch: { everySec: fields.watchEvery.value, asks: fields.watchAsks.value, minutes: fields.watchMinutes.value }
       });
     } catch (_error) {
-      // No se guardó: la ventana no puede quedarse enseñando un ajuste que no es el que está en uso. El cuadro
-      // vuelve a ser del proveedor guardado, con su modelo.
-      fill(stored);
-      addLine('error', 'No pude guardar ese ajuste. Lo dejé como estaba.');
-      return;
+      failed = true;
     }
-    fill(saved);
+    flying -= 1;
+    if (failed) addLine('error', 'No pude guardar ese ajuste. Lo dejé como estaba.');
+    else if (turn > settled) { settled = turn; stored = saved; }
+    // Mientras otro guardado siga en camino, la ventana es de lo que la persona está eligiendo: la respuesta de un
+    // guardado anterior no la devuelve a un proveedor que ya dejó ni le borra lo que escribió después. Cuando contesta
+    // el último se pinta una vez, con lo más reciente que el proceso principal confirmó. Así, si alguno no se guardó,
+    // la ventana tampoco se queda enseñando un ajuste que no es el que está en uso.
+    if (flying) return;
+    fill(stored);
     showUsage(await window.liveApi.usage());
   };
   fill(await window.liveApi.getConfig());

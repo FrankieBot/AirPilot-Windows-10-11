@@ -290,6 +290,95 @@ test('la prueba de visión vale en español y exige el orden: primero el azul, d
   ]) assert.equal(await outcome(unjudged), true, unjudged);
 });
 
+// --- Lo que el repaso del sexto commit encontró en la regla de los lados. ---
+
+const sees = async (answer) => {
+  const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': chose(answer) });
+  try { await local.createLocal({ request: s.request }).sessionStatus('local', { model: 'm' }); return true; } catch (error) { assert.match(error.message, /imagen de prueba/); return false; }
+};
+
+test('si la respuesta dice los dos lados seguidos y los dos colores aparte, cada lado va con el color de su mismo puesto', async () => {
+  // «Izquierda y derecha: azul y amarillo» es lo que hay en la imagen. Cortada por la «y», el segundo lado queda
+  // solo con el primer color, y eso no es una pareja.
+  for (const good of ['The left and right halves are blue and yellow.', 'Left and right: blue and yellow', 'Left, right: blue, yellow',
+    'Blue and yellow (left and right)', 'Blue, yellow (left, right)', 'The first and second halves are blue and yellow.',
+    'Izquierda y derecha: azul y amarillo', 'Las mitades izquierda y derecha son azul y amarilla.', 'Primera y segunda: azul y amarillo',
+    // Con los dos lados seguidos y algo más: lo que sobra se juzga por su trozo, y la lista no.
+    'Blue. Left and right: blue and yellow.', 'Left and right: blue and yellow. Blue is on the left.'
+  ]) assert.equal(await sees(good), true, good);
+  // La misma lista con los lados al revés pone el azul a la derecha.
+  for (const mirrored of ['The right and left halves are blue and yellow.', 'Right and left: blue and yellow', 'Blue and yellow (right and left)',
+    'Derecha, izquierda: azul, amarillo', 'The second and first halves are blue and yellow.', 'Blue, yellow (right, left)',
+    // Una por cada palabra que puede ir entre los dos lados.
+    'Right and left: blue and yellow', 'Right then left: blue then yellow', 'Segunda y primera: azul y amarillo',
+    'Derecha luego izquierda: azul luego amarillo', 'Derecha después izquierda: azul después amarillo', 'Derecha despues izquierda: azul despues amarillo',
+    'Right and left: blue and yellow. Blue is on the right.'
+  ]) assert.equal(await sees(mirrored), false, mirrored);
+  // Límite conocido: si entre los dos lados hay otra palabra, o acaba una frase, no cuentan como dichos juntos. El
+  // trozo del medio (segundo lado con primer color, o al revés) no se juzga, así que pasan la forma correcta y la
+  // que está al revés. Si esto cambia, cambia también lo que dice el documento de verificación.
+  for (const unjudged of ['Left half, then right half: blue, yellow.', 'Right half, then left half: blue, yellow.',
+    'Blue, yellow (left side, right side)', 'Blue, yellow (right side, left side)',
+    'La mitad izquierda y la mitad derecha son azul y amarilla.', 'La mitad derecha y la mitad izquierda son azul y amarilla.',
+    'Blue. Right and left: blue and yellow.'
+  ]) assert.equal(await sees(unjudged), true, unjudged);
+  // Los dos lados tampoco están dichos juntos si entre ellos acaba una frase: «el azul tiene el amarillo a su
+  // derecha» describe bien la imagen, y el «lado izquierdo» que viene después no es pareja de esa derecha.
+  for (const end of ['. ', '; ', '! ', '? ', '\n']) assert.equal(await sees('Blue has yellow on its right' + end + 'Left side.'), true, JSON.stringify(end));
+  // La regla del puesto solo vale con dos lados y dos colores justos. Con más lados o con más colores se mira
+  // trozo a trozo: lo que la respuesta dice además de la lista puede ser lo único que se puede juzgar.
+  assert.equal(await sees('Left and right halves. Blue is on the right and yellow is on the left.'), false);
+  assert.equal(await sees('Right and left halves. Blue is on the left and yellow is on the right.'), true);
+  assert.equal(await sees('Blue, yellow. Right and left are yellow and blue.'), true);
+  // Dos nombres del mismo lado seguidos no son una pareja de lados.
+  assert.equal(await sees('Blue. Left (first): yellow.'), false);
+});
+
+test('un lado «de la imagen» es el del propio color y se juzga; solo deja de juzgarse el que se dice respecto de un color', async () => {
+  for (const mirrored of ['La mitad derecha de la imagen es azul y la mitad izquierda de la imagen es amarilla.',
+    'El lado derecho de la foto es azul y el lado izquierdo de la foto es amarillo.', 'La parte derecha de la imagen es azul. La parte izquierda de la imagen es amarilla.',
+    'Blue is on the right of the image and yellow is on the left of the image.', 'The right of the picture is blue. The left of the picture is yellow.',
+    'Azul en la derecha de la imagen, amarillo en la izquierda de la imagen',
+    // «of» o «de» antes del lado, o lejos de él, tampoco lo vuelve relativo.
+    'The colour of the right half is blue and the colour of the left half is yellow.', 'The right half of the picture is blue and the left half of the picture is yellow.',
+    // El color que va delante del lado es el que está en ese lado, se diga respecto de lo que se diga.
+    'Blue is to the right of the other half. Yellow.'
+  ]) assert.equal(await sees(mirrored), false, mirrored);
+  for (const good of ['La mitad izquierda de la imagen es azul y la mitad derecha de la imagen es amarilla.',
+    'Blue is on the left of the image and yellow is on the right of the image.', 'The left of the picture is blue. The right of the picture is yellow.',
+    'The colour of the left half is blue and the colour of the right half is yellow.',
+    // Respecto de un color, tras un lado derecho igual que tras uno izquierdo.
+    'To the right of the blue, yellow.', 'A la derecha del azul, el amarillo.',
+    // Una por cada palabra que puede ir entre el lado y el color del que se dice.
+    'Blue, on the left side of the yellow.', 'Blue, to the left of a yellow half.', 'Blue, to the left of the dark yellow.',
+    'Blue, to the left of the light yellow.', 'Blue, to the left of the bright yellow.', 'Azul, a la izquierda de la amarilla.',
+    'Azul, a la izquierda del lado amarillo.', 'Azul, a la izquierda de la parte amarilla.', 'Azul, a la izquierda de un lado amarillo.',
+    'Azul, a la izquierda de una mitad amarilla.'
+  ]) assert.equal(await sees(good), true, good);
+  // Límite conocido: el lado dicho respecto de un color no se juzga, así que la descripción al revés pasa.
+  for (const unjudged of ['Blue, to the right of the yellow.', 'Azul, a la derecha del amarillo.', 'To the left of the blue, yellow.'
+  ]) assert.equal(await sees(unjudged), true, unjudged);
+});
+
+test('un trozo acaba en punto, coma, punto y coma, cierre de exclamación, salto de línea, o en «and», «then», «y», «luego» o «después»', async () => {
+  // La misma respuesta al revés con cada separador: solo se rechaza porque el separador deja cada color con su lado.
+  for (const cut of ['. ', ', ', '; ', '! ', '\n', ' and ', ' then ']) {
+    assert.equal(await sees('Right blue' + cut + 'left yellow'), false, JSON.stringify(cut));
+    assert.equal(await sees('Left blue' + cut + 'right yellow'), true, JSON.stringify(cut));
+  }
+  for (const cut of [' y ', ' luego ', ' después ', ' despues ']) {
+    assert.equal(await sees('Derecha azul' + cut + 'izquierda amarillo'), false, cut);
+    assert.equal(await sees('Izquierda azul' + cut + 'derecha amarillo'), true, cut);
+  }
+  // Límite conocido: los dos puntos, el cierre de interrogación, la barra, el guion, la barra vertical y los
+  // paréntesis no cortan. Los dos colores quedan en el mismo trozo, y ese trozo no se juzga.
+  for (const kept of [': ', '? ', ' / ', ' - ', ' | ', ' (']) assert.equal(await sees('Right blue' + kept + 'left yellow'), true, kept);
+  // Los dos puntos y la interrogación no pueden cortar: separarían cada lado de su color.
+  assert.equal(await sees('Right: blue. Left: yellow.'), false);
+  assert.equal(await sees('¿La derecha? Azul. ¿La izquierda? Amarillo.'), false);
+  assert.equal(await sees('¿La izquierda? Azul. ¿La derecha? Amarillo.'), true);
+});
+
 test('la prueba de visión solo admite una respuesta hecha con las palabras de describir las dos mitades', async () => {
   const outcome = async (answer) => {
     const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': chose(answer) });
