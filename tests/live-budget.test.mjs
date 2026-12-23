@@ -211,4 +211,6 @@ test('el aviso del tope dice de qué consultas habla', () => {
   const one = setup({ perHour: 9, perDay: 1 });
   one.budget.local.record();
   assert.match(explain(one.budget.local.check(), 'local'), /^Llegaste a tu tope de 1 consulta local por día\./);
+  one.budget.record();
+  assert.match(explain(one.budget.check()), /^Llegaste a tu tope de 1 consulta por día\./);
 });

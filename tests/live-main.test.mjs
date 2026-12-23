@@ -1061,3 +1061,21 @@ test('si la consulta al modelo local falla después de comprobarlo, no se reenv�
   assert.deepEqual(r.acts(), []);
   assert.deepEqual(r.texts('say'), []);
 });
+
+test('si la persona detiene mientras el modelo local contesta, la consulta tampoco se reenvía a Claude ni a ChatGPT', async (t) => {
+  let r = null;
+  // El servidor de mentira no llega a contestar: la persona detiene, y la consulta en curso se corta como la cortaría fetch.
+  const net = fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD,
+    'POST /api/chat': () => { r.invoke('live:stop'); throw new TypeError('aborted'); } });
+  // La suscripción de mentira tiene una respuesta lista: si el cableado saltara a ella, la entregaría.
+  r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+  assert.equal(net.filter((call) => call.route === 'POST /api/chat').length, 1);
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.deepEqual(r.texts('say'), []);
+  assert.deepEqual(r.texts('error'), []);
+});

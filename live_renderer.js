@@ -199,10 +199,13 @@ async function init() {
   const effortTitle = fields.effort.title;
   // El modelo que cada proveedor tenía escrito mientras la ventana está abierta. Un nombre local no vale para una
   // suscripción, ni el de un programa para otro: al cruzar, el cuadro muestra el del proveedor elegido, o queda vacío.
+  // Entre Claude y ChatGPT lo escrito se conserva, como siempre; solo si el cuadro llega vacío vuelve el que tenía.
   const models = {};
   let shown = ''; // el proveedor al que pertenece lo que hay en el cuadro del modelo
+  let stored = null; // los últimos ajustes que el proceso principal confirmó
   const isLocal = (provider) => LOCAL_PROVIDERS.includes(provider);
   const fill = (cfg) => {
+    stored = cfg;
     fields.provider.value = cfg.provider || 'claude';
     shown = fields.provider.value;
     fields.model.value = cfg.model || '';
@@ -225,17 +228,27 @@ async function init() {
   };
   const save = async () => {
     const picked = fields.provider.value;
-    if (shown && picked !== shown && (isLocal(shown) || isLocal(picked))) {
-      models[shown] = fields.model.value;
-      fields.model.value = models[picked] || '';
+    const written = fields.model.value;
+    const hop = Boolean(shown) && picked !== shown;
+    let model = written;
+    if (hop && (isLocal(shown) || isLocal(picked) || !written)) model = models[picked] || '';
+    let saved = null;
+    try {
+      saved = await window.liveApi.setConfig({
+        provider: picked, model: model, effort: fields.effort.value, mode: fields.mode.value,
+        paceMs: Number(fields.pace.value), voiceLanguage: fields.voiceLanguage.value,
+        limits: { perHour: Number(fields.perHour.value), perDay: Number(fields.perDay.value) },
+        // Tal como están escritos: un campo vaciado no es un cero, y las reglas lo dejan como estaba.
+        watch: { everySec: fields.watchEvery.value, asks: fields.watchAsks.value, minutes: fields.watchMinutes.value }
+      });
+    } catch (_error) {
+      // No se guardó: la ventana no puede quedarse enseñando un ajuste que no es el que está en uso.
+      fill(stored);
+      addLine('error', 'No pude guardar ese ajuste. Lo dejé como estaba.');
+      return;
     }
-    fill(await window.liveApi.setConfig({
-      provider: fields.provider.value, model: fields.model.value, effort: fields.effort.value, mode: fields.mode.value,
-      paceMs: Number(fields.pace.value), voiceLanguage: fields.voiceLanguage.value,
-      limits: { perHour: Number(fields.perHour.value), perDay: Number(fields.perDay.value) },
-      // Tal como están escritos: un campo vaciado no es un cero, y las reglas lo dejan como estaba.
-      watch: { everySec: fields.watchEvery.value, asks: fields.watchAsks.value, minutes: fields.watchMinutes.value }
-    }));
+    if (hop) models[shown] = written; // solo cuando el cambio de proveedor quedó guardado
+    fill(saved);
     showUsage(await window.liveApi.usage());
   };
   fill(await window.liveApi.getConfig());
