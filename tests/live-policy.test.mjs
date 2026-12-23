@@ -212,6 +212,148 @@ test('pegar después de escribir conserva lo escrito en la pregunta', () => {
   assert.match(result.detail, /portapapeles/);
 });
 
+// Lo pendiente puede venir de una instrucción anterior: la tarjeta no lo da por recién escrito ni habla del portapapeles de ahora.
+test('la pregunta del Enter habla de lo escrito o pegado desde el último Enter de AirPilot, sea de ahora o de antes', () => {
+  const state = policy.newState();
+  policy.track(state, { t: 'type', text: 'hola' });
+  const result = policy.classify(key('enter'), state);
+  assert.match(result.reason, /escrito o pegado desde su último Enter/);
+  assert.doesNotMatch(result.reason, /acaba de/);
+});
+
+test('la marca de lo pegado dice que algo se pegó, no lo que hay ahora en el portapapeles', () => {
+  const state = policy.newState();
+  policy.track(state, key('ctrl+v'));
+  const result = policy.classify(key('enter'), state);
+  assert.match(result.detail, /algo pegado del portapapeles/);
+  assert.doesNotMatch(result.detail, /lo que haya/);
+});
+
+// Un texto de varias líneas va al ejecutor como varias acciones ('uno\ndos' es escribir «uno», Enter y escribir «dos»), y
+// el ejecutor puede detenerse entre dos de ellas porque la ventana activa cambió. Estas son sus respuestas: que hizo el
+// lote entero, o que se negó con `count` acciones ya hechas.
+const done = (item) => ({ ok: true, count: policy.toExecutor(item).length, focus: 'W1' });
+const refused = (count, code) => ({ ok: false, code: code || 'focus', count: count, error: 'La ventana activa cambió.' });
+// Lo que enseñaría la tarjeta del Enter siguiente a un texto al que el ejecutor contestó así; null, si ese Enter no preguntaría.
+const pendingAfter = (before, text, outcome) => {
+  const state = policy.newState();
+  if (before) policy.track(state, { t: 'type', text: before });
+  const item = { t: 'type', text: text };
+  policy.trackOutcome(state, item, typeof outcome === 'function' ? outcome(item) : outcome);
+  const enter = policy.classify(key('enter'), state);
+  return enter.verdict === 'confirm' ? enter.detail : null;
+};
+
+test('de un texto cortado tras su primera línea queda pendiente esa línea, no la última', () => {
+  assert.equal(pendingAfter('', 'uno\ndos', refused(1)), 'uno');
+});
+
+test('un texto cortado justo después de uno de sus Enter no deja pendiente lo que venía detrás', () => {
+  assert.equal(pendingAfter('', 'uno\ndos', refused(2)), null);
+  assert.equal(pendingAfter('', 'uno\n\ndos', refused(2)), null);
+  assert.equal(pendingAfter('', 'uno\n\ndos', refused(3)), null);
+});
+
+test('un texto que acababa en Enter y se cortó antes de pulsarlo deja su línea pendiente', () => {
+  assert.equal(pendingAfter('', 'uno\n', refused(1)), 'uno');
+  assert.equal(pendingAfter('', 'uno\ndos\n', refused(3)), 'dos');
+});
+
+// El mismo lote y la misma cuenta que comprueba la suite de Python del ejecutor (tests/live-contract.json).
+test('el lote de un texto de varias líneas y la cuenta del ejecutor se leen como dice el contrato', () => {
+  for (const { text, batch, count, pending } of contract.partial.cases) {
+    assert.deepEqual(policy.toExecutor({ t: 'type', text: text }), batch, JSON.stringify(text));
+    assert.equal(pendingAfter('', text, refused(count)), pending, JSON.stringify(text) + ' con ' + count);
+  }
+});
+
+test('lo que ya estaba pendiente lo sigue estando hasta el primer Enter que sí llegó', () => {
+  assert.equal(pendingAfter('cd ', 'uno\ndos', refused(1)), 'cd uno');
+  assert.equal(pendingAfter('cd ', 'uno\ndos', refused(2)), null);
+  assert.equal(pendingAfter('cd ', '\nuno', refused(1)), null);
+});
+
+test('si el ejecutor se negó sin hacer nada, lo pendiente no cambia', () => {
+  for (const code of ['focus', 'self', 'own', 'review']) {
+    assert.equal(pendingAfter('antes', 'uno\ndos', refused(0, code)), 'antes', code);
+    assert.equal(pendingAfter('', 'uno\ndos', refused(0, code)), null, code);
+  }
+});
+
+test('una tecla que el ejecutor no pulsó no cuenta: ni un Enter borra lo pendiente ni un pegado lo aumenta', () => {
+  const state = policy.newState();
+  policy.track(state, { t: 'type', text: 'hola' });
+  policy.trackOutcome(state, key('enter'), refused(0));
+  policy.trackOutcome(state, key('ctrl+v'), refused(0));
+  assert.equal(policy.classify(key('enter'), state).detail, 'hola');
+});
+
+test('si el ejecutor lo hizo todo, queda pendiente lo mismo que al anotar la acción entera', () => {
+  for (const text of ['uno', 'uno\ndos', 'uno\n', '\nuno', 'uno\n\ndos', 'a\nb\nc']) {
+    for (const before of ['', 'cd ']) {
+      const whole = policy.newState();
+      if (before) policy.track(whole, { t: 'type', text: before });
+      policy.track(whole, { t: 'type', text: text });
+      const enter = policy.classify(key('enter'), whole);
+      assert.equal(pendingAfter(before, text, done), enter.verdict === 'confirm' ? enter.detail : null, JSON.stringify([before, text]));
+    }
+  }
+});
+
+test('lo pendiente de un texto cortado tampoco pasa de 500 caracteres', () => {
+  const detail = pendingAfter('x'.repeat(490), 'y'.repeat(20) + '\nz', refused(1));
+  assert.equal(detail.length, 500);
+  assert.ok(detail.endsWith('y'.repeat(20)));
+});
+
+// Hay respuestas que no dicen cuántas acciones llegaron: un error del propio ejecutor, sus 20 segundos agotados, una salida
+// que no se entiende, o una cuenta que no puede ser (no es un número entero de acciones, o no es menor que el lote).
+const FAILED = { ok: false, error: 'Tiempo agotado.' };
+const UNKNOWN = {
+  'un error sin cuenta': FAILED,
+  'ninguna respuesta': null,
+  'una respuesta vacía': {},
+  'una cuenta escrita como texto': { ok: false, code: 'focus', count: '1', error: '' },
+  'una cuenta con decimales': { ok: false, code: 'focus', count: 1.5, error: '' },
+  'una cuenta negativa': { ok: false, code: 'focus', count: -1, error: '' },
+  'una cuenta que no es un número': { ok: false, code: 'focus', count: NaN, error: '' },
+  'una cuenta nula': { ok: false, code: 'focus', count: null, error: '' },
+  'una cuenta igual al lote': { ok: false, code: 'focus', count: 3, error: '' }, // 'uno\ndos' son tres acciones
+  'una cuenta mayor que el lote': { ok: false, code: 'focus', count: 99, error: '' }
+};
+
+test('si el ejecutor no dice cuántas acciones hizo, el texto queda pendiente entero y ninguno de sus Enter se da por pulsado', () => {
+  for (const [name, outcome] of Object.entries(UNKNOWN)) {
+    assert.equal(pendingAfter('antes ', 'uno\ndos', outcome), 'antes uno\ndos', name);
+    assert.equal(pendingAfter('', 'uno\ndos', outcome), 'uno\ndos', name);
+    assert.equal(pendingAfter('', 'uno', outcome), 'uno', name);
+  }
+});
+
+test('si el ejecutor no dice si pulsó la tecla, un Enter no se da por enviado y un pegado se da por hecho', () => {
+  for (const [name, outcome] of Object.entries(UNKNOWN)) {
+    const state = policy.newState();
+    policy.track(state, { t: 'type', text: 'hola' });
+    policy.trackOutcome(state, key('enter'), outcome);
+    assert.equal(policy.classify(key('enter'), state).detail, 'hola', name);
+    policy.trackOutcome(state, key('ctrl+v'), outcome);
+    const detail = policy.classify(key('enter'), state).detail;
+    assert.match(detail, /^hola/, name);
+    assert.match(detail, /portapapeles/, name);
+  }
+});
+
+test('un clic, un movimiento o un desplazamiento no cambian lo pendiente, conteste lo que conteste el ejecutor', () => {
+  const state = policy.newState();
+  policy.track(state, { t: 'type', text: 'hola' });
+  const pointer = policy.normalize([{ t: 'click', x: 10, y: 10 }, { t: 'move', x: 10, y: 10 }, { t: 'scroll', dy: 1 }], SCREEN).items;
+  assert.equal(pointer.length, 3);
+  for (const item of pointer) {
+    for (const outcome of [done(item), refused(0, 'own'), ...Object.values(UNKNOWN)]) policy.trackOutcome(state, item, outcome);
+  }
+  assert.equal(policy.classify(key('enter'), state).detail, 'hola');
+});
+
 test('una acción que el modelo marca como delicada pide confirmación', () => {
   const { items } = policy.normalize([
     { t: 'click', x: 10, y: 10, confirm: 'Envía el correo a 40 personas' },
@@ -288,6 +430,43 @@ test('con varias líneas, un secreto manda sobre el aviso de los saltos de líne
   assert.equal(ruling.verdict, 'confirm');
   assert.match(ruling.reason, /clave/);
   assert.ok(!(ruling.detail || '').includes('perroazul42'));
+});
+
+// Un texto que parece secreto se anota como cualquier otro, acción por acción; de sus líneas queda la marca y no el contenido.
+const HIDDEN = '[un dato que parece secreto]';
+
+test('de un texto que parece secreto no se enseña ninguna línea, llegue entero, a medias o sin saberse cuánto', () => {
+  // El segundo solo parece secreto entero: línea a línea, «clave:» y «perroazul42» pasarían por texto corriente.
+  for (const text of ['usuario\nclave: perroazul42\n', 'clave:\nperroazul42\nfin']) {
+    const item = typed(text);
+    const outcomes = [done(item), FAILED];
+    for (let sent = 0; sent < policy.toExecutor(item).length; sent++) outcomes.push(refused(sent));
+    for (const outcome of outcomes) {
+      const state = policy.newState();
+      policy.trackOutcome(state, item, outcome);
+      const shown = policy.classify(key('enter'), state).detail || '';
+      for (const line of text.split('\n').filter(Boolean)) assert.ok(!shown.includes(line), JSON.stringify([text, outcome, shown]));
+      assert.ok(shown === '' || shown === HIDDEN, JSON.stringify([text, outcome, shown]));
+    }
+  }
+});
+
+test('de un texto que parece secreto queda pendiente la marca de lo que llegó y no se envió, como con cualquier otro texto', () => {
+  const text = 'usuario\nclave: perroazul42';
+  assert.equal(pendingAfter('', text, done), HIDDEN); // su última línea quedó escrita
+  assert.equal(pendingAfter('', text + '\n', done), null); // su último Enter la envió
+  assert.equal(pendingAfter('', text + '\n', refused(1)), HIDDEN);
+  assert.equal(pendingAfter('', text + '\n', refused(2)), null);
+  assert.equal(pendingAfter('', text + '\n', refused(3)), HIDDEN);
+  assert.equal(pendingAfter('del *', 'x\nclave: perroazul42', refused(1)), 'del *' + HIDDEN);
+  assert.equal(pendingAfter('del *', 'x\nclave: perroazul42', refused(2)), null); // el Enter que llegó envió lo anterior
+  assert.equal(pendingAfter('del *', 'x\nclave: perroazul42', done), HIDDEN);
+  assert.equal(pendingAfter('del *', 'x\nclave: perroazul42', FAILED), 'del *' + HIDDEN);
+});
+
+test('un dato que parece secreto se suma a lo que ya estaba pendiente, no lo sustituye', () => {
+  assert.equal(pendingAfter('del *', SECRETS[0], done), 'del *' + HIDDEN);
+  assert.equal(pendingAfter('del *', SECRETS[0], FAILED), 'del *' + HIDDEN);
 });
 
 test('cada clase de ventana delicada tiene su explicación, y una desconocida recibe la general', () => {
