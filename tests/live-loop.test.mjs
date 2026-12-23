@@ -3403,9 +3403,9 @@ test('si la persona cambia de proveedor o de modelo a mitad de los pasos, la ins
   await waiting.run();
   assert.deepEqual(waiting.reviewed, [false]); // el ejecutor solo recibió el primer intento, que no tocó nada
   assert.deepEqual(waiting.texts('notice').filter((text) => /Cambiaste/.test(text)), [MIDWAY]);
-  // Cambiar otra cosa (el modo, el razonamiento, el ritmo, los pasos, los topes, la observación) no corta nada: la
-  // instrucción sigue como empezó.
-  for (const other of [{ mode: 'guide' }, { effort: 'low' }, { paceMs: 400 }, { maxSteps: 3 }, { limits: { perHour: 7, perDay: 9 } },
+  // Cambiar otra cosa (el razonamiento, el ritmo, los pasos, los topes, la observación) no corta nada: la
+  // instrucción sigue como empezó. Pasar a «Solo guía» es otra historia, y tiene su prueba más abajo.
+  for (const other of [{ effort: 'low' }, { paceMs: 400 }, { maxSteps: 3 }, { limits: { perHour: 7, perDay: 9 } },
     { watch: { everySec: 9, asks: 3, minutes: 2 } }, { voiceLanguage: 'en-US' }]) {
     const same = rig({ replies: [reply('Abro', [click(100, 100)], false), reply('Listo')], onAsk: (rr) => { rr.config = Object.assign({}, rr.config, other); } });
     await same.run();
@@ -3681,4 +3681,66 @@ test('una marca con el tipo escrito de otra manera tampoco se dibuja con una fam
   await wide.run();
   assert.deepEqual(shown(wide), ['a=Uno']);
   assert.deepEqual(wide.texts('notice').filter((text) => /dibuj/.test(text)), ['Dejé sin dibujar 1 marca: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde iría.']);
+});
+
+// --- Lo que el repaso del tercer commit encontró. ---
+
+test('«por el mismo motivo» tampoco se dice si entremedias se leyó un aviso de paneles por otro motivo', async () => {
+  const lost = { t: 'annotate', shape: 'text', text: 'Exportar' }; // una marca sin posición
+  const r = onDevice({ config: { model: 'llava:13b' }, replies: [
+    reply('a', [lost], false), reply('b', [panel('a', { text: 'Uno', x: 0.2, y: 0.3 })], false), reply('c', [lost], false),
+    reply('d', [lost], false), reply('e', [panel('a', { text: 'Dos', x: 0.2, y: 0.3 })], false), reply('f', [lost])] });
+  await r.run();
+  const missing = 'Dejé sin dibujar 1 marca: el modelo no dijo dónde iba.';
+  assert.deepEqual(r.texts('notice').filter((text) => /dibuj|posición que traía/.test(text)), [
+    missing,
+    'No usé la posición que traía el panel: el modelo no usó la escala de 0 a 1000 que le pedí, así que no sé dónde iría.',
+    missing, // lo último que leyó hablaba de la escala: «el mismo motivo» apuntaría al motivo equivocado
+    'Tampoco dibujé 1 marca de esta respuesta, por el mismo motivo.',
+    // El panel repetido no deja ningún aviso (ya se explicó), así que lo último leído sigue siendo lo de la marca.
+    'Tampoco dibujé 1 marca de esta respuesta, por el mismo motivo.'
+  ]);
+});
+
+test('si el equipo se bloqueó y además cambió el proveedor, no se promete una pregunta que no llega', async () => {
+  const r = watcher({ screen: adding('añade un panel con los recursos'), answers: ['allow', 'allow'],
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Añadí los recursos', [panel('recursos', { text: 'Fuentes' })])],
+    onAsk: (rr) => { if (rr.prompts.length === 2) { rr.runner.freeze(); rr.config = Object.assign({}, rr.config, { provider: 'codex' }); } } });
+  await r.run('comenta el video');
+  await added(r);
+  assert.deepEqual(r.texts('notice').filter((text) => /te vuelvo a preguntar/.test(text)), []);
+  assert.deepEqual(r.texts('notice').filter((text) => /Cambiaste/.test(text)), [SWITCHED_WATCH]);
+  assert.equal(r.confirms.filter((card) => card.kind === 'watch').length, 1); // solo la primera: no se pide otro permiso
+  assert.deepEqual([r.frames, r.prompts.length], [2, 2]); // ni otra captura ni otra consulta
+  assert.deepEqual(ends(r), ['joined', 'ended']);
+  // Solo con el bloqueo, sin cambio de proveedor, la pregunta prometida sí llega.
+  const locked = watcher({ screen: adding('añade un panel con los recursos'), answers: ['allow', 'deny'],
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Añadí los recursos', [panel('recursos', { text: 'Fuentes' })])],
+    onAsk: (rr) => { if (rr.prompts.length === 2) rr.runner.freeze(); } });
+  await locked.run('comenta el video');
+  await added(locked);
+  assert.equal(locked.texts('notice').filter((text) => /te vuelvo a preguntar/.test(text)).length, 1);
+  assert.equal(locked.confirms.filter((card) => card.kind === 'watch').length, 2);
+});
+
+test('si el proveedor ya cambió, no se pide permiso para una acción que no se va a hacer', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])],
+    onAsk: (rr) => { rr.config = Object.assign({}, rr.config, { provider: 'codex' }); } });
+  await r.run();
+  assert.deepEqual(r.confirms, []); // ninguna tarjeta: la persona no espera 16 segundos por nada
+  assert.equal(r.acts.length, 0);
+  assert.deepEqual(r.texts('notice'), [MIDWAY]);
+  assert.equal(r.frames, 1); // ni una mirada más a la pantalla
+  // Con un clic, que antes de hacerse vuelve a mirar la pantalla: tampoco se mira.
+  const click1 = rig({ replies: [reply('Abro', [click(100, 100)])], onAsk: (rr) => { rr.config = Object.assign({}, rr.config, { provider: 'codex' }); } });
+  await click1.run();
+  assert.deepEqual([click1.frames, click1.glances, click1.acts.length], [1, 0, 0]);
+  assert.deepEqual(click1.texts('notice'), [MIDWAY]);
+  // Si cambia con el permiso de un clic en pantalla, el sí ya no vale y tampoco hace falta la segunda mirada.
+  const asked = rig({ answers: ['allow'], replies: [reply('Borro', [Object.assign(click(100, 100), { confirm: 'Borra el archivo' })])],
+    onConfirm: (rr) => { rr.config = Object.assign({}, rr.config, { provider: 'codex' }); return 'allow'; } });
+  await asked.run();
+  assert.equal(asked.confirms.length, 1);
+  assert.deepEqual([asked.frames, asked.glances, asked.acts.length], [1, 0, 0]);
+  assert.deepEqual(asked.texts('notice'), [MIDWAY]);
 });

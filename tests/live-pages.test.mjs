@@ -652,6 +652,30 @@ test('el modelo de una suscripción no se pierde si a la vuelta de un programa l
   assert.equal(typed.config.model, 'gpt-6.3-astra');
 });
 
+test('dos cambios de proveedor seguidos no le dejan a una suscripción el nombre de un modelo local', async () => {
+  const r = await stageWindow();
+  const pick = async (provider) => { r.part('provider').value = provider; r.part('provider').fire('change'); await settle(); };
+  await pick('ollama');
+  r.part('model').value = 'qwen3-vl:4b';
+  r.part('model').fire('change');
+  await settle();
+  // Sin esperar a que el primer guardado conteste: de Ollama a Claude y, enseguida, a ChatGPT.
+  r.part('provider').value = 'claude';
+  r.part('provider').fire('change');
+  r.part('provider').value = 'codex';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.config.provider, 'codex');
+  assert.equal(r.config.model, ''); // ChatGPT no tenía ninguno escrito
+  // Con calma, a Claude: tiene que volver su modelo, no el que estaba escrito para Ollama.
+  await pick('claude');
+  assert.equal(r.config.model, STORED.model);
+  assert.equal(r.part('model').value, STORED.model);
+  // Y Ollama conserva el suyo.
+  await pick('ollama');
+  assert.equal(r.config.model, 'qwen3-vl:4b');
+});
+
 test('si un ajuste no se pudo guardar, la ventana vuelve a mostrar lo que sí está guardado', { timeout: 5000 }, async (t) => {
   const loose = [];
   const note = (error) => loose.push(error);

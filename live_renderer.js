@@ -229,9 +229,10 @@ async function init() {
   const save = async () => {
     const picked = fields.provider.value;
     const written = fields.model.value;
-    const hop = Boolean(shown) && picked !== shown;
+    const from = shown; // de quién era lo escrito: otro guardado puede cambiar `shown` antes de que este conteste
+    const hop = Boolean(from) && picked !== from;
     let model = written;
-    if (hop && (isLocal(shown) || isLocal(picked) || !written)) model = models[picked] || '';
+    if (hop && (isLocal(from) || isLocal(picked) || !written)) model = models[picked] || '';
     let saved = null;
     try {
       saved = await window.liveApi.setConfig({
@@ -247,7 +248,7 @@ async function init() {
       addLine('error', 'No pude guardar ese ajuste. Lo dejé como estaba.');
       return;
     }
-    if (hop) models[shown] = written; // solo cuando el cambio de proveedor quedó guardado
+    if (hop) models[from] = written; // solo cuando el cambio de proveedor quedó guardado
     fill(saved);
     showUsage(await window.liveApi.usage());
   };

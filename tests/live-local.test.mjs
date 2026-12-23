@@ -113,8 +113,10 @@ test('el nombre de un modelo sale del mismo campo que en Clásico: «name» en O
 
 test('el cliente local no carga el módulo de las suscripciones ni abre ningún programa', () => {
   const source = readFileSync(path.join(root, 'lib', 'live_local.js'), 'utf8');
-  assert.deepEqual([...source.matchAll(/require\(([^)]*)\)/g)].map((m) => m[1]), []);
-  assert.doesNotMatch(source, /child_process|subscriptions['"]|\bimport\s*\(/);
+  // Es una búsqueda en el texto del archivo, no una vigilancia de lo que carga al correr: por eso no se admite
+  // ni la palabra, se escriba la carga como se escriba («require (…)», un alias de `require`, `import`…).
+  assert.deepEqual(source.match(/\b(?:require|import|getBuiltinModule|binding|createRequire)\b/g), null);
+  assert.doesNotMatch(source, /child_process|subscriptions['"]/);
 });
 
 test('ninguna consulta lleva credenciales ni sigue una redirección, y todas van a este equipo', async () => {
@@ -247,7 +249,7 @@ test('si el servidor no dice si el modelo ve, se lo pregunta una vez con la imag
   assert.deepEqual(s.paths().slice(2), ['GET /v1/models']);
 });
 
-test('la prueba de visión vale en español y exige el orden: azul a la izquierda, amarillo a la derecha', async () => {
+test('la prueba de visión vale en español y exige el orden: primero el azul, después el amarillo y, si nombra los lados, el izquierdo primero', async () => {
   const outcome = async (answer) => {
     const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': chose(answer) });
     try { await local.createLocal({ request: s.request }).sessionStatus('local', { model: 'm' }); return true; } catch (error) { assert.match(error.message, /imagen de prueba/); return false; }
@@ -256,9 +258,14 @@ test('la prueba de visión vale en español y exige el orden: azul a la izquierd
     'The left half is blue and the right half is yellow.', 'I can see blue on the left and yellow on the right.', '1. Blue\n2. Yellow',
     // «mitad» es femenino: quien contesta con una frase dice «amarilla».
     'La mitad izquierda es azul y la mitad derecha es amarilla.', 'Azul y amarilla', 'Izquierda: azul. Derecha: amarilla.', 'Veo azul a la izquierda y amarillo a la derecha.',
-    'The left half is coloured blue and the right half is colored yellow.', 'Dark blue, bright yellow', 'BLUE / YELLOW'
+    'The left half is coloured blue and the right half is colored yellow.', 'Dark blue, bright yellow', 'BLUE / YELLOW',
+    'El lado izquierdo es azul y el derecho es amarillo.'
   ]) assert.equal(await outcome(good), true, good);
   for (const bad of ['red blue', 'yellow blue', 'amarillo, azul', 'amarilla y azul', 'No veo ninguna imagen.', 'bluish yellowish', 'blue', 'yellow', '']) assert.equal(await outcome(bad), false, bad);
+  // La imagen al revés: nombra el azul primero, pero lo pone a la derecha. Eso no es lo que se le enseñó.
+  for (const mirrored of ['The right half is blue and the left half is yellow.', 'Right: blue. Left: yellow.', 'Blue is on the right and yellow is on the left.',
+    'Derecha: azul. Izquierda: amarillo.', 'La mitad derecha es azul y la mitad izquierda es amarilla.', 'Azul en el lado derecho, amarillo en el izquierdo'
+  ]) assert.equal(await outcome(mirrored), false, mirrored);
 });
 
 test('la prueba de visión solo admite una respuesta hecha con las palabras de describir las dos mitades', async () => {
