@@ -2767,6 +2767,16 @@ test('de dos instrucciones que llegan seguidas mientras observa no se pierde nin
   assert.deepEqual(ends(r), ['joined', 'ended']);
 });
 
+test('en el bucle, lo pendiente solo se consulta al decidir cada acción y solo se anota en la puerta hacia el ejecutor', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../lib/live_loop.js', import.meta.url), 'utf8');
+  // Tres menciones y ninguna más: ninguna salida del bucle lo toca.
+  assert.equal(source.match(/\bunsent\b/g).length, 3);
+  assert.ok(source.includes('const unsent = policy.newState();'));
+  assert.ok(source.includes('policy.classify(item, unsent)'));
+  assert.ok(source.includes('policy.trackOutcome(unsent, item, outcome);'));
+});
+
 // Lo que AirPilot escribió o pegó sigue en su campo cuando la instrucción termina. El Enter que lo enviaría pide permiso
 // aunque llegue en otra instrucción: una nueva, una que se suma a la conversación o una que interrumpe a la anterior.
 const BETWEEN = {
@@ -2952,6 +2962,20 @@ test('si el ejecutor falla sin decir cuánto hizo, el texto cuenta como quizá e
   assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *']);
   assert.match(r.confirms[0].reason, /Enter puede enviar/);
   assert.equal(r.acts.length, 2);
+});
+
+test('un texto largo que quizá no llegó no tapa en la tarjeta lo que AirPilot dejó escrito antes', async () => {
+  const r = rig({
+    answers: ['allow'],
+    replies: [reply('Escribo', [type('del *')]), reply('Sigo', [type('a'.repeat(500))]), reply('Envío', [key('enter')])],
+    onAct: (rig) => (rig.acts.length === 2 ? { ok: false, error: 'Tiempo agotado.' } : undefined)
+  });
+  await r.run('escribe la orden para borrar');
+  await r.run('añade el resto');
+  assert.equal(r.texts('error').length, 1);
+  await r.run('ahora envíala');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *' + 'a'.repeat(494) + '…']);
+  assert.equal(r.acts.length, 3);
 });
 
 test('si el ejecutor ni siquiera contesta, también queda pendiente lo que pudo escribir', async () => {

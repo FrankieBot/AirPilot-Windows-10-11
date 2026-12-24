@@ -274,10 +274,16 @@ test('lo que ya estaba pendiente lo sigue estando hasta el primer Enter que sí 
 });
 
 test('si el ejecutor se negó sin hacer nada, lo pendiente no cambia', () => {
-  for (const code of ['focus', 'self', 'own', 'review']) {
+  // Los tres motivos con los que el ejecutor puede negarse ante un texto.
+  for (const code of ['focus', 'self', 'review']) {
     assert.equal(pendingAfter('antes', 'uno\ndos', refused(0, code)), 'antes', code);
     assert.equal(pendingAfter('', 'uno\ndos', refused(0, code)), null, code);
   }
+  // Y el de un clic que caería sobre una ventana de AirPilot.
+  const state = policy.newState();
+  policy.track(state, { t: 'type', text: 'antes' });
+  policy.trackOutcome(state, { t: 'click', x: 1, y: 1, button: 'left', count: 1 }, refused(0, 'own'));
+  assert.equal(policy.classify(key('enter'), state).detail, 'antes');
 });
 
 test('una tecla que el ejecutor no pulsó no cuenta: ni un Enter borra lo pendiente ni un pegado lo aumenta', () => {
@@ -306,6 +312,21 @@ test('lo pendiente de un texto cortado tampoco pasa de 500 caracteres', () => {
   assert.ok(detail.endsWith('y'.repeat(20)));
 });
 
+// Lo pendiente guarda como mucho 500 caracteres. Cuando no cabe entero, una marca dice dónde falta texto.
+test('cuando lo pendiente no cabe entero queda su final, y una marca delante dice que falta texto', () => {
+  const state = policy.newState();
+  policy.track(state, typed('principio '));
+  policy.track(state, typed('b'.repeat(500)));
+  assert.equal(policy.classify(key('enter'), state).detail, '…' + 'b'.repeat(499));
+  // Con más texto sigue en 500 caracteres y con una sola marca.
+  policy.track(state, typed('fin'));
+  assert.equal(policy.classify(key('enter'), state).detail, '…' + 'b'.repeat(496) + 'fin');
+  // Lo que cabe justo no lleva marca.
+  const exact = policy.newState();
+  policy.track(exact, typed('c'.repeat(500)));
+  assert.equal(policy.classify(key('enter'), exact).detail, 'c'.repeat(500));
+});
+
 // Hay respuestas que no dicen cuántas acciones llegaron: un error del propio ejecutor, sus 20 segundos agotados, una salida
 // que no se entiende, o una cuenta que no puede ser (no es un número entero de acciones, o no es menor que el lote).
 const FAILED = { ok: false, error: 'Tiempo agotado.' };
@@ -328,6 +349,38 @@ test('si el ejecutor no dice cuántas acciones hizo, el texto queda pendiente en
     assert.equal(pendingAfter('', 'uno\ndos', outcome), 'uno\ndos', name);
     assert.equal(pendingAfter('', 'uno', outcome), 'uno', name);
   }
+});
+
+test('lo que quizá llegó no le quita el sitio a lo que consta que llegó: si no cabe, queda su principio y la marca detrás', () => {
+  for (const [name, outcome] of Object.entries(UNKNOWN)) {
+    const state = policy.newState();
+    policy.track(state, typed('del *'));
+    policy.trackOutcome(state, typed('a'.repeat(500)), outcome);
+    assert.equal(policy.classify(key('enter'), state).detail, 'del *' + 'a'.repeat(494) + '…', name);
+  }
+});
+
+test('lo que quizá llegó y cabe justo queda entero y sin marca', () => {
+  const state = policy.newState();
+  policy.track(state, typed('del *'));
+  policy.trackOutcome(state, typed('a'.repeat(495)), FAILED);
+  assert.equal(policy.classify(key('enter'), state).detail, 'del *' + 'a'.repeat(495));
+});
+
+test('si lo que consta ya llena lo pendiente, de un texto o de un pegado que quizá llegaron queda la marca', () => {
+  for (const item of [typed('uno'), key('ctrl+v')]) {
+    const state = policy.newState();
+    policy.track(state, typed('c'.repeat(500)));
+    policy.trackOutcome(state, item, FAILED);
+    assert.equal(policy.classify(key('enter'), state).detail, 'c'.repeat(499) + '…', JSON.stringify(item));
+  }
+});
+
+test('de un dato que parece secreto y quizá llegó no se enseña nada aunque casi no quede sitio', () => {
+  const state = policy.newState();
+  policy.track(state, typed('c'.repeat(490)));
+  policy.trackOutcome(state, typed('clave: perroazul42'), FAILED);
+  assert.equal(policy.classify(key('enter'), state).detail, 'c'.repeat(490) + HIDDEN.slice(0, 9) + '…');
 });
 
 test('si el ejecutor no dice si pulsó la tecla, un Enter no se da por enviado y un pegado se da por hecho', () => {
@@ -436,7 +489,7 @@ test('con varias líneas, un secreto manda sobre el aviso de los saltos de líne
 const HIDDEN = '[un dato que parece secreto]';
 
 test('de un texto que parece secreto no se enseña ninguna línea, llegue entero, a medias o sin saberse cuánto', () => {
-  // El segundo solo parece secreto entero: línea a línea, «clave:» y «perroazul42» pasarían por texto corriente.
+  // El segundo solo se reconoce leído entero.
   for (const text of ['usuario\nclave: perroazul42\n', 'clave:\nperroazul42\nfin']) {
     const item = typed(text);
     const outcomes = [done(item), FAILED];
@@ -509,6 +562,10 @@ test('un texto de varias líneas que parece secreto, con algo pendiente, enseña
   assert.match(result.reason, /clave/);
   assert.match(result.reason, /saltos de línea/);
   assert.match(result.reason, /escrito o pegado desde su último Enter/);
+  // Lo pendiente sale entero, sea corto o largo.
+  const long = policy.newState();
+  policy.track(long, typed('p'.repeat(300)));
+  assert.equal(policy.classify(typed('usuario\nclave: perroazul42'), long).detail, 'p'.repeat(300));
   // Sin saltos de línea no hay Enter que envíe lo pendiente: la tarjeta es la del dato secreto, sin detalle.
   const one = pendingThen(typed('clave: perroazul42'));
   assert.equal(one.verdict, 'confirm');
@@ -523,6 +580,10 @@ test('un atajo del sistema que lleva Enter enseña lo pendiente, como cualquier 
     assert.equal(result.detail, 'del *', keys);
     assert.match(result.reason, /funciones del sistema/, keys);
     assert.match(result.reason, /Enter puede enviar/, keys);
+    // Lo pendiente sale entero, sea corto o largo.
+    const long = policy.newState();
+    policy.track(long, typed('p'.repeat(300)));
+    assert.equal(policy.classify(key(keys), long).detail, 'p'.repeat(300), keys);
   }
   // Sin nada pendiente, o sin Enter, es la tarjeta del sistema de siempre.
   assert.deepEqual(policy.classify(key('win+enter'), policy.newState()), policy.classify(key('win+r'), policy.newState()));
