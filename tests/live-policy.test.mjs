@@ -368,13 +368,32 @@ test('lo que quizá llegó y cabe justo queda entero y sin marca', () => {
   assert.equal(policy.classify(key('enter'), state).detail, 'del *' + 'a'.repeat(495));
 });
 
-test('si lo que consta ya llena lo pendiente, de un texto, un pegado o una tecla que quizá llegaron queda la marca', () => {
+test('si lo que consta ya llena lo pendiente, de un texto, un pegado o una tecla que quizá llegaron queda la marca, y su sitio sale de lo más antiguo', () => {
   for (const item of [typed('uno'), key('ctrl+v'), key('ctrl+shift+v'), key('a'), key('space')]) {
     const state = policy.newState();
-    policy.track(state, typed('c'.repeat(500)));
+    policy.track(state, typed('ab' + 'c'.repeat(497) + 'Z'));
     policy.trackOutcome(state, item, FAILED);
-    assert.equal(policy.classify(key('enter'), state).detail, 'c'.repeat(499) + '…', JSON.stringify(item));
+    // Lo último que consta, la «Z», sigue a la vista: de lo que consta nunca se pierde el final.
+    assert.equal(policy.classify(key('enter'), state).detail, '…' + 'c'.repeat(497) + 'Z…', JSON.stringify(item));
+    // Otra respuesta sin cuenta no quita nada más.
+    policy.trackOutcome(state, item, FAILED);
+    assert.equal(policy.classify(key('enter'), state).detail, '…' + 'c'.repeat(497) + 'Z…', JSON.stringify(item));
   }
+});
+
+test('si a lo que consta ya le faltaba el principio, tras lo que quizá llegó sigue con una sola marca delante', () => {
+  const state = policy.newState();
+  policy.track(state, typed('a'.repeat(500)));
+  policy.track(state, typed('fin'));
+  policy.trackOutcome(state, key('a'), FAILED);
+  assert.equal(policy.classify(key('enter'), state).detail, '…' + 'a'.repeat(495) + 'fin…');
+});
+
+test('con un solo carácter libre, lo que consta queda entero y de lo que quizá llegó queda la marca', () => {
+  const state = policy.newState();
+  policy.track(state, typed('c'.repeat(498) + 'Z'));
+  policy.trackOutcome(state, typed('uno'), FAILED);
+  assert.equal(policy.classify(key('enter'), state).detail, 'c'.repeat(498) + 'Z…');
 });
 
 test('de un dato que parece secreto y quizá llegó no se enseña nada aunque casi no quede sitio', () => {
@@ -468,6 +487,16 @@ test('una tecla que escribe se suma a lo pendiente y no lo borra', () => {
   policy.track(state, key('ctrl+shift+v'));
   policy.track(state, key('space'));
   assert.equal(policy.classify(key('enter'), state).detail, 'unox[algo pegado del portapapeles][space]');
+});
+
+test('una tecla o un pegado que consta que llegaron se quedan aunque no quepa todo: se pierde lo más antiguo', () => {
+  const pasted = '[algo pegado del portapapeles]';
+  for (const [keys, left] of [['a', 'a'], ['space', '[space]'], ['shift+a', '[shift+a]'], ['ctrl+v', pasted], ['ctrl+shift+v', pasted]]) {
+    const state = policy.newState();
+    policy.track(state, typed('c'.repeat(500)));
+    policy.trackOutcome(state, key(keys), done(key(keys)));
+    assert.equal(policy.classify(key('enter'), state).detail, '…' + 'c'.repeat(499 - left.length) + left, keys);
+  }
 });
 
 test('si el ejecutor no dice si pulsó una tecla que escribe o un pegado sin formato, cuentan como quizá hechos', () => {

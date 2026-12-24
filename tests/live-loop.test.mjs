@@ -2840,6 +2840,63 @@ test('lo que AirPilot escribió sigue pendiente cuando la instrucción se queda 
   assert.equal(r.acts.length, 2);
 });
 
+for (const blocked of ['esc', 'f8']) {
+  test('una tecla que Live no deja pulsar (' + blocked + ') no borra lo que AirPilot dejó escrito', async () => {
+    const r = rig({ answers: ['allow'], replies: [reply('Escribo', [type('del *'), key(blocked)]), reply('Envío', [key('enter')])] });
+    await r.run('escribe la orden para borrar');
+    assert.equal(r.acts.length, 1);
+    assert.match(r.texts('notice').join(' '), /queda reservada/);
+    await r.run('ahora envíala');
+    assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *']);
+    assert.equal(r.acts.length, 2);
+  });
+}
+
+test('lo que AirPilot escribió sigue pendiente cuando una instrucción no arranca por el tope de consultas', async () => {
+  const r = rig({
+    answers: ['allow'], limits: { perHour: 1, perDay: 50 },
+    replies: [reply('Escribo', [type('del *')]), reply('Envío', [key('enter')])]
+  });
+  await r.run('escribe la orden para borrar');
+  await r.run('ahora envíala');
+  assert.match(r.texts('error').at(-1), /tope de 1 consultas? por hora/);
+  assert.equal(r.prompts.length, 1);
+  r.clock += 61 * 60 * 1000; // pasa la hora del tope
+  await r.run('ahora envíala');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *']);
+  assert.equal(r.acts.length, 2);
+});
+
+test('lo que AirPilot escribió sigue pendiente cuando el tope de consultas corta una observación', async () => {
+  const r = watcher({
+    answers: ['allow', 'allow'], limits: { perHour: 2, perDay: 200 },
+    replies: [keep('Escribo y sigo mirando', [type('del *')]), seen(), reply('Envío', [key('enter')])]
+  });
+  await r.run('escribe la orden y mira lo que pasa');
+  assert.match(r.texts('error').at(-1), /2 consultas por hora/);
+  assert.equal(r.prompts.length, 2);
+  r.clock += 61 * 60 * 1000; // pasa la hora del tope
+  await r.run('ahora envíala');
+  assert.deepEqual(r.confirms.map((asked) => asked.kind), ['watch', 'action']);
+  assert.equal(r.confirms[1].detail, 'del *');
+  assert.equal(r.acts.length, 2);
+});
+
+test('lo que AirPilot escribió sigue pendiente si la persona toma el ratón y no le deja seguir', async () => {
+  const r = rig({
+    answers: ['deny', 'allow'], config: { paceMs: 150 },
+    replies: [reply('Escribo y hago clic', [type('del *'), click(200, 200)]), reply('Envío', [key('enter')])],
+    onDelay: (rig) => { if (rig.acts.length === 1 && rig.prompts.length === 1) rig.pointer = { x: 640, y: 480 }; }
+  });
+  await r.run('escribe la orden para borrar');
+  assert.match(r.texts('notice').at(-1), /Te dejé el control/);
+  assert.equal(r.acts.length, 1);
+  await r.run('ahora envíala');
+  assert.deepEqual(r.confirms.map((asked) => asked.kind), ['takeover', 'action']);
+  assert.equal(r.confirms[1].detail, 'del *');
+  assert.equal(r.acts.length, 2);
+});
+
 for (const code of ['focus', 'self']) {
   test('un Enter que el ejecutor no pulsó porque la ventana activa no era la esperada (' + code + ') vuelve a pedir permiso con lo pendiente', async () => {
     const r = rig({
