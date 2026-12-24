@@ -2964,6 +2964,43 @@ test('si el ejecutor falla sin decir cuánto hizo, el texto cuenta como quizá e
   assert.equal(r.acts.length, 2);
 });
 
+test('unas teclas sueltas que escriben dejan su texto pendiente: el Enter que venga después lo enseña', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Tecleo', [key('d'), key('i'), key('r')]), reply('Envío', [key('enter')])] });
+  await r.run('teclea la orden');
+  assert.equal(r.confirms.length, 0);
+  await r.run('ahora envíala');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['dir']);
+  assert.match(r.confirms[0].reason, /Enter puede enviar/);
+  assert.deepEqual(r.acts.map((batch) => batch[0].keys), ['d', 'i', 'r', 'enter']);
+});
+
+test('en la misma respuesta, unas teclas que escriben y un Enter: el Enter pregunta con lo tecleado', async () => {
+  const r = rig({ answers: ['allow', 'allow'], replies: [reply('Tecleo y envío', [key('d'), key('space'), key('shift+8'), key('enter'), key('enter')])] });
+  await r.run('teclea la orden y envíala');
+  // El segundo Enter ya no tiene nada pendiente y no pregunta.
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['d[space][shift+8]']);
+  assert.equal(r.acts.length, 5);
+});
+
+test('un pegado sin formato deja lo pegado pendiente para el Enter de la instrucción siguiente', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Pego', [key('ctrl+shift+v')]), reply('Envío', [key('enter')])] });
+  await r.run('pega lo copiado');
+  await r.run('envíalo');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['[algo pegado del portapapeles]']);
+});
+
+test('una tecla que escribe y a la que el ejecutor no contestó cuenta como quizá pulsada', async () => {
+  const r = rig({
+    answers: ['allow'],
+    replies: [reply('Tecleo', [key('y')]), reply('Envío', [key('enter')])],
+    onAct: (rig) => (rig.acts.length === 1 ? { ok: false, error: 'Tiempo agotado.' } : undefined)
+  });
+  await r.run('contesta que sí');
+  assert.equal(r.texts('error').length, 1);
+  await r.run('envíalo');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['y']);
+});
+
 test('un texto largo que quizá no llegó no tapa en la tarjeta lo que AirPilot dejó escrito antes', async () => {
   const r = rig({
     answers: ['allow'],

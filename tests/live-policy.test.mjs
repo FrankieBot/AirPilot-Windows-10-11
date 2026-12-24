@@ -291,6 +291,7 @@ test('una tecla que el ejecutor no pulsó no cuenta: ni un Enter borra lo pendie
   policy.track(state, { t: 'type', text: 'hola' });
   policy.trackOutcome(state, key('enter'), refused(0));
   policy.trackOutcome(state, key('ctrl+v'), refused(0));
+  for (const keys of ['a', '7', 'space', 'shift+a', 'ctrl+alt+q', 'ctrl+shift+v']) policy.trackOutcome(state, key(keys), refused(0));
   assert.equal(policy.classify(key('enter'), state).detail, 'hola');
 });
 
@@ -367,8 +368,8 @@ test('lo que quizá llegó y cabe justo queda entero y sin marca', () => {
   assert.equal(policy.classify(key('enter'), state).detail, 'del *' + 'a'.repeat(495));
 });
 
-test('si lo que consta ya llena lo pendiente, de un texto o de un pegado que quizá llegaron queda la marca', () => {
-  for (const item of [typed('uno'), key('ctrl+v')]) {
+test('si lo que consta ya llena lo pendiente, de un texto, un pegado o una tecla que quizá llegaron queda la marca', () => {
+  for (const item of [typed('uno'), key('ctrl+v'), key('ctrl+shift+v'), key('a'), key('space')]) {
     const state = policy.newState();
     policy.track(state, typed('c'.repeat(500)));
     policy.trackOutcome(state, item, FAILED);
@@ -405,6 +406,79 @@ test('un clic, un movimiento o un desplazamiento no cambian lo pendiente, contes
     for (const outcome of [done(item), refused(0, 'own'), ...Object.values(UNKNOWN)]) policy.trackOutcome(state, item, outcome);
   }
   assert.equal(policy.classify(key('enter'), state).detail, 'hola');
+});
+
+// Una tecla suelta también puede dejar texto en un campo. Lo que enseñaría la tarjeta del Enter siguiente a estas teclas;
+// null, si ese Enter no preguntaría.
+const pressed = (...names) => {
+  const state = policy.newState();
+  for (const name of names) policy.track(state, key(name));
+  const enter = policy.classify(key('enter'), state);
+  return enter.verdict === 'confirm' ? enter.detail : null;
+};
+
+test('una letra o un número pulsados como tecla quedan pendientes como si se hubieran escrito', () => {
+  assert.equal(pressed('d', 'i', 'r'), 'dir');
+  assert.equal(pressed('4', '2'), '42');
+  assert.equal(pressed('A'), 'a'); // es la tecla, no la mayúscula
+  const state = policy.newState();
+  policy.trackOutcome(state, key('d'), done(key('d')));
+  assert.deepEqual(policy.classify(key('enter'), state), {
+    verdict: 'confirm',
+    reason: 'Enter puede enviar o ejecutar lo que AirPilot haya escrito o pegado desde su último Enter.',
+    detail: 'd'
+  });
+});
+
+test('el espacio y las teclas con Shift o AltGr quedan con su nombre: lo que escriben no se ve o depende del teclado', () => {
+  assert.equal(pressed('space'), '[space]');
+  assert.equal(pressed('shift+space'), '[shift+space]');
+  assert.equal(pressed('shift+a'), '[shift+a]');
+  assert.equal(pressed('shift+8'), '[shift+8]');
+  assert.equal(pressed('ctrl+alt+q'), '[ctrl+alt+q]');
+  assert.equal(pressed('alt+ctrl+shift+2'), '[ctrl+alt+shift+2]');
+  assert.equal(pressed('ctrl+alt+space'), '[ctrl+alt+space]');
+  assert.equal(pressed('d', 'e', 'l', 'space', 'shift+8'), 'del[space][shift+8]');
+});
+
+test('un atajo o una tecla que no escribe no dejan nada pendiente', () => {
+  const quiet = ['ctrl+a', 'ctrl+c', 'ctrl+shift+a', 'ctrl+1', 'ctrl+space', 'alt+f', 'alt+shift+a', 'alt+1', 'alt+space',
+    'win+d', 'win+a', 'win+shift+s', 'ctrl+win+a', 'ctrl+alt+win+a', 'win+space', 'tab', 'shift+tab', 'ctrl+alt+tab',
+    'up', 'down', 'left', 'right', 'home', 'end', 'pageup', 'pagedown', 'backspace', 'delete', 'shift+delete', 'ctrl+alt+delete',
+    'f5', 'shift+f10', 'ctrl+alt+f5', 'printscreen', 'shift+esc'];
+  for (const name of quiet) {
+    assert.ok(policy.parseKeys(name), name);
+    assert.equal(pressed(name), null, name);
+  }
+});
+
+test('pegar sin formato cuenta como pegar', () => {
+  assert.match(pressed('ctrl+shift+v'), /algo pegado del portapapeles/);
+  assert.equal(pressed('ctrl+shift+v'), pressed('ctrl+v'));
+  assert.equal(pressed('shift+ctrl+v'), pressed('ctrl+v'));
+  assert.equal(pressed('alt+v'), null);
+  assert.equal(pressed('shift+v'), '[shift+v]');
+  assert.equal(pressed('ctrl+alt+v'), '[ctrl+alt+v]');
+});
+
+test('una tecla que escribe se suma a lo pendiente y no lo borra', () => {
+  const state = policy.newState();
+  policy.track(state, { t: 'type', text: 'uno' });
+  policy.track(state, key('x'));
+  policy.track(state, key('ctrl+shift+v'));
+  policy.track(state, key('space'));
+  assert.equal(policy.classify(key('enter'), state).detail, 'unox[algo pegado del portapapeles][space]');
+});
+
+test('si el ejecutor no dice si pulsó una tecla que escribe o un pegado sin formato, cuentan como quizá hechos', () => {
+  for (const [name, outcome] of Object.entries(UNKNOWN)) {
+    const state = policy.newState();
+    policy.track(state, { t: 'type', text: 'hola' });
+    for (const keys of ['a', 'space', 'tab', 'ctrl+a']) policy.trackOutcome(state, key(keys), outcome);
+    assert.equal(policy.classify(key('enter'), state).detail, 'holaa[space]', name);
+    policy.trackOutcome(state, key('ctrl+shift+v'), outcome);
+    assert.equal(policy.classify(key('enter'), state).detail, 'holaa[space][algo pegado del portapapeles]', name);
+  }
 });
 
 test('una acción que el modelo marca como delicada pide confirmación', () => {
@@ -593,7 +667,7 @@ test('un atajo del sistema que lleva Enter enseña lo pendiente, como cualquier 
 test('todo lo que al llegar borra lo pendiente pasa antes por una tarjeta que lo enseña', () => {
   const clears = [key('enter'), key('ctrl+enter'), key('shift+enter'), key('alt+enter'), key('win+enter'), key('ctrl+win+enter'),
     typed('uno\ndos'), typed('uno\n'), typed('\n'), typed('usuario\nclave: perroazul42'), typed('clave: perroazul42\n')];
-  const keeps = [key('tab'), key('ctrl+v'), key('win+r'), key('delete'), key('alt+f4'), typed('uno'), typed('clave: perroazul42'),
+  const keeps = [key('tab'), key('ctrl+v'), key('ctrl+shift+v'), key('a'), key('space'), key('shift+a'), key('win+r'), key('delete'), key('alt+f4'), typed('uno'), typed('clave: perroazul42'),
     { t: 'click', x: 1, y: 1, button: 'left', count: 1 }, { t: 'scroll', dy: 3 }, { t: 'move', x: 1, y: 1 }, { t: 'wait', ms: 5 }];
   const after = (item) => {
     const state = policy.newState();
