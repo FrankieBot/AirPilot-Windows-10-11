@@ -2897,6 +2897,28 @@ test('lo que AirPilot escribió sigue pendiente si la persona toma el ratón y n
   assert.equal(r.acts.length, 2);
 });
 
+test('Ctrl+M con algo escrito pregunta como un Enter, y el Enter de después vuelve a preguntar', async () => {
+  const r = rig({ answers: ['allow', 'allow'], replies: [reply('Escribo y envío', [type('del *'), key('ctrl+m')]), reply('Envío', [key('enter')])] });
+  await r.run('escribe la orden para borrar y envíala');
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.confirms[0].detail, 'del *');
+  assert.match(r.confirms[0].reason, /puede actuar como Enter/);
+  assert.equal(r.acts.length, 2);
+  await r.run('pulsa Enter');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *', 'del *']);
+  assert.equal(r.acts.length, 3);
+});
+
+test('si la persona no permite Ctrl+J, no se pulsa y lo escrito sigue pendiente', async () => {
+  const r = rig({ answers: ['deny', 'allow'], replies: [reply('Escribo y envío', [type('del *'), key('ctrl+j')]), reply('Envío', [key('enter')])] });
+  await r.run('escribe la orden para borrar y envíala');
+  assert.match(r.confirms[0].reason, /puede actuar como Enter/);
+  assert.equal(r.acts.length, 1); // solo el texto
+  await r.run('pulsa Enter');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *', 'del *']);
+  assert.equal(r.acts.length, 2);
+});
+
 for (const code of ['focus', 'self']) {
   test('un Enter que el ejecutor no pulsó porque la ventana activa no era la esperada (' + code + ') vuelve a pedir permiso con lo pendiente', async () => {
     const r = rig({

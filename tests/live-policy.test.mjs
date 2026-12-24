@@ -693,10 +693,54 @@ test('un atajo del sistema que lleva Enter enseña lo pendiente, como cualquier 
   assert.deepEqual(pendingThen(key('win+r')), policy.classify(key('win+r'), policy.newState()));
 });
 
+// Ctrl+M y Ctrl+J llegan a muchos programas como un retorno de carro o un salto de línea, que es lo que envía Enter.
+const ENTER_LIKE = ['ctrl+m', 'ctrl+j', 'ctrl+shift+m', 'ctrl+shift+j'];
+
+test('Ctrl+M y Ctrl+J, con Shift o sin él, piden permiso con lo pendiente: pueden actuar como Enter', () => {
+  for (const keys of [...ENTER_LIKE, 'Control+M', 'shift+ctrl+j']) {
+    assert.deepEqual(pendingThen(key(keys)), {
+      verdict: 'confirm',
+      reason: 'Esta combinación puede actuar como Enter. Enter puede enviar o ejecutar lo que AirPilot haya escrito o pegado desde su último Enter.',
+      detail: 'del *'
+    }, keys);
+  }
+  // Lo pendiente sale entero, sea corto o largo, y también lo pegado.
+  const long = policy.newState();
+  policy.track(long, typed('p'.repeat(500)));
+  assert.equal(policy.classify(key('ctrl+j'), long).detail, 'p'.repeat(500));
+  const pasted = policy.newState();
+  policy.track(pasted, key('ctrl+v'));
+  assert.match(policy.classify(key('ctrl+m'), pasted).detail, /algo pegado del portapapeles/);
+});
+
+test('sin nada pendiente, Ctrl+M y Ctrl+J pasan como cualquier otra tecla', () => {
+  for (const keys of ENTER_LIKE) assert.deepEqual(policy.classify(key(keys), policy.newState()), { verdict: 'allow' }, keys);
+});
+
+test('las combinaciones vecinas de Ctrl+M y Ctrl+J siguen sus reglas de siempre', () => {
+  for (const keys of ['m', 'j', 'shift+m', 'ctrl+n', 'ctrl+k', 'ctrl+i', 'alt+m', 'alt+j', 'ctrl+alt+m', 'ctrl+alt+j', 'alt+shift+j']) {
+    assert.deepEqual(pendingThen(key(keys)), { verdict: 'allow' }, keys);
+  }
+  // Con la tecla Windows es un atajo del sistema, con su tarjeta de siempre.
+  assert.deepEqual(pendingThen(key('ctrl+win+m')), policy.classify(key('win+r'), policy.newState()));
+});
+
+test('Ctrl+M o Ctrl+J que llegan al equipo no borran lo pendiente: Live no sabe si el programa los tomó como un Enter', () => {
+  for (const keys of ENTER_LIKE) {
+    const state = policy.newState();
+    policy.track(state, typed('del *'));
+    policy.trackOutcome(state, key(keys), done(key(keys)));
+    assert.equal(policy.classify(key('enter'), state).detail, 'del *', keys);
+    for (const outcome of [refused(0, 'focus'), ...Object.values(UNKNOWN)]) policy.trackOutcome(state, key(keys), outcome);
+    assert.equal(policy.classify(key('enter'), state).detail, 'del *', keys);
+    assert.equal(policy.classify(key(keys), state).detail, 'del *', keys);
+  }
+});
+
 test('todo lo que al llegar borra lo pendiente pasa antes por una tarjeta que lo enseña', () => {
   const clears = [key('enter'), key('ctrl+enter'), key('shift+enter'), key('alt+enter'), key('win+enter'), key('ctrl+win+enter'),
     typed('uno\ndos'), typed('uno\n'), typed('\n'), typed('usuario\nclave: perroazul42'), typed('clave: perroazul42\n')];
-  const keeps = [key('tab'), key('ctrl+v'), key('ctrl+shift+v'), key('a'), key('space'), key('shift+a'), key('win+r'), key('delete'), key('alt+f4'), typed('uno'), typed('clave: perroazul42'),
+  const keeps = [key('tab'), key('ctrl+v'), key('ctrl+shift+v'), key('a'), key('space'), key('shift+a'), key('win+r'), key('delete'), key('alt+f4'), key('ctrl+m'), key('ctrl+j'), typed('uno'), typed('clave: perroazul42'),
     { t: 'click', x: 1, y: 1, button: 'left', count: 1 }, { t: 'scroll', dy: 3 }, { t: 'move', x: 1, y: 1 }, { t: 'wait', ms: 5 }];
   const after = (item) => {
     const state = policy.newState();
