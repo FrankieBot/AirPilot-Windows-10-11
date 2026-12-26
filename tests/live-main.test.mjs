@@ -437,12 +437,12 @@ test('si no puede reservar Esc, no consulta ni actúa', async (t) => {
 test('guarda los ajustes corregidos y los vuelve a leer', async (t) => {
   const r = boot(t, { stored: { provider: 'codex', mode: 'libre', limits: { perHour: 3 } } });
   assert.deepEqual(await r.invoke('live:getConfig'), {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true,
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true, controls: true,
     watch: { everySec: 20, asks: 30, minutes: 20 }
   });
   const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, watch: { everySec: '10', asks: 0, minutes: '' }, admin: true });
   assert.deepEqual(saved, {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true,
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true, controls: true,
     watch: { everySec: 10, asks: 1, minutes: 20 }
   });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8')), saved);

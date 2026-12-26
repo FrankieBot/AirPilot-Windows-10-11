@@ -18,6 +18,7 @@ const screens = require('./lib/live_screens');
 const shield = require('./lib/live_shield');
 const guard = require('./lib/live_guard');
 const voice = require('./lib/voice');
+const controls = require('./lib/live_controls');
 
 const STOP_KEY = 'Escape';
 const VOICE_TIMEOUT_MS = 25000;
@@ -31,6 +32,7 @@ let budget = null;
 let confirm = null;
 let runner = null;
 let listening = false;
+let reader = null; // el lector de controles de la ventana activa (lib/live_controls.js); se crea con la primera lectura
 let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
 let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
@@ -257,6 +259,12 @@ function setup() {
     act: (actions, target, expect, reviewed) => runPython('desktop.live_actions',
       JSON.stringify(Object.assign({ actions: actions, screen: target.px, expect: expect, own: process.pid }, reviewed === true ? { reviewed: true } : {}))),
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
+    // Solo lee nombres y posiciones de lo que se puede pulsar en la ventana activa. Sin el auxiliar, o si falla, no hay lista.
+    controls: async (target, signal) => {
+      if (!config.controls) return '';
+      if (!reader) reader = controls.createReader({ file: controls.helperPath({ packaged: app.isPackaged, resources: process.resourcesPath, root: __dirname }) });
+      return controls.hints(controls.controlMap(await reader.snapshot({ signal: signal }), target.px));
+    },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,
     panels: pushPanels,

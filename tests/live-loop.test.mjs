@@ -107,8 +107,11 @@ function rig(options = {}) {
     now: () => r.clock,
     delay: async (ms) => { r.delays.push(ms); if (options.onDelay) await options.onDelay(r, ms); },
     armStop: () => { r.armed += 1; return options.stopKey !== false; },
-    disarmStop: () => { r.disarmed += 1; }
+    disarmStop: () => { r.disarmed += 1; },
+    // Los controles por nombre (lib/live_controls.js), de mentira: lo que diga la prueba, o no hay lector.
+    controls: options.controls ? async (target, signal) => { r.order.push('controls'); r.named.push(target.number); return options.controls(r, target, signal); } : undefined
   });
+  r.named = [];
   r.run = async (text) => {
     const started = await r.runner.start(text === undefined ? 'haz algo' : text);
     await r.runner.idle();
@@ -3483,4 +3486,55 @@ test('un bloqueo del equipo mientras se atiende la instrucción que se sumó inv
     assert.deepEqual(ends(r), ['joined', 'complete'], String(index));
     assert.equal(r.texts('notice').filter((text) => /^El equipo se bloqueó o se suspendió mientras atendía la instrucción que sumaste/.test(text)).length, 1, String(index));
   }
+});
+
+// Controles por nombre: la lista que Windows da de la ventana activa viaja con la consulta y no cambia nada más.
+test('la lista de controles se pide en cada paso, de la pantalla capturada, y llega a la consulta', async () => {
+  const r = rig({ replies: [reply('miro', [click(100, 200)], false), reply('listo')], controls: (rr) => 'CONTROLES-' + (rr.named.length) });
+  await r.run();
+  assert.deepEqual(r.named, [1, 1]);
+  assert.ok(r.prompts[0].includes('CONTROLES-1') && r.prompts[1].includes('CONTROLES-2'));
+  assert.ok(r.order.indexOf('look') < r.order.indexOf('controls'), 'después de leer la ventana activa');
+  assert.deepEqual(r.acts, [[{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }]]);
+});
+
+test('sin lector, con el ajuste apagado o con un lector que falla, la consulta es la de siempre', async () => {
+  const plain = rig({ replies: [reply('listo')] });
+  await plain.run();
+  const off = rig({ replies: [reply('listo')], config: { controls: false }, controls: () => 'CONTROLES' });
+  await off.run();
+  assert.deepEqual(off.named, []);
+  const broken = rig({ replies: [reply('listo')], controls: () => { throw new Error('roto'); } });
+  await broken.run();
+  const odd = rig({ replies: [reply('listo')], controls: () => ({ no: 'texto' }) });
+  await odd.run();
+  for (const r of [off, broken, odd]) { assert.equal(r.prompts[0], plain.prompts[0]); assert.equal(r.last(), 'done'); }
+});
+
+test('en «solo guía» también llega la lista, y en la observación no se pide', async () => {
+  const r = rig({ replies: [reply('mira aquí')], config: { mode: 'guide' }, controls: () => 'CONTROLES' });
+  await r.run();
+  assert.ok(r.prompts[0].includes('CONTROLES'));
+  assert.deepEqual(r.acts, []);
+  const w = rig({
+    replies: [JSON.stringify({ say: 'preparo', actions: [{ t: 'panel', id: 'a', title: 'A', text: 'x' }], done: true, watch: true }), JSON.stringify({ say: '', actions: [], watch: false })],
+    answers: ['allow'], controls: () => 'CONTROLES',
+    onDelay: (rr) => { paint(rr.pixels, 500, 500, 30, 200 + rr.delays.length); }
+  });
+  await w.run();
+  assert.equal(w.named.length, 1, 'solo el paso; la mirada no lee controles');
+  assert.ok(w.prompts.length >= 2 && !w.prompts[1].includes('CONTROLES'));
+});
+
+test('si la instrucción se detiene mientras se leen los controles, no se consulta al modelo', async () => {
+  // El lector contesta después de que la captura terminó, y en ese rato la persona detiene.
+  const r = rig({ replies: [reply('listo')], deaf: true, controls: async (rr) => {
+    while (!rr.frames) await new Promise((next) => setImmediate(next));
+    await new Promise((next) => setImmediate(next));
+    rr.runner.stop();
+    return 'CONTROLES';
+  } });
+  await r.run();
+  assert.equal(r.frames, 1);
+  assert.deepEqual(r.prompts, []);
 });

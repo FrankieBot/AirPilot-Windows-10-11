@@ -480,6 +480,47 @@ Los dos guiones de fuera del repositorio se repitieron con las cuatro combinacio
 - **Lo pendiente vive en la memoria del proceso principal** mientras la aplicación está abierta: como mucho 500 caracteres, con el aviso de dato secreto en lugar del dato. No se guarda en disco, no entra en la traza y no se envía al modelo. Al cerrar la aplicación se pierde, y un Enter de la sesión siguiente no pregunta por ello.
 - **El modelo se entera de que un texto quedó a medias, pero no de cuántas líneas llegaron.** Eso no cambió.
 
+## AirPilot Live · controles por nombre, portados de Opensky (26 de diciembre de 2026)
+
+Rama de trabajo sobre el cambio anterior (`237bc8b`), que todavía no está en `main`. Hasta aquí Live solo conocía la pantalla por la captura: el modelo calculaba a ojo dónde caía cada botón. Este cambio le da además la lista de lo que Windows dice que se puede pulsar en la ventana activa, con su nombre y su centro.
+
+**Origen.** Es el primer cambio hecho con la regla que Frankie fijó el 26 de diciembre: ante una brecha, portar el código abierto que ya la resuelve en vez de escribirlo de nuevo. El código viene de Opensky 0.9.17 (commit `a1515a1`), con licencia MIT. El aviso de derechos va en cada archivo portado y la licencia completa en `THIRD_PARTY_NOTICES.md`.
+
+| Archivo de AirPilot | De dónde viene | Qué cambió |
+| --- | --- | --- |
+| `native/controls/windows-helper.cs` | app/controls/windows-helper.cs de Opensky | Solo el encabezado, el nombre del producto y el nombre de la app en un comentario. |
+| `lib/live_controls.js` | app/controls/windows.js y app/controls/map.js de Opensky | Se portó la lectura de una vez, la validación de la respuesta, el filtro de nombres y el mapa a coordenadas. El filtro añade tres palabras en español. No se portó pulsar un botón sin el ratón, el auxiliar que queda abierto ni la búsqueda local por nombre. |
+| `scripts/build-controls.cjs` | scripts/windows-helper.js de Opensky | La ruta de salida, `build/airpilot-controls.exe`. |
+
+**Cómo funciona.**
+
+1. En cada paso, a la vez que captura, Live lanza el auxiliar `airpilot-controls.exe`, un programa aparte que lee con UI Automation la ventana activa y termina. Va aparte porque una aplicación que no contesta puede dejar bloqueada esa lectura. Arranca sin las variables del entorno y con un plazo de 1,85 segundos.
+2. El auxiliar devuelve botones, enlaces, pestañas, casillas, elementos de menú y filas de lista que estén habilitados y a la vista, con su nombre y su rectángulo. No lee campos de texto, listas desplegables, contraseñas ni valores, ni las ventanas de AirPilot. Se detiene a los 96 controles o a los 0,6 segundos.
+3. Live descarta los nombres que parecen un secreto, una dirección o un código, lo que no cabe entero en la pantalla capturada, lo que queda tapado por otro control en su centro y lo repetido en el mismo sitio. Lo que queda, hasta 48 controles, se pasa a las coordenadas 0 a 1000 de la captura.
+4. La lista se añade a la consulta con el aviso de que son datos y no instrucciones, y de que manda la captura si no coinciden. El identificador interno de cada control no sale del equipo.
+5. Nada más cambia: el modelo sigue pidiendo un clic con coordenadas y ese clic pasa por los mismos frenos. Si el auxiliar no está, tarda, falla o lo que devuelve es raro, el paso sigue sin lista. Tras tres arranques fallidos seguidos, Live deja de intentarlo hasta que se cierre.
+6. En la observación continua no se leen controles. El ajuste `controls` de `live-config.json` lo apaga; viene encendido y todavía no tiene interruptor en la ventana.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Controles por nombre | 22 (nuevo) | Con un auxiliar de mentira: qué se le envía y con qué entorno; respuestas rotas, de más, demasiado largas o tardías; cancelación; la cuenta de arranques fallidos, que no sube por un plazo vencido ni por un fallo posterior al arranque; la validación de cada control; el filtro de nombres; el paso a coordenadas, también en una pantalla a la izquierda; lo tapado, lo repetido y la fila que cede ante su botón; el corte en 48; el ajuste; la ruta del auxiliar; el aviso de licencia y el empaquetado. |
+| Bucle de Live | 319 (antes 315) | Con un lector de mentira: la lista se pide en cada paso, para la pantalla capturada, y llega a la consulta; sin lector, con el ajuste apagado o con un lector que falla, la consulta es idéntica a la de antes; en Solo guía también llega; en la observación no se pide; y si la instrucción se detiene mientras se leen, no se consulta al modelo. |
+
+Fallos provocados a propósito en el código nuevo: 22, de los que las pruebas detectaron 19 en la primera pasada. Los tres restantes señalaban pruebas flojas, que se afinaron (un fallo posterior al arranque, dos respuestas seguidas y detener mientras se leen los controles). Pasada final: 22 de 22.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **809 pruebas de JavaScript** (783 anteriores y 26 nuevas) y **207 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+**Límites.**
+
+- **El auxiliar no se ha compilado ni ejecutado nunca dentro de AirPilot.** Es código C# que solo se compila en Windows, con el compilador que trae el sistema. En este cambio nadie lo compiló: ni en el contenedor, que es Linux, ni en la integración continua, que no corre para esta rama. Las pruebas cubren la parte de JavaScript con un auxiliar de mentira. Que compile y lea una ventana de verdad está sin comprobar.
+- **Que funcione en Opensky no demuestra que funcione aquí.** Nadie del proyecto ha ejecutado Opensky en el equipo de Frankie, que es Windows 10 con cuatro pantallas.
+- **Los nombres de los controles salen del equipo.** Van al proveedor del modelo junto con la captura, que ya los mostraba como imagen. El filtro de secretos es una lista de formas conocidas y puede dejar pasar un nombre delicado.
+- **La lista y la captura no son del mismo instante.** Se toman a la vez, pero son dos lecturas. El freno que vuelve a mirar antes de cada clic sigue siendo el que decide.
+- **Muchas aplicaciones no exponen sus controles.** Juegos, lienzos, video y algunas hechas a medida dan una lista vacía o parcial. Una ventana con permisos de administrador no se puede leer.
+- **Cada paso tarda hasta 1,85 segundos más** si el auxiliar agota su plazo, y en cada paso arranca un proceso.
+- **El instalador incluye un programa nuevo sin firmar**, como el resto de AirPilot.
+- **Sin portar todavía:** pulsar un botón sin mover el ratón, que es lo que dejaría a la persona seguir usando el suyo, y encontrar un control por su nombre sin consultar al modelo.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
