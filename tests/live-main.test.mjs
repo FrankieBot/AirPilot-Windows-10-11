@@ -93,8 +93,11 @@ function boot(t, options = {}) {
     tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
     pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], sessions: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
     displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: [],
-    power: {} // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
+    power: {}, // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
+    session: { request: null, check: null } // lo que Live responde cuando una página pide o consulta un permiso web
   };
+  r.session.setPermissionRequestHandler = (handler) => { r.session.request = handler; };
+  r.session.setPermissionCheckHandler = (handler) => { r.session.check = handler; };
 
   class FakeWindow {
     constructor(config) {
@@ -105,10 +108,22 @@ function boot(t, options = {}) {
       this.visible = false;
       this.protected = null; // lo último que se le pidió a Windows para esta ventana: fuera de las capturas o no
       this.handle = 65538 + r.windows.length * 2; // un identificador inventado por ventana
-      this.webContents = { send: (channel, data) => this.sent.push({ channel: channel, data: data }), once: () => {} };
+      this.guards = { opener: null, navigation: {} }; // lo que Live le pidió a Electron para que la ventana no salga de su página
+      this.guardsAtLoad = null; // las guardas que ya tenía cuando se le mandó cargar su página
+      this.webContents = {
+        send: (channel, data) => this.sent.push({ channel: channel, data: data }),
+        once: () => {},
+        mainFrame: { of: this }, // el marco principal de su página: un objeto por ventana, como en Electron
+        session: r.session,
+        setWindowOpenHandler: (handler) => { this.guards.opener = handler; },
+        on: (name, listener) => { this.guards.navigation[name] = listener; }
+      };
       r.windows.push(this);
     }
-    loadFile(file) { this.file = file; }
+    loadFile(file) {
+      this.file = file;
+      this.guardsAtLoad = { opener: Boolean(this.guards.opener), navigation: Object.keys(this.guards.navigation).sort() };
+    }
     on(name, listener) { this.listeners[name] = listener; }
     // Como en Electron, la ventana avisa de que está lista para mostrarse poco después de crearla.
     once(name, listener) { this.listeners[name] = listener; if (name === 'ready-to-show') setImmediate(() => { if (!this.destroyed) listener(); }); }
@@ -206,7 +221,11 @@ function boot(t, options = {}) {
   r.live.open({ backendDir: () => backend, pythonExe: () => PYTHON, backendEnv: () => process.env });
   r.panel = r.windows.find((w) => String(w.config.webPreferences.preload).endsWith('live_preload.js'));
   r.overlay = r.windows.find((w) => String(w.config.webPreferences.preload).endsWith('overlay_preload.js'));
-  r.invoke = (channel, ...args) => r.handlers.get(channel)({}, ...args);
+  // El aviso que Electron entrega con cada orden: quién la envía y desde qué marco de su página.
+  r.from = (win, frame) => ({ sender: win.webContents, senderFrame: frame === undefined ? win.webContents.mainFrame : frame });
+  // Las órdenes llegan como las manda la ventana de Live; `invokeAs` las manda en nombre de quien diga la prueba.
+  r.invoke = (channel, ...args) => r.handlers.get(channel)(r.from(r.panel), ...args);
+  r.invokeAs = (event, channel, ...args) => r.handlers.get(channel)(event, ...args);
   r.events = (type) => r.panel.sent.filter((m) => m.channel === 'live:event' && (!type || m.data.type === type)).map((m) => m.data);
   r.texts = (type) => r.events(type).map((e) => e.text);
   r.lastEvent = () => { const all = r.events(); return all.length ? all[all.length - 1].type : ''; };
@@ -249,6 +268,84 @@ test('abre la ventana y la capa sin reservar ninguna tecla', async (t) => {
     assert.ok(r.handlers.has(channel), channel);
   }
   assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } });
+});
+
+test('la ventana y la capa quedan selladas antes de cargar su página', async (t) => {
+  const r = boot(t);
+  for (const [name, win] of [['ventana', r.panel], ['capa', r.overlay]]) {
+    assert.deepEqual(win.guardsAtLoad, { opener: true, navigation: ['will-frame-navigate', 'will-navigate'] }, name);
+    assert.deepEqual(win.guards.opener({ url: 'https://example.test/' }), { action: 'deny' }, name);
+    for (const event of ['will-navigate', 'will-frame-navigate']) {
+      let prevented = 0;
+      win.guards.navigation[event]({ url: 'https://example.test/', preventDefault: () => { prevented += 1; } });
+      assert.equal(prevented, 1, name + ' · ' + event);
+    }
+  }
+});
+
+test('el corrector ortográfico queda apagado en la ventana y en la capa', async (t) => {
+  const r = boot(t);
+  assert.equal(r.panel.config.webPreferences.spellcheck, false);
+  assert.equal(r.overlay.config.webPreferences.spellcheck, false);
+});
+
+test('Live niega a sus páginas cualquier permiso web', async (t) => {
+  const r = boot(t);
+  assert.equal(typeof r.session.request, 'function');
+  assert.equal(typeof r.session.check, 'function');
+  for (const permission of ['media', 'display-capture', 'clipboard-read', 'openExternal']) {
+    const answers = [];
+    r.session.request(r.panel.webContents, permission, (granted) => answers.push(granted), {});
+    assert.deepEqual(answers, [false], permission);
+    assert.equal(r.session.check(r.panel.webContents, permission, 'file://', {}), false, permission);
+  }
+});
+
+// Lo que cada orden recibiría de la ventana de Live. Una orden nueva tiene que sumar aquí su caso.
+const ORDERS = {
+  'live:getConfig': [], 'live:setConfig': [{ mode: 'guide', limits: { perDay: 9 } }], 'live:start': ['haz clic'], 'live:stop': [],
+  'live:clear': [], 'live:confirm': [{ id: 1, allow: true }], 'live:usage': [], 'live:voice': [], 'live:voiceCheck': [], 'live:screens': []
+};
+
+test('ninguna orden de Live se atiende si no la envía la ventana de Live', async (t) => {
+  const r = boot(t, { replies: [reply('Hecho', [{ t: 'click', x: 500, y: 500 }])] });
+  const channels = [...r.handlers.keys()].filter((channel) => channel.startsWith('live:'));
+  assert.deepEqual(channels.slice().sort(), Object.keys(ORDERS).sort());
+  const strangers = {
+    'la capa': r.from(r.overlay),
+    'un marco dentro de la ventana': r.from(r.panel, { of: r.panel, inner: true }),
+    'la ventana con el marco ya descartado': r.from(r.panel, null),
+    'un remitente desconocido': {}
+  };
+  const told = r.panel.sent.length;
+  for (const [who, event] of Object.entries(strangers)) {
+    for (const channel of channels) {
+      assert.equal(await r.invokeAs(event, channel, ...ORDERS[channel]), null, channel + ' · ' + who);
+    }
+  }
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(r.asks.length, 0, 'se consultó al modelo');
+  assert.equal(r.captures, 0, 'se capturó la pantalla');
+  assert.deepEqual(r.sent(), [], 'el ejecutor recibió algo');
+  assert.equal(r.ps.length + r.foreign.length, 0, 'se lanzó un programa');
+  assert.equal(fs.existsSync(path.join(r.userData, 'live-config.json')), false, 'se guardó un ajuste');
+  assert.equal(r.panel.sent.length, told, 'la ventana recibió un aviso');
+  assert.equal(r.shortcuts.size, 0, 'se reservó una tecla');
+});
+
+test('la pregunta de permiso solo la contesta la ventana de Live', async (t) => {
+  const r = boot(t, { replies: [reply('Borro', [{ t: 'key', keys: 'delete' }])] });
+  await r.invoke('live:start', 'borra eso');
+  await r.asked();
+  const id = r.question().id;
+  assert.equal(await r.invokeAs(r.from(r.overlay), 'live:confirm', { id: id, allow: true }), null);
+  assert.equal(await r.invokeAs({}, 'live:confirm', { id: id, allow: true }), null);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(r.shortcuts.has('F8'), true, 'la pregunta sigue abierta');
+  assert.deepEqual(r.acts(), [], 'la acción sigue esperando el permiso');
+  assert.deepEqual(await r.invoke('live:confirm', { id: id, allow: false }), { ok: true });
+  await r.finished();
+  assert.deepEqual(r.acts(), []);
 });
 
 test('una tecla del sistema espera tu F8 antes de llegar al ejecutor', async (t) => {
