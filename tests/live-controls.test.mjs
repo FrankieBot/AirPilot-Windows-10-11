@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const controls = require('../lib/live_controls.js');
 const config = require('../lib/live_config.js');
+const policy = require('../lib/live_policy.js');
 const { buildPrompt } = require('../lib/live_loop.js');
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -30,10 +31,17 @@ function fakeHelper(script) {
     child.stdout = new EventEmitter();
     child.stdout.setEncoding = () => child.stdout;
     child.stdin = new EventEmitter();
-    child.stdin.end = (line) => {
+    const begin = (line) => {
       const request = JSON.parse(line);
-      calls.push({ file, args, options, request, child });
+      calls.push({ file, args, options, request, child, invoked: false });
       setImmediate(() => script(child, request));
+    };
+    // Una lectura cierra la entrada con su petición; una pulsación la escribe y después cierra con «invoke».
+    child.stdin.write = begin;
+    child.stdin.end = (line) => {
+      if (line !== 'invoke\n') return begin(line);
+      calls[calls.length - 1].invoked = true;
+      setImmediate(() => child.emit('invoke'));
     };
     child.say = (text) => child.stdout.emit('data', text);
     child.exit = (code) => { child.exitCode = code; child.emit('close', code); };
@@ -231,4 +239,135 @@ test('el auxiliar va en el instalador y se compila antes de empaquetar', () => {
   assert.ok(pkg.build.extraResources.some((r) => r.from === 'build/airpilot-controls.exe' && r.to === controls.HELPER_FILE));
   for (const name of ['pack', 'dist']) assert.match(pkg.scripts[name], /build-controls\.cjs/);
   assert.equal(require('../scripts/build-controls.cjs').output, path.join(root, 'build', controls.HELPER_FILE));
+});
+
+// ---- Pulsar un botón por su nombre, sin mover el ratón ----
+
+const SAVE = button(1, 'Guardar', 900, 480);
+// El auxiliar de mentira para una pulsación: contesta qué control hay en ese punto y, si le llega «invoke», el resultado.
+const presses = (view, invoked) => (child) => {
+  child.once('invoke', () => { child.say(JSON.stringify(invoked) + '\n'); child.exit(0); });
+  child.say('"ready"\n');
+  child.say(JSON.stringify(view) + '\n');
+};
+const same = (extra) => Object.assign({ window: WINDOW, controls: [SAVE], truncated: false, pointerOnly: false }, extra);
+const pressing = (helper, extra, more) => reader(helper, more).press(Object.assign({ window: WINDOW, control: SAVE }, extra));
+
+test('pulsa solo después de comprobar que en ese punto sigue el mismo botón de la misma ventana', async () => {
+  const helper = fakeHelper(presses(same(), true));
+  assert.equal(await pressing(helper), true);
+  assert.deepEqual(helper.calls[0].request, { self: 4321, window: WINDOW, x: 950, y: 500, press: true });
+  assert.equal(helper.calls[0].invoked, true);
+});
+
+test('si el botón cambió de nombre, de sitio, de estado o de ventana, no se pulsa', async () => {
+  const cases = [
+    same({ controls: [button(1, 'Borrar', 900, 480)] }),
+    same({ controls: [button(1, 'Guardar', 901, 480)] }),
+    same({ controls: [button(2, 'Guardar', 900, 480)] }),
+    same({ controls: [button(1, 'Guardar', 900, 480, { role: 'switch', state: true })] }),
+    same({ controls: [button(1, 'Guardar', 900, 480, { state: true })] }),
+    same({ controls: [SAVE, button(2, 'Otro', 10, 10)] }),
+    same({ controls: [] }),
+    same({ window: id('e') }),
+    same({ pointerOnly: 'no' })
+  ];
+  for (const view of cases) {
+    const helper = fakeHelper(presses(view, true));
+    assert.equal(await pressing(helper), false, JSON.stringify(view).slice(0, 90));
+    assert.equal(helper.calls[0].invoked, false);
+    assert.equal(helper.calls[0].child.killed, true);
+  }
+});
+
+test('un botón que no admite pulsarse así se dice, y no se le envía la orden', async () => {
+  const helper = fakeHelper(presses(same({ pointerOnly: true }), true));
+  assert.equal(await pressing(helper), 'pointer');
+  assert.equal(helper.calls[0].invoked, false);
+});
+
+test('si Windows contesta que no lo pulsó, o contesta otra cosa, la pulsación no cuenta', async () => {
+  for (const said of [false, 'true', 1, null, {}]) assert.equal(await pressing(fakeHelper(presses(same(), said))), false, String(said));
+  const crashed = fakeHelper((child) => { child.once('invoke', () => child.exit(1)); child.say('"ready"\n'); child.say(JSON.stringify(same()) + '\n'); });
+  assert.equal(await pressing(crashed), false);
+});
+
+test('lo que no es un botón, o no salió de una lectura, ni siquiera lanza el auxiliar', async () => {
+  const helper = fakeHelper(presses(same(), true));
+  assert.equal(await pressing(helper, { control: button(1, 'Enlace', 0, 0, { role: 'link' }) }), false);
+  assert.equal(await pressing(helper, { control: null }), false);
+  assert.equal(await pressing(helper, { control: Object.assign({}, SAVE, { id: 'x' }) }), false);
+  assert.equal(await pressing(helper, { window: 'corta' }), false);
+  const gone = new AbortController();
+  gone.abort();
+  assert.equal(await pressing(helper, { signal: gone.signal }), false);
+  assert.equal(await controls.createReader({ start: null, file: 'x' }).press({ window: WINDOW, control: SAVE }), false);
+  assert.equal(helper.calls.length, 0);
+});
+
+test('si no da tiempo antes de enviar la orden consta que no se pulsó; después de enviarla, no se sabe', async () => {
+  assert.equal(await pressing(fakeHelper(() => {}), {}, { timeout: 20 }), 'unsent');
+  // Queda menos de 0,4 s de plazo cuando el auxiliar contesta: no se envía la orden.
+  const tight = fakeHelper(presses(same(), true));
+  assert.equal(await pressing(tight, {}, { timeout: 300 }), 'unsent');
+  assert.equal(tight.calls[0].invoked, false);
+  const mute = fakeHelper((child) => { child.say('"ready"\n'); child.say(JSON.stringify(same()) + '\n'); });
+  assert.equal(await pressing(mute, {}, { timeout: 460 }), false);
+  assert.equal(mute.calls[0].invoked, true);
+});
+
+test('detener durante la pulsación la corta', async () => {
+  const stop = new AbortController();
+  const helper = fakeHelper((child) => { child.say('"ready"\n'); stop.abort(); child.say(JSON.stringify(same()) + '\n'); });
+  assert.equal(await pressing(helper, { signal: stop.signal }), false);
+  assert.equal(helper.calls[0].invoked, false);
+});
+
+test('con referencias, cada botón de la lista lleva la suya y lo demás no', () => {
+  const view = { window: WINDOW, controls: [SAVE, button(2, 'Ayuda', 100, 100, { role: 'link' }), button(3, 'Cerrar', 300, 300)] };
+  const refs = new Map();
+  const text = controls.hints(controls.controlMap(view, SCREEN), refs);
+  const rows = JSON.parse(text.slice(text.indexOf('[[')));
+  assert.deepEqual(rows.map((row) => row.length), [5, 4, 5]);
+  assert.deepEqual([...refs.keys()], [rows[0][4], rows[2][4]]);
+  for (const ref of refs.keys()) assert.match(ref, /^c[a-f0-9]{12}-\d{1,2}$/);
+  const entry = refs.get(rows[0][4]);
+  assert.deepEqual([entry.px, entry.py, entry.name], [950, 500, 'Guardar']);
+  assert.deepEqual(entry.target, { window: WINDOW, control: SAVE });
+  assert.match(text, /"t":"press"/);
+  // Otra lectura, otras referencias: una vieja no se puede adivinar.
+  const again = new Map();
+  controls.hints(controls.controlMap(view, SCREEN), again);
+  assert.notEqual([...again.keys()][0], [...refs.keys()][0]);
+  // Sin referencias no se le ofrece pulsar.
+  assert.ok(!controls.hints(controls.controlMap(view, SCREEN)).includes('press'));
+  assert.ok(!controls.hints(controls.controlMap({ window: WINDOW, controls: [button(2, 'Ayuda', 100, 100, { role: 'link' })] }, SCREEN), new Map()).includes('press'));
+});
+
+const M = { x: 0, y: 0, w: 2000, h: 1000 };
+const REFS = { 'c0123456789ab-1': { x: 950, y: 500, name: 'Guardar' } };
+const plan = (actions, options) => policy.normalize(actions, M, Object.assign({ mode: 'act', refs: REFS }, options));
+
+test('pulsar es, para los frenos, un clic izquierdo en el centro del botón', () => {
+  const { items, dropped } = plan([{ t: 'press', ref: 'c0123456789ab-1', confirm: 'envía el formulario' }]);
+  assert.equal(dropped, 0);
+  assert.deepEqual(items, [{ t: 'click', x: 950, y: 500, nx: 475, ny: 501, button: 'left', count: 1, press: 'c0123456789ab-1', name: 'Guardar', confirm: 'envía el formulario' }]);
+  assert.equal(policy.isInput(items[0]), true);
+  assert.equal(policy.describe(items[0]), 'Pulsar el botón «Guardar»');
+  assert.equal(policy.classify(items[0], policy.newState()).verdict, 'confirm');
+  assert.equal(policy.classify(plan([{ t: 'press', ref: 'c0123456789ab-1' }]).items[0], policy.newState()).verdict, 'allow');
+});
+
+test('al ejecutor le llega una comprobación de ese punto que no toca nada', () => {
+  const [item] = plan([{ t: 'press', ref: 'c0123456789ab-1' }]).items;
+  assert.deepEqual(policy.toExecutor(item), [{ t: 'click', x: 950, y: 500, button: 'left', count: 1, dry: true }]);
+  assert.deepEqual(policy.toExecutor(plan([{ t: 'click', x: 10, y: 10 }]).items[0]), [{ t: 'click', x: 20, y: 10, button: 'left', count: 1 }]);
+});
+
+test('una referencia que no es de este paso, mal escrita o fuera de la pantalla no vale', () => {
+  const outside = { 'c0123456789ab-2': { x: 2000, y: 10, name: 'Fuera' }, 'c0123456789ab-3': { x: 5.5, y: 10, name: 'Medio' }, 'c0123456789ab-4': { x: 5, y: 10, name: '' } };
+  const bad = [{ t: 'press', ref: 'c0123456789ab-9' }, { t: 'press', ref: 'toString' }, { t: 'press', ref: '__proto__' }, { t: 'press' }, { t: 'press', ref: 7 }, { t: 'press', ref: 'c0123456789ab-2' }, { t: 'press', ref: 'c0123456789ab-3' }, { t: 'press', ref: 'c0123456789ab-4' }];
+  assert.deepEqual(plan(bad, { refs: Object.assign({}, REFS, outside) }), { items: [], dropped: bad.length });
+  assert.deepEqual(plan([{ t: 'press', ref: 'c0123456789ab-1' }], { refs: undefined }), { items: [], dropped: 1 });
+  assert.deepEqual(plan([{ t: 'press', ref: 'c0123456789ab-1' }], { mode: 'guide' }), { items: [], dropped: 1 });
 });

@@ -503,6 +503,54 @@ class PointTest(unittest.TestCase):
         self.assertIn("AirPilot", answer["error"])
 
 
+class DryClickTest(unittest.TestCase):
+    """A dry click is how Live asks "could I click here?" before pressing a button by name. It must not touch anything."""
+
+    def dry(self, x, y):
+        return click(x, y, dry=True)
+
+    def test_a_dry_click_passes_every_check_and_moves_nothing(self):
+        desk = Desk()
+        done = la.run({"actions": [self.dry(10, 20)], "screen": SOLO, "expect": SEEN, "own": OWN}, desk)
+        self.assertEqual(done, {"count": 1, "focus": SEEN})
+        kinds = [call[0] for call in desk.calls]
+        self.assertNotIn("move", kinds)
+        self.assertNotIn("mouse", kinds)
+        self.assertNotIn("key", kinds)
+        self.assertEqual(desk.pointer, (5, 5))
+        self.assertIn(("under", 10, 20), desk.calls)
+
+    def test_a_dry_click_is_refused_exactly_where_a_real_one_would_be(self):
+        cases = [
+            (Desk(front=(701, 71)), "focus"),
+            (Desk(on=(900, OWN)), "own"),
+        ]
+        for desk, code in cases:
+            with self.subTest(code=code):
+                with self.assertRaises(la.Refused) as stop:
+                    la.run({"actions": [self.dry(10, 20)], "screen": SOLO, "expect": SEEN, "own": OWN}, desk)
+                self.assertEqual(stop.exception.code, code)
+        desk = Desk()
+        desk.apps[FRONT] = ("cmd.exe", "Símbolo del sistema")
+        with self.assertRaises(la.Refused) as stop:
+            la.run({"actions": [self.dry(10, 20)], "screen": SOLO, "expect": SEEN, "own": OWN}, desk)
+        self.assertEqual((stop.exception.code, stop.exception.place), ("review", "terminal"))
+        with self.assertRaises(ValueError):
+            la.run({"actions": [self.dry(1500, 20)], "screen": SOLO, "expect": SEEN, "own": OWN}, Desk())
+        with self.assertRaises(ValueError):
+            la.run({"actions": [self.dry(10, 20)], "screen": SOLO, "own": OWN}, Desk())
+
+    def test_only_the_exact_word_makes_a_click_dry(self):
+        for said in (1, "true", "yes", None, 0):
+            with self.subTest(said=said):
+                desk = Desk()
+                la.run({"actions": [click(10, 20, dry=said)], "screen": SOLO, "expect": SEEN, "own": OWN}, desk)
+                self.assertIn(("move", 10, 20), desk.calls)
+        desk = Desk()
+        la.run({"actions": [click(10, 20)], "screen": SOLO, "expect": SEEN, "own": OWN}, desk)
+        self.assertIn(("move", 10, 20), desk.calls)
+
+
 class PlaceTest(unittest.TestCase):
     """Where the input would land decides whether the person must see it first: a console, a bank page, a password manager."""
 

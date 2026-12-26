@@ -4,7 +4,7 @@
 // Copyright (c) 2026 Saad Kamal and Opensky contributors. El aviso completo está en THIRD_PARTY_NOTICES.md.
 // Cambios de AirPilot: este encabezado, el nombre del producto en los atributos del ensamblado y el
 // nombre de la app en un comentario. El resto es el original, comentarios incluidos.
-// AirPilot solo usa la lectura (Walk); la parte que pulsa un botón (Press) queda sin conectar.
+// AirPilot usa la lectura de una vez (Walk) y la pulsación de un botón (Probe y Press); el modo que queda abierto (Follow) no.
 //
 // Reads the buttons of the window in front through Windows UI Automation.
 // It runs in its own process, because a single app that doesn't answer can block

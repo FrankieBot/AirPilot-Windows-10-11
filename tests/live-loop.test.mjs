@@ -109,9 +109,11 @@ function rig(options = {}) {
     armStop: () => { r.armed += 1; return options.stopKey !== false; },
     disarmStop: () => { r.disarmed += 1; },
     // Los controles por nombre (lib/live_controls.js), de mentira: lo que diga la prueba, o no hay lector.
-    controls: options.controls ? async (target, signal) => { r.order.push('controls'); r.named.push(target.number); return options.controls(r, target, signal); } : undefined
+    controls: options.controls ? async (target, signal, wants) => { r.order.push('controls'); r.named.push(target.number); r.wants.push(wants); return options.controls(r, target, signal); } : undefined,
+    // Pulsar un botón por su nombre, de mentira: anota la referencia y contesta lo que diga la prueba (por defecto, que se pulsó).
+    press: options.press === undefined ? undefined : async (ref, signal) => { r.order.push('press'); r.pressed.push(ref); return typeof options.press === 'function' ? options.press(r, ref, signal) : options.press; }
   });
-  r.named = [];
+  r.named = []; r.wants = []; r.pressed = [];
   r.run = async (text) => {
     const started = await r.runner.start(text === undefined ? 'haz algo' : text);
     await r.runner.idle();
@@ -3537,4 +3539,118 @@ test('si la instrucción se detiene mientras se leen los controles, no se consul
   await r.run();
   assert.equal(r.frames, 1);
   assert.deepEqual(r.prompts, []);
+});
+
+// Pulsar un botón por su nombre: para los frenos es un clic en su centro; lo único distinto es que no mueve el ratón.
+const REF = 'c0123456789ab-1';
+// En las pantallas ficticias de 1000 × 1000 el botón «Guardar» tiene su centro en (300, 400).
+const listed = (ref) => () => ({ text: 'CONTROLES', refs: { [ref || REF]: { x: 300, y: 400, name: 'Guardar' } } });
+const press = (ref, extra) => Object.assign({ t: 'press', ref: ref || REF }, extra);
+const DRY = [{ t: 'click', x: 300, y: 400, button: 'left', count: 1, dry: true }];
+
+test('pulsar pasa primero por el ejecutor, que comprueba el punto sin tocar nada, y solo después se pulsa', async () => {
+  const r = rig({ replies: [reply('Guardo', [press()])], controls: listed(), press: true });
+  await r.run();
+  assert.deepEqual(r.wants, [{ press: true }]);
+  assert.deepEqual(r.acts, [DRY]);
+  assert.deepEqual(r.pressed, [REF]);
+  assert.ok(r.order.indexOf('act') < r.order.indexOf('press'));
+  assert.deepEqual(r.texts('action'), ['Pulsar el botón «Guardar»']);
+  assert.equal(r.expects[0], 'W1');
+  assert.equal(r.last(), 'done');
+});
+
+test('si el ejecutor se niega, no se pulsa', async () => {
+  for (const code of ['focus', 'own']) {
+    const r = rig({ replies: [reply('Guardo', [press()], false), reply('listo')], controls: listed(), press: true, onAct: (rr) => (rr.acts.length === 1 ? refusal(code) : undefined) });
+    await r.run();
+    assert.deepEqual(r.pressed, [], code);
+    assert.match(r.prompts[1], /NO hecha/);
+  }
+  const failed = rig({ replies: [reply('Guardo', [press()])], controls: listed(), press: true, onAct: () => ({ ok: false, error: 'Windows no aceptó la entrada.' }) });
+  await failed.run();
+  assert.deepEqual(failed.pressed, []);
+});
+
+test('en una ventana delicada se pulsa solo con el permiso de la persona, y una sola vez', async () => {
+  const delicate = (rr, actions, expect, reviewed) => (reviewed ? undefined : { ok: false, code: 'review', count: 0, place: 'terminal', error: 'delicada' });
+  const yes = rig({ answers: ['allow'], replies: [reply('Guardo', [press()])], controls: listed(), press: true, onAct: delicate });
+  await yes.run();
+  assert.equal(yes.confirms.length, 1);
+  assert.deepEqual(yes.reviewed, [false, true]);
+  assert.deepEqual(yes.pressed, [REF]);
+  const no = rig({ answers: ['deny'], replies: [reply('Guardo', [press()])], controls: listed(), press: true, onAct: delicate });
+  await no.run();
+  assert.deepEqual(no.pressed, []);
+});
+
+test('una pulsación con motivo de permiso espera la tarjeta, como un clic', async () => {
+  const no = rig({ answers: ['deny'], replies: [reply('Envío', [press(REF, { confirm: 'envía el pedido' })])], controls: listed(), press: true });
+  await no.run();
+  assert.match(no.confirms[0].reason, /envía el pedido/);
+  assert.deepEqual([no.acts, no.pressed], [[], []]);
+  const yes = rig({ answers: ['allow'], replies: [reply('Envío', [press(REF, { confirm: 'envía el pedido' })])], controls: listed(), press: true });
+  await yes.run();
+  assert.deepEqual(yes.pressed, [REF]);
+});
+
+test('si la zona del botón cambió desde la captura, no se pulsa', async () => {
+  const r = rig({ replies: [reply('Guardo', [press()], false), reply('listo')], controls: listed(), press: true, onAsk: (rr) => { if (rr.prompts.length === 1) paint(rr.pixels, 300, 400); } });
+  await r.run();
+  assert.deepEqual([r.acts, r.pressed], [[], []]);
+});
+
+test('lo que Windows contesta de la pulsación llega al modelo sin adornos, y lo que seguía se descarta', async () => {
+  const cases = [['pointer', /NO hecha\. Ese botón no admite pulsarse por su nombre: usa click/], ['late', /NO hecha\. Windows no llegó a pulsarlo/], [false, /sin confirmar\. Windows no confirmó la pulsación/], ['raro', /sin confirmar/], [null, /sin confirmar/]];
+  for (const [answer, told] of cases) {
+    const r = rig({ replies: [reply('Guardo', [press(), type('hola')], false), reply('listo')], controls: listed(), press: answer });
+    await r.run();
+    assert.deepEqual(r.acts, [DRY], String(answer));
+    assert.match(r.prompts[1], told);
+    assert.match(r.prompts[1], /Descarté 1 acción que seguía/);
+    assert.equal(r.last(), 'done');
+  }
+  const thrown = rig({ replies: [reply('Guardo', [press()], false), reply('listo')], controls: listed(), press: () => { throw new Error('roto'); } });
+  await thrown.run();
+  assert.match(thrown.prompts[1], /sin confirmar/);
+});
+
+test('dos pasos seguidos sin poder pulsar ni hacer otra cosa detienen la instrucción', async () => {
+  const r = rig({ replies: [reply('Guardo', [press()], false), reply('Otra vez', [press()], false), reply('no llega')], controls: listed(), press: 'pointer' });
+  await r.run();
+  assert.equal(r.prompts.length, 2);
+  assert.match(r.texts('error')[0], /no dejó pulsar un botón por su nombre/);
+});
+
+test('una referencia de otro paso, inventada o sin lector que pulse no vale', async () => {
+  let turn = 0;
+  const fresh2 = rig({ replies: [reply('miro', [], false), reply('Guardo', [press(REF)])], controls: () => listed(++turn === 1 ? REF : 'c0123456789ab-2')(), press: true });
+  await fresh2.run();
+  assert.deepEqual([fresh2.acts, fresh2.pressed], [[], []]);
+  assert.match(fresh2.texts('notice').join(' '), /Omití 1 acción no válida/);
+  const none = rig({ replies: [reply('Guardo', [press()])], controls: listed() });
+  await none.run();
+  assert.deepEqual(none.wants, [{ press: false }]);
+  assert.deepEqual(none.acts, []);
+  const text = rig({ replies: [reply('Guardo', [press()])], controls: () => 'CONTROLES', press: true });
+  await text.run();
+  assert.deepEqual([text.acts, text.pressed], [[], []]);
+  const odd = rig({ replies: [reply('Guardo', [press()])], controls: () => ({ text: 'CONTROLES', refs: { [REF]: { x: '300', y: 400, name: 'Guardar' } } }), press: true });
+  await odd.run();
+  assert.deepEqual([odd.acts, odd.pressed], [[], []]);
+});
+
+test('en «solo guía» no se piden referencias ni se pulsa', async () => {
+  const r = rig({ replies: [reply('mira', [press()])], config: { mode: 'guide' }, controls: listed(), press: true });
+  await r.run();
+  assert.deepEqual(r.wants, [{ press: false }]);
+  assert.deepEqual([r.acts, r.pressed], [[], []]);
+});
+
+test('la persona puede detener mientras se pulsa, y la señal le llega a quien pulsa', async () => {
+  let seen = null;
+  const r = rig({ replies: [reply('Guardo', [press(), type('hola')])], controls: listed(), press: (rr, ref, signal) => { seen = signal; rr.runner.stop(); return true; } });
+  await r.run();
+  assert.equal(seen.aborted, true);
+  assert.deepEqual(r.acts, [DRY]);
 });

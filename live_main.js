@@ -33,6 +33,7 @@ let confirm = null;
 let runner = null;
 let listening = false;
 let reader = null; // el lector de controles de la ventana activa (lib/live_controls.js); se crea con la primera lectura
+let pressable = new Map(); // los botones que el modelo puede pulsar por su referencia: solo los de la última lectura
 let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
 let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
@@ -199,6 +200,11 @@ async function glance(target) {
   try { return pixelsOf(await snap(target)); } catch { return null; }
 }
 
+function controlReader() {
+  if (!reader) reader = controls.createReader({ file: controls.helperPath({ packaged: app.isPackaged, resources: process.resourcesPath, root: __dirname }) });
+  return reader;
+}
+
 function runPython(moduleName, input) {
   return new Promise((resolve) => {
     let child;
@@ -260,10 +266,23 @@ function setup() {
       JSON.stringify(Object.assign({ actions: actions, screen: target.px, expect: expect, own: process.pid }, reviewed === true ? { reviewed: true } : {}))),
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
     // Solo lee nombres y posiciones de lo que se puede pulsar en la ventana activa. Sin el auxiliar, o si falla, no hay lista.
-    controls: async (target, signal) => {
+    controls: async (target, signal, options) => {
+      pressable = new Map(); // una referencia de un paso anterior ya no vale
       if (!config.controls) return '';
-      if (!reader) reader = controls.createReader({ file: controls.helperPath({ packaged: app.isPackaged, resources: process.resourcesPath, root: __dirname }) });
-      return controls.hints(controls.controlMap(await reader.snapshot({ signal: signal }), target.px));
+      const found = new Map();
+      const text = controls.hints(controls.controlMap(await controlReader().snapshot({ signal: signal }), target.px), options && options.press === true ? found : null);
+      pressable = found;
+      const refs = {};
+      for (const [ref, entry] of found) refs[ref] = { x: entry.px, y: entry.py, name: entry.name };
+      return { text: text, refs: refs };
+    },
+    // Pulsa un botón de la última lectura, una sola vez por referencia. El auxiliar vuelve a comprobar que sigue siendo el mismo.
+    press: async (ref, signal) => {
+      const entry = pressable.get(ref);
+      pressable.delete(ref);
+      if (!entry || !config.controls) return false;
+      const pressed = await controlReader().press({ window: entry.target.window, control: entry.target.control, signal: signal });
+      return pressed === 'unsent' ? 'late' : pressed;
     },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,

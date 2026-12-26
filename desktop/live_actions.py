@@ -431,8 +431,10 @@ def check(a):
             raise ValueError("Coordenadas no válidas.")
         if t == "move":
             return {"t": t, "x": x, "y": y}
+        # "dry": Live solo pregunta si podría hacer clic ahí. Pasa por las mismas comprobaciones y no toca nada:
+        # ni mueve el puntero ni pulsa. Lo usa para pulsar un botón por su nombre (lib/live_controls.js).
         return {"t": t, "x": x, "y": y, "right": a.get("button") == "right",
-                "count": max(1, min(2, int(a.get("count") or 1)))}
+                "count": max(1, min(2, int(a.get("count") or 1))), "dry": a.get("dry") is True}
     if t == "type":
         return {"t": t, "text": str(a.get("text", ""))}
     if t == "key":
@@ -449,6 +451,8 @@ def perform(desk, a, rect):
     if t == "move":
         _place(desk, rect, a["x"], a["y"])
     elif t == "click":
+        if a["dry"]:
+            return
         _place(desk, rect, a["x"], a["y"])
         desk.sleep(0.05)
         down, up = (RIGHTDOWN, RIGHTUP) if a["right"] else (LEFTDOWN, LEFTUP)

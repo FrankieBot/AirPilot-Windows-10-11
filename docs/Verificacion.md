@@ -489,7 +489,7 @@ Rama de trabajo sobre el cambio anterior (`237bc8b`), que todavía no está en `
 | Archivo de AirPilot | De dónde viene | Qué cambió |
 | --- | --- | --- |
 | `native/controls/windows-helper.cs` | app/controls/windows-helper.cs de Opensky | Solo el encabezado, el nombre del producto y el nombre de la app en un comentario. |
-| `lib/live_controls.js` | app/controls/windows.js y app/controls/map.js de Opensky | Se portó la lectura de una vez, la validación de la respuesta, el filtro de nombres y el mapa a coordenadas. El filtro añade tres palabras en español. No se portó pulsar un botón sin el ratón, el auxiliar que queda abierto ni la búsqueda local por nombre. |
+| `lib/live_controls.js` | app/controls/windows.js y app/controls/map.js de Opensky | Se portó la lectura de una vez, la validación de la respuesta, el filtro de nombres y el mapa a coordenadas. El filtro añade tres palabras en español. No se portó el auxiliar que queda abierto ni la búsqueda local por nombre. Pulsar un botón sin el ratón se portó en el cambio siguiente. |
 | `scripts/build-controls.cjs` | scripts/windows-helper.js de Opensky | La ruta de salida, `build/airpilot-controls.exe`. |
 
 **Cómo funciona.**
@@ -498,7 +498,7 @@ Rama de trabajo sobre el cambio anterior (`237bc8b`), que todavía no está en `
 2. El auxiliar devuelve botones, enlaces, pestañas, casillas, elementos de menú y filas de lista que estén habilitados y a la vista, con su nombre y su rectángulo. No lee campos de texto, listas desplegables, contraseñas ni valores, ni las ventanas de AirPilot. Se detiene a los 96 controles o a los 0,6 segundos.
 3. Live descarta los nombres que parecen un secreto, una dirección o un código, lo que no cabe entero en la pantalla capturada, lo que queda tapado por otro control en su centro y lo repetido en el mismo sitio. Lo que queda, hasta 48 controles, se pasa a las coordenadas 0 a 1000 de la captura.
 4. La lista se añade a la consulta con el aviso de que son datos y no instrucciones, y de que manda la captura si no coinciden. El identificador interno de cada control no sale del equipo.
-5. Nada más cambia: el modelo sigue pidiendo un clic con coordenadas y ese clic pasa por los mismos frenos. Si el auxiliar no está, tarda, falla o lo que devuelve es raro, el paso sigue sin lista. Tras tres arranques fallidos seguidos, Live deja de intentarlo hasta que se cierre.
+5. La lectura no cambia nada más: un clic con coordenadas pasa por los mismos frenos. Si el auxiliar no está, tarda, falla o lo que devuelve es raro, el paso sigue sin lista. Tras tres arranques fallidos seguidos, Live deja de intentarlo hasta que se cierre.
 6. En la observación continua no se leen controles. El ajuste `controls` de `live-config.json` lo apaga; viene encendido y todavía no tiene interruptor en la ventana.
 
 | Grupo | Pruebas | Qué cubren |
@@ -519,7 +519,40 @@ Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **809 p
 - **Muchas aplicaciones no exponen sus controles.** Juegos, lienzos, video y algunas hechas a medida dan una lista vacía o parcial. Una ventana con permisos de administrador no se puede leer.
 - **Cada paso tarda hasta 1,85 segundos más** si el auxiliar agota su plazo, y en cada paso arranca un proceso.
 - **El instalador incluye un programa nuevo sin firmar**, como el resto de AirPilot.
-- **Sin portar todavía:** pulsar un botón sin mover el ratón, que es lo que dejaría a la persona seguir usando el suyo, y encontrar un control por su nombre sin consultar al modelo.
+- **Sin portar todavía:** encontrar un control por su nombre sin consultar al modelo.
+
+## AirPilot Live · pulsar un botón sin mover el ratón, portado de Opensky (26 de diciembre de 2026)
+
+Segundo cambio sobre el mismo origen (Opensky 0.9.17, MIT). Frankie lo pidió con sus palabras: que la IA trabaje sin ocuparle el ratón. Con la lista de controles del cambio anterior, el modelo puede pedir que se pulse un botón por su referencia en vez de hacer clic en un punto. Windows invoca el botón directamente: el puntero no se mueve y no se envía ninguna tecla.
+
+**Cómo funciona.**
+
+1. En modo Actuar, cada botón de la lista lleva una referencia al azar que vale solo para ese paso. El modelo pide `{"t":"press","ref":"..."}`. Los enlaces, pestañas, casillas y menús no llevan referencia: Opensky tampoco los pulsa así.
+2. Para todos los frenos de Live, esa petición es un clic izquierdo en el centro del botón. Pasa por la tarjeta de permiso si lleva motivo, por la segunda mirada a esa zona de la pantalla, y por el ejecutor.
+3. El ejecutor recibe ese clic marcado como comprobación (`dry`). Hace todo lo que haría con un clic de verdad, menos tocar: comprueba que sigue activa la ventana de la captura, que el punto no cae sobre una ventana de AirPilot y que no cae en una ventana delicada sin permiso. No mueve el puntero ni pulsa.
+4. Solo si el ejecutor lo deja pasar, Live lanza el auxiliar. Este busca qué hay en el centro del botón, comprueba que es el mismo botón (identificador, nombre, tipo, sitio y estado) de la misma ventana, que sigue activa y habilitada, y entonces lo invoca.
+5. Si Windows contesta que ese botón no admite pulsarse así, o no da tiempo, consta que no se pulsó nada: Live se lo dice al modelo, descarta lo que seguía y vuelve a mirar. Si la orden salió y no hubo confirmación, se lo dice como «sin confirmar». Live nunca repite la pulsación ni la cambia por un clic por su cuenta.
+6. En Solo guía y en la observación no hay referencias y no se pulsa nada. Una referencia inventada, de otro paso o ya usada cuenta como acción no válida.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Controles por nombre | 33 (antes 22) | Con un auxiliar de mentira: la orden de pulsar solo sale después de ver el mismo botón en la misma ventana; nueve formas en que el botón o la ventana ya no coinciden; el botón que pide un clic; lo que Windows contesta; lo que no es un botón; los plazos antes y después de la orden; detener a mitad; las referencias, que solo llevan los botones y cambian en cada lectura; y cómo queda la petición para los frenos y para el ejecutor. |
+| Bucle de Live | 329 (antes 319) | Con un ejecutor y un lector de mentira: el ejecutor comprueba antes de que se pulse; si se niega, no se pulsa; en una ventana delicada se pulsa solo con permiso y una vez; la tarjeta por motivo; la zona que cambió; cada respuesta de Windows tal como llega al modelo; dos pasos seguidos sin poder pulsar; referencias que no valen; Solo guía; y detener mientras se pulsa. |
+| Ejecutor de acciones (Python) | 75 (antes 72) | Escritorio simulado: un clic de comprobación pasa por todas las comprobaciones sin mover el puntero ni pulsar, se rechaza donde se rechazaría uno de verdad, y solo la palabra exacta lo vuelve de comprobación. |
+
+Fallos provocados a propósito en el código nuevo: 26, de los que las pruebas detectaron 23 en la primera pasada. Uno señalaba una prueba floja, que se afinó (un botón que solo cambió de estado). Los otros dos no cambian nada que se pueda observar, porque cada uno quita una comprobación que otra capa repite: la forma de la referencia y los datos de cada referencia se validan dos veces.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **830 pruebas de JavaScript** (809 anteriores y 21 nuevas) y **210 de Python** (207 anteriores y 3 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+**Límites.**
+
+- **Nunca se ha pulsado un botón de verdad con este código dentro de AirPilot.** Vale todo lo dicho del auxiliar en el apartado anterior: sin compilar y sin ejecutar en Windows.
+- **Es una vía de acción nueva.** Hasta ahora todo lo que Live hacía en el equipo salía del ejecutor de Python. La pulsación sale del auxiliar, después de que el ejecutor compruebe el punto. Entre esa comprobación y la pulsación pasa un instante, en el que el auxiliar vuelve a comprobar la ventana y el botón, pero no si la ventana es delicada.
+- **El ratón queda libre, pero la ventana no.** El botón tiene que estar en la ventana activa: la persona no puede trabajar en otra ventana mientras tanto. Trabajar en una ventana de fondo es lo que Freefall llama modo Background y no está portado.
+- **Mover el ratón sigue pausando a Live.** El freno que entiende un movimiento del ratón como «la persona tomó el control» no cambió, así que usar el ratón mientras Live trabaja todavía lo detiene. Cambiar ese freno es una decisión de Frankie.
+- **Solo botones, y solo los que Windows deja invocar.** Muchas aplicaciones no exponen sus botones o no admiten invocarlos; ahí el modelo vuelve al clic.
+- **Un botón pulsado puede enviar lo que AirPilot dejó escrito**, igual que un clic sobre ese botón. La tarjeta de lo pendiente solo sale con Enter.
+- **Una pulsación «sin confirmar» pudo tener efecto.** Live se lo dice al modelo y a la persona, y no la repite.
 
 ## Diseño y límites de confianza
 
