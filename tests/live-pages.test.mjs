@@ -29,6 +29,7 @@ const ids = (html) => all(html, /\sid="([^"]+)"/g);
 const require = createRequire(import.meta.url);
 const watchRules = require('../lib/live_watch.js');
 const liveConfig = require('../lib/live_config.js');
+const liveLocal = require('../lib/live_local.js');
 
 // Un DOM de mentira, lo justo para ejecutar el script de una página y mirar qué escribe y dónde.
 // Sirve para lo que una lectura del archivo no prueba: qué queda en pantalla después de un evento.
@@ -37,7 +38,7 @@ function fakeNode(tag, id) {
   const classes = new Set();
   const paint = new Proxy({}, { get: (_target, key) => (key === 'measureText' ? () => ({ width: 10 }) : () => {}), set: () => true });
   return {
-    tag: tag, id: id || '', hidden: false, disabled: false, value: '', textContent: '', className: '', src: '', style: {}, children: [],
+    tag: tag, id: id || '', hidden: false, disabled: false, value: '', textContent: '', className: '', src: '', title: '', placeholder: '', style: {}, children: [],
     scrollTop: 0, scrollHeight: 0, width: 0, height: 0,
     classList: { toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); }, contains: (name) => classes.has(name) },
     append(...kids) { this.children.push(...kids); },
@@ -58,6 +59,10 @@ function fakeDocument(html) {
     if (!id) continue;
     const node = fakeNode(m[1], id[1]);
     node.hidden = /\shidden(?=[\s/]|$)/.test(m[2]);
+    for (const name of ['title', 'placeholder']) {
+      const written = new RegExp('\\s' + name + '="([^"]*)"').exec(m[2]);
+      if (written) node[name] = written[1];
+    }
     nodes.set(id[1], node);
   }
   const find = (id) => nodes.get(id) || null;
@@ -93,14 +98,26 @@ const STORED = {
 /** La ventana de Live en marcha, con un proceso principal de mentira que guarda los ajustes con las reglas reales. */
 async function stageWindow() {
   const document = fakeDocument(page);
-  const r = { saved: [], config: liveConfig.merge(STORED), event: null, part: (id) => document.nodes.get(id) };
+  const r = { saved: [], asked: 0, config: liveConfig.merge(STORED), event: null, part: (id) => document.nodes.get(id) };
+  r.lines = (kind) => document.nodes.get('log').children.filter((line) => line.className === 'msg ' + kind).map((line) => line.textContent);
   const usage = { hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } };
   const window = {
     liveApi: {
       onEvent: (cb) => { r.event = cb; },
       getConfig: async () => r.config,
-      setConfig: async (patch) => { r.saved.push(patch); r.config = liveConfig.merge(r.config, patch); return r.config; },
-      usage: async () => usage,
+      setConfig: async (patch) => {
+        const fails = r.unsaved > 0; // `r.unsaved`: cuántos guardados fallan desde ahora
+        if (fails) r.unsaved -= 1;
+        else { r.saved.push(patch); r.config = liveConfig.merge(r.config, patch); }
+        const answer = r.config;
+        // `r.slow`: una lista. Mientras exista, cada guardado se aplica al llegar, como en la app, pero su respuesta,
+        // sea el ajuste guardado o el fallo, espera a que la prueba la suelte con `r.slow[n]()`, en el orden que quiera.
+        if (r.slow) await new Promise((resolve) => r.slow.push(resolve));
+        if (fails) throw new Error('no se pudo guardar');
+        return answer;
+      },
+      // `r.usage`: lo que el proceso principal contesta desde ahora. `r.noUsage`: no contesta, falla.
+      usage: async () => { r.asked += 1; if (r.noUsage) throw new Error('sin consumo'); return r.usage || usage; },
       screens: async () => ({ screens: [], selected: null }),
       voiceCheck: async () => ({ warning: '' }),
       voice: async () => ({ ok: false }),
@@ -193,7 +210,7 @@ test('una orden que solo cambia de pantalla no deja la ventana en «ocupada»', 
 
 test('la ventana refleja el modo que cambió una orden escrita y distingue «detenido» de «listo»', () => {
   // Sin esto el selector seguiría diciendo «Actuar» y el siguiente ajuste guardado devolvería ese modo.
-  assert.match(renderer, /ev\.type === 'mode'\) \{ \$\('#mode'\)\.value = ev\.mode === 'guide' \? 'guide' : 'act'; \}/);
+  assert.match(renderer, /ev\.type === 'mode'\) \{[\s\S]{0,400}?const mode = ev\.mode === 'guide' \? 'guide' : 'act';\s+\$\('#mode'\)\.value = mode;/);
   assert.match(renderer, /res\.order === 'stop' \? 'Detenido' : 'Listo'/);
   assert.match(main, /setMode: \(mode\) => \{ saveConfig\(\{ mode: mode \}\); send\(\{ type: 'mode', mode: config\.mode \}\); \}/);
 });
@@ -578,4 +595,614 @@ test('la capa rotula la pregunta de seguir mirando y dice qué pasa si no contes
   assert.equal(s.part('promptKeys').textContent, 'F8 = permitir · Esc = detener · si no contestas, no se hace (16 s)');
   s.feed.prompt(null);
   assert.equal(s.part('prompt').hidden, true);
+});
+
+// ---- Modelos locales ----
+test('la ventana ofrece Claude, ChatGPT y los tres servicios locales, y los ajustes aceptan cada uno', () => {
+  const select = /<select id="provider"[^>]*>([\s\S]*?)<\/select>/.exec(page)[1];
+  const offered = [...select.matchAll(/<option value="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(offered, ['claude', 'codex', ...liveLocal.PROVIDERS]);
+  for (const provider of offered) assert.equal(liveConfig.merge(null, { provider: provider }).provider, provider, provider);
+  // La ventana distingue los locales con su propia lista: tiene que ser la misma que la del módulo.
+  const known = /const LOCAL_PROVIDERS = \[([^\]]*)\]/.exec(renderer);
+  assert.ok(known, 'la ventana no declara qué proveedores son locales');
+  assert.deepEqual([...known[1].matchAll(/'([^']+)'/g)].map((m) => m[1]), liveLocal.PROVIDERS);
+  assert.match(select, /en este equipo/i);
+});
+
+test('al elegir un modelo local la ventana deja el modo en Solo guía, sin poder cambiarlo, y apaga el razonamiento', async () => {
+  const r = await stageWindow();
+  assert.equal(r.part('mode').disabled, false);
+  assert.equal(r.part('effort').disabled, false);
+  r.part('provider').value = 'ollama';
+  r.part('model').value = 'qwen3-vl:4b-instruct';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.config.provider, 'ollama');
+  assert.equal(r.config.mode, 'guide');
+  assert.equal(r.part('mode').value, 'guide');
+  assert.equal(r.part('mode').disabled, true);
+  assert.match(r.part('mode').title, /modelo local solo guía/i);
+  assert.equal(r.part('effort').disabled, true);
+  assert.match(r.part('effort').title, /solo se elige con Claude o ChatGPT/);
+  assert.match(r.part('model').placeholder, /nombre exacto/);
+  // De vuelta a una suscripción se puede elegir otra vez, pero «Actuar» no vuelve solo.
+  r.part('provider').value = 'claude';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.part('mode').disabled, false);
+  assert.equal(r.part('effort').disabled, false);
+  assert.equal(r.part('mode').title, 'Qué puede hacer AirPilot en tu equipo');
+  assert.equal(r.part('effort').title, 'Razonamiento');
+  assert.equal(r.part('mode').value, 'guide');
+  assert.equal(r.part('model').placeholder, 'modelo');
+});
+
+test('una ventana que abre con un modelo local guardado ya muestra el modo bloqueado', async () => {
+  const before = Object.assign({}, STORED);
+  Object.assign(STORED, { provider: 'studio', model: 'qwen/qwen3-vl-4b' });
+  try {
+    const r = await stageWindow();
+    assert.equal(r.part('provider').value, 'studio');
+    assert.equal(r.part('mode').value, 'guide');
+    assert.equal(r.part('mode').disabled, true);
+  } finally {
+    Object.assign(STORED, before);
+  }
+});
+
+test('la ventana rotula aparte el consumo de un modelo local', async () => {
+  const r = await stageWindow();
+  assert.equal(r.part('usage').textContent, 'Consultas: 0/40 esta hora · 0/200 en 24 h');
+  r.event({ type: 'usage', scope: 'local', hour: { used: 3, limit: 40 }, day: { used: 5, limit: 200 } });
+  assert.equal(r.part('usage').textContent, 'Consultas locales: 3/40 esta hora · 5/200 en 24 h');
+  r.event({ type: 'usage', hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+  assert.equal(r.part('usage').textContent, 'Consultas: 1/40 esta hora · 1/200 en 24 h');
+  // Al cambiar de proveedor la ventana vuelve a pedir el consumo, y enseña el del que quedó elegido.
+  r.usage = { scope: 'local', hour: { used: 3, limit: 40 }, day: { used: 5, limit: 200 } };
+  r.part('provider').value = 'local';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.part('usage').textContent, 'Consultas locales: 3/40 esta hora · 5/200 en 24 h');
+  assert.match(page, /Las consultas a un modelo local se cuentan aparte/);
+});
+
+test('al terminar o detenerse una instrucción la ventana vuelve a pedir el consumo del proveedor elegido', async () => {
+  const local = { scope: 'local', hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } };
+  for (const ending of [{ type: 'done', outcome: 'complete' }, { type: 'done', outcome: 'review' }, { type: 'stopped' }]) {
+    const r = await stageWindow();
+    // Una instrucción en marcha con Claude; a mitad, la persona elige Ollama.
+    r.usage = local;
+    r.part('provider').value = 'ollama';
+    r.part('provider').fire('change');
+    await settle();
+    assert.equal(r.part('usage').textContent, 'Consultas locales: 0/40 esta hora · 0/200 en 24 h');
+    // La consulta que ya iba de camino cuenta en el tope de Claude, y así se enseña mientras dura.
+    r.event({ type: 'usage', hour: { used: 3, limit: 40 }, day: { used: 3, limit: 200 } });
+    assert.equal(r.part('usage').textContent, 'Consultas: 3/40 esta hora · 3/200 en 24 h');
+    // Al acabar, el rótulo vuelve a ser el del proveedor que quedó elegido.
+    r.event(ending);
+    await settle();
+    assert.equal(r.part('usage').textContent, 'Consultas locales: 0/40 esta hora · 0/200 en 24 h', JSON.stringify(ending));
+  }
+});
+
+test('el nombre del modelo no pasa de un programa local a una suscripción ni al revés', async () => {
+  const r = await stageWindow(); // Claude, con su modelo guardado
+  const pick = async (provider) => { r.part('provider').value = provider; r.part('provider').fire('change'); await settle(); };
+  await pick('studio');
+  assert.equal(r.config.provider, 'studio');
+  assert.equal(r.config.model, ''); // a LM Studio no se le pide el modelo de Claude
+  assert.equal(r.part('model').value, '');
+  // Un nombre local puede ser más largo que lo que admite una suscripción.
+  const long = 'lmstudio-community/' + 'q'.repeat(100) + '-GGUF';
+  r.part('model').value = long;
+  r.part('model').fire('change');
+  await settle();
+  assert.equal(r.config.model, long);
+  await pick('claude');
+  assert.equal(r.config.provider, 'claude');
+  assert.equal(r.config.model, STORED.model); // vuelve el que tenía Claude, no el nombre local
+  assert.equal(r.part('model').value, STORED.model);
+  await pick('studio');
+  assert.equal(r.config.model, long); // entero: no pasó por el recorte de las suscripciones
+  assert.equal(r.part('model').value, long);
+  // Entre dos programas locales tampoco pasa: cada uno sirve sus propios modelos.
+  await pick('ollama');
+  assert.equal(r.config.model, '');
+  await pick('studio');
+  assert.equal(r.config.model, long);
+});
+
+test('el modelo de una suscripción no se pierde si a la vuelta de un programa local se pasa por la otra', async () => {
+  const pick = async (r, provider) => { r.part('provider').value = provider; r.part('provider').fire('change'); await settle(); };
+  const route = async (...providers) => { const r = await stageWindow(); for (const provider of providers) await pick(r, provider); return r; };
+  // Claude tenía su modelo. De Ollama se pasa a ChatGPT, que no tenía ninguno escrito, y de ahí a Claude.
+  const back = await route('ollama', 'codex', 'claude');
+  assert.equal(back.config.provider, 'claude');
+  assert.equal(back.config.model, STORED.model); // no un cuadro vacío, que haría correr a Claude con el modelo por defecto
+  assert.equal(back.part('model').value, STORED.model);
+  // Y desde ahí sigue recordándolo.
+  await pick(back, 'ollama');
+  await pick(back, 'claude');
+  assert.equal(back.config.model, STORED.model);
+  // Por el otro camino: Claude, ChatGPT, Ollama y de vuelta a Claude.
+  const around = await route('codex', 'ollama', 'claude');
+  assert.equal(around.config.model, STORED.model);
+  assert.equal(around.part('model').value, STORED.model);
+  // Lo que la persona escribió para ChatGPT se le guarda a ChatGPT, no a Claude.
+  const typed = await route('ollama', 'codex');
+  typed.part('model').value = 'gpt-6.3-astra';
+  typed.part('model').fire('change');
+  await settle();
+  await pick(typed, 'studio');
+  await pick(typed, 'claude');
+  assert.equal(typed.config.model, STORED.model);
+  await pick(typed, 'studio');
+  await pick(typed, 'codex');
+  assert.equal(typed.config.model, 'gpt-6.3-astra');
+});
+
+test('dos cambios de proveedor seguidos no le dejan a una suscripción el nombre de un modelo local', async () => {
+  const r = await stageWindow();
+  const pick = async (provider) => { r.part('provider').value = provider; r.part('provider').fire('change'); await settle(); };
+  await pick('ollama');
+  r.part('model').value = 'qwen3-vl:4b';
+  r.part('model').fire('change');
+  await settle();
+  // Sin esperar a que el primer guardado conteste: de Ollama a Claude y, enseguida, a ChatGPT.
+  r.part('provider').value = 'claude';
+  r.part('provider').fire('change');
+  r.part('provider').value = 'codex';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.config.provider, 'codex');
+  // Lo mismo que si se hubiera hecho con calma: a Claude le vuelve su modelo y, entre Claude y ChatGPT, lo escrito se conserva.
+  assert.equal(r.config.model, STORED.model);
+  assert.equal(r.part('model').value, STORED.model);
+  // Con calma, a Claude: tiene que volver su modelo, no el que estaba escrito para Ollama.
+  await pick('claude');
+  assert.equal(r.config.model, STORED.model);
+  assert.equal(r.part('model').value, STORED.model);
+  // Y Ollama conserva el suyo.
+  await pick('ollama');
+  assert.equal(r.config.model, 'qwen3-vl:4b');
+});
+
+test('elegir un proveedor y escribir enseguida su modelo no le deja ese nombre al proveedor anterior', async () => {
+  const pick = async (r, provider) => { r.part('provider').value = provider; r.part('provider').fire('change'); await settle(); };
+  // Sin esperar a que el primer guardado conteste: de Claude a Ollama y, enseguida, el nombre del modelo local.
+  const first = await stageWindow();
+  first.part('provider').value = 'ollama';
+  first.part('provider').fire('change');
+  assert.equal(first.part('model').value, ''); // el cuadro ya es de Ollama: no enseña el modelo de Claude mientras se guarda
+  first.part('model').value = 'qwen3-vl:4b';
+  first.part('model').fire('change');
+  await settle();
+  assert.deepEqual([first.config.provider, first.config.model], ['ollama', 'qwen3-vl:4b']); // lo escrito se guarda, no se borra
+  assert.equal(first.part('model').value, 'qwen3-vl:4b');
+  await pick(first, 'claude');
+  assert.equal(first.config.model, STORED.model); // y Claude no se queda con el nombre local
+  await pick(first, 'ollama');
+  assert.equal(first.config.model, 'qwen3-vl:4b');
+  // Al revés: de Ollama a Claude y, enseguida, otro modelo de Claude.
+  const second = await stageWindow();
+  await pick(second, 'ollama');
+  second.part('model').value = 'qwen3-vl:4b';
+  second.part('model').fire('change');
+  await settle();
+  second.part('provider').value = 'claude';
+  second.part('provider').fire('change');
+  second.part('model').value = 'claude-fable-5-2';
+  second.part('model').fire('change');
+  await settle();
+  assert.deepEqual([second.config.provider, second.config.model], ['claude', 'claude-fable-5-2']);
+  await pick(second, 'ollama');
+  assert.equal(second.config.model, 'qwen3-vl:4b'); // Ollama conserva el suyo
+  await pick(second, 'claude');
+  assert.equal(second.config.model, 'claude-fable-5-2');
+  // Una ráfaga más larga: LM Studio, su modelo, el puerto 8080 y ChatGPT. Cada nombre queda con quien lo tenía.
+  const third = await stageWindow();
+  third.part('provider').value = 'studio';
+  third.part('provider').fire('change');
+  third.part('model').value = 'qwen/qwen3-vl-8b';
+  third.part('model').fire('change');
+  third.part('provider').value = 'local';
+  third.part('provider').fire('change');
+  third.part('provider').value = 'codex';
+  third.part('provider').fire('change');
+  await settle();
+  assert.deepEqual([third.config.provider, third.config.model], ['codex', '']); // ChatGPT no tenía ninguno, y no hereda el de LM Studio
+  await pick(third, 'studio');
+  assert.equal(third.config.model, 'qwen/qwen3-vl-8b');
+  await pick(third, 'claude');
+  assert.equal(third.config.model, STORED.model);
+});
+
+test('la respuesta de un guardado anterior no le quita la ventana a lo que la persona eligió después', async () => {
+  const shows = (r) => [r.part('provider').value, r.part('model').value];
+  const kept = (r) => [r.config.provider, r.config.model, r.config.mode];
+  // De Claude a ChatGPT y, enseguida, a Ollama. La respuesta del primer guardado llega antes de escribir el modelo.
+  const first = await stageWindow();
+  first.slow = [];
+  first.part('provider').value = 'codex';
+  first.part('provider').fire('change');
+  first.part('provider').value = 'ollama';
+  first.part('provider').fire('change');
+  await settle();
+  first.slow[0]();
+  await settle();
+  assert.deepEqual(shows(first), ['ollama', '']); // la ventana sigue en Ollama: no vuelve a ChatGPT con el modelo de Claude
+  first.part('model').value = 'qwen3-vl:4b';
+  first.part('model').fire('change');
+  await settle();
+  first.slow[1](); first.slow[2]();
+  await settle();
+  assert.deepEqual(kept(first), ['ollama', 'qwen3-vl:4b', 'guide']); // y el nombre local no acaba pedido a ChatGPT
+  assert.deepEqual(shows(first), ['ollama', 'qwen3-vl:4b']);
+  assert.deepEqual(first.saved.map((patch) => patch.provider), ['codex', 'ollama', 'ollama']);
+  // Lo mismo si lo que se cambia después es otro ajuste: el proveedor elegido no se pierde.
+  const other = await stageWindow();
+  other.slow = [];
+  other.part('provider').value = 'codex';
+  other.part('provider').fire('change');
+  other.part('provider').value = 'ollama';
+  other.part('provider').fire('change');
+  await settle();
+  other.slow[0]();
+  await settle();
+  other.part('pace').value = '1000';
+  other.part('pace').fire('change');
+  await settle();
+  other.slow[1](); other.slow[2]();
+  await settle();
+  assert.deepEqual([other.config.provider, other.config.paceMs], ['ollama', 1000]);
+  // Con un cambio de ritmo en camino: se elige Ollama, llega la respuesta del ritmo y se escribe el modelo.
+  const paced = await stageWindow();
+  paced.slow = [];
+  paced.part('pace').value = '1000';
+  paced.part('pace').fire('change');
+  paced.part('provider').value = 'ollama';
+  paced.part('provider').fire('change');
+  await settle();
+  paced.slow[0]();
+  await settle();
+  paced.part('model').value = 'qwen3-vl:4b';
+  paced.part('model').fire('change');
+  await settle();
+  paced.slow[1](); paced.slow[2]();
+  await settle();
+  assert.deepEqual(kept(paced), ['ollama', 'qwen3-vl:4b', 'guide']);
+});
+
+test('el modelo escrito justo después de elegir el proveedor no se borra cuando contesta el primer guardado', async () => {
+  // De Claude a Ollama y, enseguida, su modelo. Llega la respuesta del primer guardado, que no traía ningún modelo.
+  const first = await stageWindow();
+  first.slow = [];
+  first.part('provider').value = 'ollama';
+  first.part('provider').fire('change');
+  first.part('model').value = 'qwen3-vl:4b';
+  first.part('model').fire('change');
+  await settle();
+  first.slow[0]();
+  await settle();
+  assert.equal(first.part('model').value, 'qwen3-vl:4b'); // el cuadro no se vacía
+  first.part('pace').value = '1000'; // y el siguiente cambio de cualquier ajuste no borra el nombre guardado
+  first.part('pace').fire('change');
+  await settle();
+  first.slow[1](); first.slow[2]();
+  await settle();
+  assert.deepEqual([first.config.provider, first.config.model, first.config.paceMs], ['ollama', 'qwen3-vl:4b', 1000]);
+  assert.equal(first.part('model').value, 'qwen3-vl:4b');
+  // Con otro programa: LM Studio, su modelo, la primera respuesta, y a Claude. Al volver, LM Studio conserva su nombre.
+  const pick = async (r, provider) => { r.part('provider').value = provider; r.part('provider').fire('change'); await settle(); };
+  const second = await stageWindow();
+  await pick(second, 'ollama');
+  second.part('model').value = 'qwen3-vl:4b';
+  second.part('model').fire('change');
+  await settle();
+  second.slow = [];
+  second.part('provider').value = 'studio';
+  second.part('provider').fire('change');
+  second.part('model').value = 'qwen/qwen3-vl-8b';
+  second.part('model').fire('change');
+  await settle();
+  second.slow[0]();
+  await settle();
+  second.part('provider').value = 'claude';
+  second.part('provider').fire('change');
+  await settle();
+  second.slow[1](); second.slow[2]();
+  await settle();
+  second.slow = null;
+  assert.deepEqual([second.config.provider, second.config.model], ['claude', STORED.model]);
+  await pick(second, 'studio');
+  assert.equal(second.config.model, 'qwen/qwen3-vl-8b');
+  await pick(second, 'ollama');
+  assert.equal(second.config.model, 'qwen3-vl:4b');
+});
+
+test('al elegir un programa local el modo queda en Solo guía en el momento, y «Actuar» no vuelve solo aunque se cambie enseguida', async () => {
+  // Con calma ya era así. Sin esperar a que el primer guardado conteste: de Claude a Ollama y, enseguida, a Claude.
+  const r = await stageWindow();
+  assert.equal(r.config.mode, 'act');
+  r.part('provider').value = 'ollama';
+  r.part('provider').fire('change');
+  assert.equal(r.part('mode').value, 'guide'); // antes de que el guardado conteste
+  assert.equal(r.part('mode').disabled, true);
+  assert.equal(r.part('effort').disabled, true);
+  assert.match(r.part('model').placeholder, /nombre exacto/);
+  r.part('provider').value = 'claude';
+  r.part('provider').fire('change');
+  assert.equal(r.part('mode').disabled, false); // otra vez se puede elegir, pero sigue en Solo guía
+  assert.equal(r.part('effort').disabled, false);
+  await settle();
+  assert.deepEqual(r.saved.map((patch) => patch.mode), ['guide', 'guide']);
+  assert.deepEqual([r.config.provider, r.config.model, r.config.mode], ['claude', STORED.model, 'guide']);
+  assert.equal(r.part('mode').value, 'guide');
+  // La ráfaga larga de antes, que acaba en ChatGPT: tampoco vuelve a «Actuar».
+  const burst = await stageWindow();
+  for (const provider of ['studio', 'local', 'codex']) { burst.part('provider').value = provider; burst.part('provider').fire('change'); }
+  await settle();
+  assert.deepEqual([burst.config.provider, burst.config.mode], ['codex', 'guide']);
+  // Entre Claude y ChatGPT el modo no se toca.
+  const plain = await stageWindow();
+  plain.part('provider').value = 'codex';
+  plain.part('provider').fire('change');
+  assert.equal(plain.part('mode').value, 'act');
+  await settle();
+  assert.equal(plain.config.mode, 'act');
+});
+
+test('con varios guardados en camino la ventana se pinta una vez, con lo último que el proceso principal confirmó', async () => {
+  // Las respuestas llegan al revés: la del segundo guardado antes que la del primero.
+  const crossed = await stageWindow();
+  crossed.slow = [];
+  crossed.part('pace').value = '1000';
+  crossed.part('pace').fire('change');
+  crossed.part('provider').value = 'codex';
+  crossed.part('provider').fire('change');
+  await settle();
+  crossed.slow[1]();
+  await settle();
+  crossed.slow[0]();
+  await settle();
+  assert.deepEqual([crossed.config.provider, crossed.config.paceMs], ['codex', 1000]);
+  assert.deepEqual([crossed.part('provider').value, crossed.part('pace').value], ['codex', '1000']); // no lo de la respuesta más vieja
+  // Un guardado falla mientras otro anterior sigue en camino: se dice, y la ventana no se pinta con lo de antes de los dos.
+  const failed = await stageWindow();
+  failed.slow = [];
+  failed.part('pace').value = '1000';
+  failed.part('pace').fire('change');
+  failed.unsaved = 1;
+  failed.part('provider').value = 'ollama';
+  failed.part('provider').fire('change');
+  await settle();
+  failed.slow[1]();
+  await settle();
+  assert.equal(failed.lines('error').length, 1);
+  assert.equal(failed.part('pace').value, '1000'); // el ritmo que se está guardando no vuelve al de antes
+  failed.slow[0]();
+  await settle();
+  // Con la respuesta que faltaba, la ventana es lo guardado: Claude, con su modelo y su modo, y el ritmo nuevo.
+  assert.deepEqual([failed.config.provider, failed.config.paceMs], ['claude', 1000]);
+  assert.deepEqual([failed.part('provider').value, failed.part('model').value, failed.part('mode').value, failed.part('pace').value],
+    ['claude', STORED.model, 'act', '1000']);
+  assert.equal(failed.part('mode').disabled, false);
+});
+
+test('si un ajuste no se pudo guardar, la ventana vuelve a mostrar lo que sí está guardado', { timeout: 5000 }, async (t) => {
+  const loose = [];
+  const note = (error) => loose.push(error);
+  process.on('unhandledRejection', note);
+  t.after(() => process.removeListener('unhandledRejection', note));
+  const r = await stageWindow(); // Claude, con su modelo guardado
+  const pick = async (provider) => { r.part('provider').value = provider; r.part('provider').fire('change'); await settle(); };
+  const type = async (model) => { r.part('model').value = model; r.part('model').fire('change'); await settle(); };
+  r.unsaved = 1;
+  await pick('ollama');
+  assert.deepEqual(loose, []); // el fallo se atiende: no queda una promesa rechazada sin dueño
+  assert.equal(r.config.provider, 'claude'); // no se guardó
+  assert.equal(r.part('provider').value, 'claude'); // y la ventana no enseña otra cosa
+  assert.equal(r.part('model').value, STORED.model);
+  assert.equal(r.part('mode').disabled, false);
+  assert.deepEqual(r.lines('error'), ['No pude guardar ese ajuste. Lo dejé como estaba.']);
+  // El intento fallido no dejó nada a medias: elegir Ollama ahora funciona como si fuera la primera vez.
+  await pick('ollama');
+  assert.equal(r.config.provider, 'ollama');
+  assert.equal(r.part('model').value, '');
+  await type('qwen3-vl:4b');
+  assert.equal(r.config.model, 'qwen3-vl:4b'); // el nombre escrito se guarda, no se borra
+  await pick('claude');
+  assert.equal(r.config.model, STORED.model); // y el de Claude sigue siendo el suyo, no el nombre local
+  await pick('ollama');
+  assert.equal(r.config.model, 'qwen3-vl:4b');
+  // Lo mismo con cualquier otro ajuste: el campo vuelve al valor guardado.
+  r.unsaved = 1;
+  r.part('pace').value = '900';
+  r.part('pace').fire('change');
+  await settle();
+  assert.equal(r.config.paceMs, 400);
+  assert.equal(r.part('pace').value, '400');
+  assert.equal(r.lines('error').length, 2);
+  assert.deepEqual(loose, []);
+});
+
+// --- Lo que el repaso del séptimo commit encontró en la ventana. ---
+
+test('el modo que el proceso principal guardó por una orden escrita es también lo último confirmado: un guardado que falla no lo deshace', async () => {
+  for (const [from, to] of [['act', 'guide'], ['guide', 'act']]) {
+    const before = Object.assign({}, STORED);
+    Object.assign(STORED, { mode: from });
+    try {
+      const r = await stageWindow();
+      // Como el proceso principal con «solo guía» escrita o dictada: guarda el modo y se lo dice a la ventana.
+      r.config = liveConfig.merge(r.config, { mode: to });
+      r.event({ type: 'mode', mode: to });
+      assert.equal(r.part('mode').value, to);
+      r.unsaved = 1;
+      r.part('pace').value = '1000';
+      r.part('pace').fire('change');
+      await settle();
+      assert.deepEqual([r.part('mode').value, r.part('pace').value, r.config.mode], [to, '400', to], to); // el ritmo vuelve; el modo no
+      r.part('voiceLanguage').value = 'en';
+      r.part('voiceLanguage').fire('change');
+      await settle();
+      assert.deepEqual([r.saved.at(-1).mode, r.config.mode, r.part('mode').value], [to, to, to], to); // y el cambio siguiente no lo pisa
+    } finally {
+      Object.assign(STORED, before);
+    }
+  }
+});
+
+test('la respuesta de un guardado anterior tampoco repinta el modo, el ritmo ni los topes', async () => {
+  // Con un cambio de ritmo en camino se elige Ollama. Llega la respuesta del ritmo, que todavía decía «Actuar».
+  const r = await stageWindow();
+  r.slow = [];
+  r.part('pace').value = '1000';
+  r.part('pace').fire('change');
+  r.part('provider').value = 'ollama';
+  r.part('provider').fire('change');
+  await settle();
+  r.slow[0]();
+  await settle();
+  assert.deepEqual([r.part('mode').value, r.part('mode').disabled], ['guide', true]);
+  r.part('provider').value = 'claude';
+  r.part('provider').fire('change');
+  await settle();
+  r.slow[1](); r.slow[2]();
+  await settle();
+  assert.deepEqual([r.config.provider, r.config.mode, r.part('mode').value], ['claude', 'guide', 'guide']); // «Actuar» no volvió
+  // Con un cambio de idioma en camino se cambia el ritmo y los topes. Llega la respuesta del idioma, con lo de antes.
+  const other = await stageWindow();
+  other.slow = [];
+  other.part('voiceLanguage').value = 'en';
+  other.part('voiceLanguage').fire('change');
+  other.part('pace').value = '1000';
+  other.part('pace').fire('change');
+  other.part('perHour').value = '7';
+  await settle();
+  other.slow[0]();
+  await settle();
+  assert.deepEqual([other.part('pace').value, other.part('perHour').value], ['1000', '7']);
+  other.part('perHour').fire('change');
+  await settle();
+  other.slow[1](); other.slow[2]();
+  await settle();
+  assert.deepEqual([other.config.paceMs, other.config.limits.perHour, other.config.voiceLanguage], [1000, 7, 'en']);
+});
+
+test('un guardado que falla solo se dice si era el último que salió: uno posterior lleva la ventana entera', { timeout: 5000 }, async () => {
+  const local = { scope: 'local', hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } };
+  // Elegir LM Studio falla, pero el fallo tarda. Antes de que llegue se vacía un campo, y ese guardado sí entra.
+  const r = await stageWindow();
+  r.slow = [];
+  r.unsaved = 1;
+  r.part('provider').value = 'studio';
+  r.part('provider').fire('change');
+  r.part('watchEvery').value = '';
+  r.part('watchEvery').fire('change');
+  await settle();
+  r.usage = local;
+  r.slow[1]();
+  await settle();
+  assert.equal(r.part('watchEvery').value, ''); // todavía falta una respuesta: no se pinta
+  r.slow[0]();
+  await settle();
+  // LM Studio quedó guardado con el segundo: no hay nada que la persona haya perdido, y no se le dice que sí.
+  assert.deepEqual([r.config.provider, r.config.mode, r.config.watch.everySec], ['studio', 'guide', 15]);
+  assert.deepEqual(r.lines('error'), []);
+  // Al llegar ese fallo, el último en contestar, la ventana se pinta con lo guardado y con su consumo.
+  assert.deepEqual([r.part('provider').value, r.part('watchEvery').value, r.part('mode').disabled], ['studio', '15', true]);
+  assert.match(r.part('usage').textContent, /^Consultas locales: /);
+  // Si el fallo llega antes que la respuesta del posterior, tampoco se dice: aún puede entrar.
+  const early = await stageWindow();
+  early.slow = [];
+  early.unsaved = 1;
+  early.part('provider').value = 'studio';
+  early.part('provider').fire('change');
+  early.part('pace').value = '1000';
+  early.part('pace').fire('change');
+  await settle();
+  early.slow[0]();
+  await settle();
+  assert.deepEqual(early.lines('error'), []);
+  early.slow[1]();
+  await settle();
+  assert.deepEqual([early.config.provider, early.config.paceMs, early.part('provider').value, early.part('pace').value], ['studio', 1000, 'studio', '1000']);
+  assert.deepEqual(early.lines('error'), []);
+  // Y si el posterior falla también, se dice una vez y la ventana vuelve a lo guardado.
+  const both = await stageWindow();
+  both.slow = [];
+  both.unsaved = 2;
+  both.part('provider').value = 'studio';
+  both.part('provider').fire('change');
+  both.part('pace').value = '1000';
+  both.part('pace').fire('change');
+  await settle();
+  both.slow[1](); both.slow[0]();
+  await settle();
+  assert.deepEqual(both.lines('error'), ['No pude guardar ese ajuste. Lo dejé como estaba.']);
+  assert.deepEqual([both.config.provider, both.part('provider').value, both.part('pace').value, both.part('mode').disabled], ['claude', 'claude', '400', false]);
+});
+
+test('si el proceso principal tampoco contesta el consumo, el guardado no deja una promesa rechazada sin dueño', { timeout: 5000 }, async (t) => {
+  const loose = [];
+  const note = (error) => loose.push(String(error && error.message));
+  process.on('unhandledRejection', note);
+  t.after(() => process.removeListener('unhandledRejection', note));
+  const r = await stageWindow();
+  r.noUsage = true;
+  r.unsaved = 1;
+  r.part('pace').value = '1000';
+  r.part('pace').fire('change');
+  await settle();
+  assert.deepEqual([r.part('pace').value, r.lines('error').length], ['400', 1]); // el fallo se atiende igual
+  r.part('pace').value = '1000';
+  r.part('pace').fire('change');
+  await settle();
+  assert.equal(r.config.paceMs, 1000); // y un guardado que entra, también
+  assert.deepEqual(loose, []);
+});
+
+test('un nombre de modelo hecho solo de espacios cuenta como vacío, con calma o de corrido', async () => {
+  const fire = (r, id, value) => { r.part(id).value = value; r.part(id).fire('change'); };
+  for (const calm of [true, false]) {
+    const r = await stageWindow();
+    fire(r, 'provider', 'codex'); await settle();
+    fire(r, 'model', 'gpt-6.3-astra'); await settle();
+    fire(r, 'provider', 'claude'); await settle();
+    // Tres espacios sobre el nombre de Claude y, enseguida, a ChatGPT: vuelve el que ChatGPT tenía.
+    fire(r, 'model', '   ');
+    if (calm) await settle();
+    fire(r, 'provider', 'codex');
+    await settle();
+    assert.deepEqual([r.config.provider, r.config.model, r.part('model').value], ['codex', 'gpt-6.3-astra', 'gpt-6.3-astra'], calm ? 'con calma' : 'de corrido');
+  }
+});
+
+test('al sumarse una instrucción la ventana no vuelve a pedir el consumo: lo que sigue en marcha conserva su rótulo', async () => {
+  const r = await stageWindow();
+  // Lo que el proceso principal contestaría si se le pidiera ahora: el consumo de otro proveedor.
+  r.usage = { scope: 'local', hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } };
+  r.event({ type: 'usage', hour: { used: 3, limit: 40 }, day: { used: 3, limit: 200 } });
+  const before = r.asked;
+  r.event({ type: 'done', outcome: 'joined' });
+  await settle();
+  assert.equal(r.asked, before);
+  assert.equal(r.part('usage').textContent, 'Consultas: 3/40 esta hora · 3/200 en 24 h');
+  // En cambio, al terminar de verdad sí lo pide.
+  r.event({ type: 'done', outcome: 'complete' });
+  await settle();
+  assert.equal(r.asked, before + 1);
+});
+
+test('entre Claude y ChatGPT el modelo escrito se conserva, como antes', async () => {
+  const r = await stageWindow();
+  r.part('provider').value = 'codex';
+  r.part('provider').fire('change');
+  await settle();
+  assert.equal(r.config.provider, 'codex');
+  assert.equal(r.config.model, STORED.model);
+  assert.equal(r.part('model').value, STORED.model);
 });

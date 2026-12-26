@@ -64,9 +64,12 @@
     <span id="status" class="status">Listo</span>
   </header>
   <section class="settings">
-    <select id="provider" title="Proveedor">
+    <select id="provider" title="Proveedor del modelo. Los tres últimos son programas que sirven un modelo en este mismo equipo: solo guían, no usan tu suscripción y, si no responden, AirPilot no consulta a ningún otro.">
       <option value="claude">Claude (Claude Code)</option>
       <option value="codex">ChatGPT (Codex)</option>
+      <option value="ollama">Ollama (modelo local, en este equipo)</option>
+      <option value="studio">LM Studio (modelo local, en este equipo)</option>
+      <option value="local">Servidor local, puerto 8080 (en este equipo)</option>
     </select>
     <input id="model" type="text" placeholder="modelo" title="Modelo" />
     <select id="effort" title="Razonamiento">
@@ -91,7 +94,7 @@
       <option value="en">Dictado: English</option>
     </select>
   </section>
-  <section class="settings" title="Tope propio de consultas al modelo. AirPilot no puede leer el cupo real de tu plan.">
+  <section class="settings" title="Tope propio de consultas al modelo. AirPilot no puede leer el cupo real de tu plan. Las consultas a un modelo local se cuentan aparte, con este mismo tope.">
     <label>Tope por hora <input id="perHour" type="number" min="1" max="500" step="1" /></label>
     <label>por día <input id="perDay" type="number" min="1" max="2000" step="1" /></label>
     <span id="usage" class="usage"></span>

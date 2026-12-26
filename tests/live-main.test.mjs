@@ -90,8 +90,8 @@ function boot(t, options = {}) {
   if (options.stored) fs.writeFileSync(path.join(userData, 'live-config.json'), JSON.stringify(options.stored));
 
   const r = {
-    tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
-    pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
+    tmp: tmp, userData: userData, windows: [], handlers: new Map(), registered: [], shortcuts: new Map(), taken: new Set(options.taken || []),
+    pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], sessions: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
     displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: [],
     power: {}, // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
     session: { request: null, check: null } // lo que Live responde cuando una página pide o consulta un permiso web
@@ -147,7 +147,7 @@ function boot(t, options = {}) {
 
   r.electron = {
     BrowserWindow: FakeWindow,
-    ipcMain: { handle: (channel, handler) => r.handlers.set(channel, handler) },
+    ipcMain: { handle: (channel, handler) => { r.registered.push(channel); r.handlers.set(channel, handler); } },
     screen: {
       getAllDisplays: () => { if (options.noDisplays) throw new Error('sin pantallas'); return r.displays; },
       getPrimaryDisplay: () => r.displays[0],
@@ -183,7 +183,10 @@ function boot(t, options = {}) {
   }
   r.subs = {
     environment: () => ({ SystemRoot: path.join(tmp, 'Windows'), NO_COLOR: '1' }),
-    sessionStatus: async () => (options.session === undefined ? { plan: 'max' } : options.session),
+    sessionStatus: async (provider) => {
+      r.sessions.push(provider);
+      return options.session === undefined ? { plan: 'max' } : options.session;
+    },
     ask: async (request) => {
       r.asks.push(request);
       if (!r.replies.length) throw new Error('sin respuesta preparada');
@@ -457,7 +460,7 @@ test('el tope por hora corta antes de capturar otra vez', async (t) => {
   await r.invoke('live:start', 'segunda');
   await r.until('el aviso del tope', () => r.texts('error').length > 0);
   await r.until('terminar la segunda', () => r.events().filter((e) => e.type === 'done').length === 2);
-  assert.match(r.texts('error')[0], /tope de 1 consultas por hora/);
+  assert.match(r.texts('error')[0], /tope de 1 consulta por hora/);
   assert.equal(r.captures, 1);
   assert.equal(r.asks.length, 1);
 });
@@ -1057,4 +1060,164 @@ test('Live abre y observa aunque Electron no ofrezca el aviso de bloqueo o falle
     await r.finished();
     assert.equal(r.lastEvent(), 'stopped', JSON.stringify(options));
   }
+});
+
+// ---- Modelos locales ----
+// Ni servidor ni modelo: lo que Live pida con `fetch` lo contesta la prueba y queda anotado. Nada sale del proceso.
+const QWEN = 'qwen3-vl:4b-instruct';
+const CARD = { capabilities: ['completion', 'vision'] };
+const listed = (...names) => ({ models: names.map((name) => ({ name: name, size: 3 * 1024 * 1024 * 1024 })) });
+const answered = (text) => ({ message: { role: 'assistant', content: text }, done: true, done_reason: 'stop' });
+
+function fakeNet(t, routes) {
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const at = new URL(url);
+    const call = { host: at.host, route: (init.method || 'GET') + ' ' + at.pathname, body: init.body ? JSON.parse(init.body) : null, init: init };
+    calls.push(call);
+    const route = routes[call.route];
+    if (route === undefined) throw new TypeError('fetch failed');
+    const out = typeof route === 'function' ? route(call.body) : route;
+    return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  t.after(() => { globalThis.fetch = real; });
+  return calls;
+}
+
+test('con un modelo local, la comprobación y la consulta se quedan en este equipo y no pasan por Claude ni ChatGPT', async (t) => {
+  const net = fakeNet(t, {
+    'GET /api/tags': listed(QWEN), 'POST /api/show': CARD,
+    'POST /api/chat': answered(reply('Pulsa aquí', [{ t: 'annotate', shape: 'box', x: 100, y: 100, x2: 500, y2: 500 }, { t: 'click', x: 300, y: 300 }]))
+  });
+  // Esc está ocupada y el modo guardado dice «Actuar»: con un modelo local nada de eso importa, porque solo guía.
+  const r = boot(t, { taken: ['Escape'], stored: { provider: 'ollama', model: QWEN, mode: 'act' } });
+  assert.equal((await r.invoke('live:getConfig')).mode, 'guide');
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.texts('error'), []);
+  assert.deepEqual(net.map((call) => call.route), ['GET /api/tags', 'POST /api/show', 'POST /api/chat']);
+  assert.ok(net.every((call) => call.host === '127.0.0.1:11434'));
+  assert.ok(net.every((call) => call.init.redirect === 'manual'));
+  const sent = net[2].body;
+  assert.equal(sent.model, QWEN);
+  assert.deepEqual(sent.messages[0].images, [jpeg(1)]);
+  assert.match(sent.messages[0].content, /MODO SOLO GUÍA/);
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual(r.acts(), []);
+  assert.equal(r.overlaySent('overlay:shapes').pop()[0].shape, 'box');
+});
+
+test('si el servidor local no responde, lo dice y no consulta a Claude ni a ChatGPT', async (t) => {
+  const net = fakeNet(t, {});
+  const r = boot(t, { stored: { provider: 'studio', model: 'qwen/qwen3-vl-4b' }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /LM Studio no respondió en 127\.0\.0\.1:1234\..*No consulté a ningún otro proveedor\./);
+  assert.deepEqual(net.map((call) => call.host + ' ' + call.route), ['127.0.0.1:1234 GET /v1/models']);
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.equal(r.captures, 0);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('las consultas a un modelo local se cuentan aparte de las de la suscripción, y la ventana ve las del proveedor elegido', async (t) => {
+  fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': answered(reply('Listo', [])) });
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('Listo', [])] });
+  assert.deepEqual(await r.invoke('live:usage'), { scope: 'local', hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } });
+  await r.invoke('live:start', 'qué ves');
+  await r.finished();
+  assert.deepEqual(r.events('usage').pop(), { type: 'usage', scope: 'local', hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+  assert.deepEqual(await r.invoke('live:usage'), { scope: 'local', hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+  await r.invoke('live:setConfig', { provider: 'claude', model: 'claude-opus-5-5' });
+  assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } });
+  const kept = JSON.parse(fs.readFileSync(path.join(r.userData, 'live-usage.json'), 'utf8'));
+  assert.equal(kept.stamps.length, 0);
+  assert.equal(kept.local.stamps.length, 1);
+  await r.invoke('live:start', 'y ahora');
+  await r.until('terminar la segunda', () => r.events('done').length === 2);
+  assert.deepEqual(r.sessions, ['claude']);
+  assert.equal(r.asks.length, 1);
+  assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+});
+
+test('si la consulta al modelo local falla después de comprobarlo, no se reenvía a Claude ni a ChatGPT', async (t) => {
+  const net = fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': () => { throw new TypeError('fetch failed'); } });
+  // La suscripción de mentira tiene una respuesta lista: si el cableado saltara a ella, la entregaría.
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /Ollama no respondió en 127\.0\.0\.1:11434\..*No consulté a ningún otro proveedor\./);
+  assert.equal(net.filter((call) => call.route === 'POST /api/chat').length, 1); // una sola vez: tampoco reintenta
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.deepEqual(r.acts(), []);
+  assert.deepEqual(r.texts('say'), []);
+});
+
+test('si la persona detiene mientras el modelo local contesta, la consulta tampoco se reenvía a Claude ni a ChatGPT', async (t) => {
+  let r = null;
+  // El servidor de mentira no llega a contestar: la persona detiene, y la consulta en curso se corta como la cortaría fetch.
+  const net = fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD,
+    'POST /api/chat': () => { r.invoke('live:stop'); throw new TypeError('aborted'); } });
+  // La suscripción de mentira tiene una respuesta lista: si el cableado saltara a ella, la entregaría.
+  r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+  assert.equal(net.filter((call) => call.route === 'POST /api/chat').length, 1);
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.deepEqual(r.texts('say'), []);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+// ---- Los modelos locales sobre las guardas de las ventanas ----
+test('con un programa local elegido tampoco se atiende ninguna orden que no envíe la ventana de Live', async (t) => {
+  // Los tres programas de mentira contestarían y la suscripción de mentira tiene una respuesta lista: nada de eso debe usarse.
+  const net = fakeNet(t, {
+    'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': answered(reply('No debería llegar', [])),
+    'GET /v1/models': { data: [{ id: QWEN }] },
+    'POST /v1/chat/completions': (body) => ({ choices: [{ message: { role: 'assistant', content: body.max_tokens === 1400 ? reply('No debería llegar', []) : 'blue yellow' }, finish_reason: 'stop' }] })
+  });
+  for (const provider of ['ollama', 'studio', 'local']) {
+    const r = boot(t, { stored: { provider: provider, model: QWEN }, replies: [reply('No debería llegar', [{ t: 'click', x: 500, y: 500 }])] });
+    const kept = fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8');
+    const strangers = {
+      'la capa': r.from(r.overlay),
+      'un marco dentro de la ventana': r.from(r.panel, { of: r.panel, inner: true }),
+      'la ventana con el marco ya descartado': r.from(r.panel, null),
+      'un remitente desconocido': {}
+    };
+    const told = r.panel.sent.length;
+    const drawn = r.overlay.sent.length;
+    for (const [who, event] of Object.entries(strangers)) {
+      for (const channel of Object.keys(ORDERS)) {
+        assert.equal(await r.invokeAs(event, channel, ...ORDERS[channel]), null, provider + ' · ' + channel + ' · ' + who);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(net.map((call) => call.host + ' ' + call.route), [], provider + ': se consultó al programa local');
+    assert.deepEqual(r.sessions, [], provider + ': se comprobó una suscripción');
+    assert.equal(r.asks.length, 0, provider + ': se consultó al modelo');
+    assert.equal(r.captures, 0, provider + ': se capturó la pantalla');
+    assert.deepEqual(r.sent(), [], provider + ': el ejecutor recibió algo');
+    assert.equal(r.ps.length + r.foreign.length, 0, provider + ': se lanzó un programa');
+    assert.equal(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8'), kept, provider + ': se cambió un ajuste');
+    assert.equal(r.panel.sent.length, told, provider + ': la ventana recibió un aviso');
+    assert.equal(r.overlay.sent.length, drawn, provider + ': la capa recibió algo');
+    assert.equal(r.shortcuts.size, 0, provider + ': se reservó una tecla');
+    // A la ventana de Live sí se le contesta, y con el consumo marcado como local.
+    assert.deepEqual(await r.invoke('live:usage'), { scope: 'local', hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } }, provider);
+  }
+});
+
+test('cada orden de Live se registra una sola vez y ninguna queda fuera de la lista', (t) => {
+  const r = boot(t);
+  assert.deepEqual(r.registered.slice().sort(), Object.keys(ORDERS).sort());
 });
