@@ -270,11 +270,13 @@ function setup() {
       pressable = new Map(); // una referencia de un paso anterior ya no vale
       if (!config.controls) return '';
       const found = new Map();
-      const text = controls.hints(controls.controlMap(await controlReader().snapshot({ signal: signal }), target.px), options && options.press === true ? found : null);
+      const snapshot = await controlReader().snapshot({ signal: signal });
+      const text = controls.hints(controls.controlMap(snapshot, target.px), options && options.press === true ? found : null);
       pressable = found;
       const refs = {};
       for (const [ref, entry] of found) refs[ref] = { x: entry.px, y: entry.py, name: entry.name };
-      return { text: text, refs: refs };
+      // `window` solo sirve para saber si dos lecturas son de la misma ventana; no se le envía al modelo.
+      return { text: text, refs: refs, window: snapshot && typeof snapshot.window === 'string' ? snapshot.window : '' };
     },
     // Pulsa un botón de la última lectura, una sola vez por referencia. El auxiliar vuelve a comprobar que sigue siendo el mismo.
     press: async (ref, signal) => {

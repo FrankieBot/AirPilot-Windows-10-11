@@ -3514,10 +3514,13 @@ test('sin lector, con el ajuste apagado o con un lector que falla, la consulta e
 });
 
 test('en «solo guía» también llega la lista, y en la observación no se pide', async () => {
-  const r = rig({ replies: [reply('mira aquí')], config: { mode: 'guide' }, controls: () => 'CONTROLES' });
+  const r = rig({ replies: [reply('mira aquí')], config: { mode: 'guide' }, controls: () => ({ text: 'CONTROLES', window: 'V1' }) });
   await r.run();
   assert.ok(r.prompts[0].includes('CONTROLES'));
   assert.deepEqual(r.acts, []);
+  assert.ok(!r.order.includes('look'), 'en Solo guía no se le pregunta la ventana al ejecutor');
+  assert.equal(r.named.length, 2, 'dos lecturas: tienen que nombrar la misma ventana');
+  assert.deepEqual(r.wants, [{ press: false }, { press: false }]);
   const w = rig({
     replies: [JSON.stringify({ say: 'preparo', actions: [{ t: 'panel', id: 'a', title: 'A', text: 'x' }], done: true, watch: true }), JSON.stringify({ say: '', actions: [], watch: false })],
     answers: ['allow'], controls: () => 'CONTROLES',
@@ -3539,6 +3542,102 @@ test('si la instrucción se detiene mientras se leen los controles, no se consul
   await r.run();
   assert.equal(r.frames, 1);
   assert.deepEqual(r.prompts, []);
+  assert.equal(r.budget.usage().day.used, 0, 'lo que no se consultó no gasta del tope');
+  assert.deepEqual(r.events.filter((e) => e.type === 'usage'), []);
+});
+
+// La lista se lee aparte de la imagen. Si entretanto cambió la ventana activa, es de otra ventana y no se envía.
+// (Casos pedidos en la revisión del PR 27.)
+for (const mode of ['act', 'guide']) {
+  test('descarta la lista de otra ventana en ' + mode, async () => {
+    const r = rig({
+      front: 'A', config: { mode }, replies: [reply('ok')],
+      controls: async (rr) => {
+        await new Promise((resolve) => setImmediate(resolve));
+        rr.front = 'B';
+        return 'Botón de prueba B';
+      }
+    });
+    await r.run('describe la pantalla');
+    assert.equal(r.frames, 1);
+    assert.equal(r.prompts.length, 1, 'la imagen sí se consulta, sin la lista');
+    assert.ok(!r.prompts.some((p) => p.includes('Botón de prueba B')));
+    assert.equal(r.last(), 'done');
+  });
+}
+
+test('al actuar, una lista de otra ventana tampoco deja referencias para pulsar', async () => {
+  const r = rig({
+    front: 'A', replies: [reply('pulso', [press()])], press: true,
+    controls: (rr) => { rr.front = 'B'; return listed()(); }
+  });
+  await r.run();
+  assert.ok(!r.prompts[0].includes('CONTROLES'));
+  assert.deepEqual(r.pressed, []);
+  assert.deepEqual(r.acts, []);
+});
+
+test('al actuar, si no se puede saber la ventana activa al comprobar la lista, la lista no se envía', async () => {
+  let looks = 0;
+  const r = rig({
+    replies: [reply('ok')], controls: () => 'CONTROLES',
+    onFocus: () => { looks += 1; if (looks > 1) throw new Error('sin ejecutor'); }
+  });
+  await r.run();
+  assert.equal(r.prompts.length, 1);
+  assert.ok(!r.prompts[0].includes('CONTROLES'));
+});
+
+test('en Solo guía la lista solo se envía si dos lecturas nombran la misma ventana', async () => {
+  const windows = ['V1', 'V2'];
+  const moved = rig({ replies: [reply('ok')], config: { mode: 'guide' }, controls: () => ({ text: 'CONTROLES', window: windows.shift() }) });
+  await moved.run();
+  assert.equal(moved.prompts.length, 1);
+  assert.ok(!moved.prompts[0].includes('CONTROLES'));
+  const nameless = rig({ replies: [reply('ok')], config: { mode: 'guide' }, controls: () => ({ text: 'CONTROLES' }) });
+  await nameless.run();
+  assert.ok(!nameless.prompts[0].includes('CONTROLES'));
+  assert.equal(nameless.named.length, 1, 'sin identidad no hay con qué comparar: no se lee otra vez');
+  let reads = 0;
+  const broken = rig({ replies: [reply('ok')], config: { mode: 'guide' }, controls: () => { reads += 1; if (reads > 1) throw new Error('roto'); return { text: 'CONTROLES', window: 'V1' }; } });
+  await broken.run();
+  assert.ok(!broken.prompts[0].includes('CONTROLES'));
+  assert.equal(broken.last(), 'done');
+});
+
+test('detener durante la segunda lectura de Solo guía no consulta ni gasta', async () => {
+  let reads = 0;
+  const r = rig({ replies: [reply('ok')], config: { mode: 'guide' }, deaf: true, controls: (rr) => {
+    reads += 1;
+    if (reads === 2) rr.runner.stop();
+    return { text: 'CONTROLES', window: 'V1' };
+  } });
+  await r.run();
+  assert.deepEqual(r.prompts, []);
+  assert.equal(r.budget.usage().day.used, 0);
+});
+
+// El puntero se recuerda desde antes de la primera captura: tomar el ratón mientras el modelo piensa también pausa.
+test('moverse a otra pantalla mientras llega el primer paso', async () => {
+  const r = rig({
+    displays: TRIO, config: { screen: said(3) }, answers: ['deny'],
+    replies: [reply('prueba', [click(300, 400)])],
+    onAsk: (rr) => { rr.pointer = { x: -450, y: 500 }; }
+  });
+  await r.run('revisa la prueba');
+  assert.deepEqual(r.acts, []);
+  assert.deepEqual(r.pressed, []);
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['takeover']);
+});
+
+test('mover el ratón mientras llega el primer paso también pausa una pulsación por referencia', async () => {
+  const r = rig({
+    answers: ['deny'], replies: [reply('pulso', [press()])], controls: listed(), press: true,
+    onAsk: (rr) => { rr.pointer = { x: 700, y: 700 }; }
+  });
+  await r.run();
+  assert.deepEqual(r.acts, []);
+  assert.deepEqual(r.pressed, []);
 });
 
 // Pulsar un botón por su nombre: para los frenos es un clic en su centro; lo único distinto es que no mueve el ratón.

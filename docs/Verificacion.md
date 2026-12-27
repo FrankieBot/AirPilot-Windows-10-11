@@ -554,6 +554,31 @@ Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **830 p
 - **Un botón pulsado puede enviar lo que AirPilot dejó escrito**, igual que un clic sobre ese botón. La tarjeta de lo pendiente solo sale con Enter.
 - **Una pulsación «sin confirmar» pudo tener efecto.** Live se lo dice al modelo y a la persona, y no la repite.
 
+## AirPilot Live · tres casos de la revisión del PR 27 (27 de diciembre de 2026)
+
+La revisión del PR 27 reprodujo tres casos con ventanas, pantallas, puntero, lector y proveedor simulados. Los tres eran ciertos y quedan corregidos.
+
+**La lista de otra ventana.** La lista de controles se lee aparte de la imagen. Si la ventana activa cambiaba entre una y otra, el modelo recibía la imagen de una ventana y los nombres de otra. Ahora, antes de enviar, Live comprueba de quién es la lista, y si no puede acreditarlo la consulta sale sin lista y sin referencias para pulsar, como antes de existir el lector:
+
+- Al actuar, la ventana activa tiene que ser la misma que el ejecutor nombró antes de capturar. Es una pregunta más al ejecutor por paso, solo cuando hay lista.
+- En Solo guía no se le pregunta nada al ejecutor, y eso no cambió. La lista se lee una segunda vez y las dos lecturas tienen que nombrar la misma ventana. Es una lectura más por paso, solo en ese modo y solo cuando hay lista.
+
+**El ratón durante la primera respuesta.** La posición del puntero se recordaba al llegar a la primera acción, así que moverlo mientras el modelo pensaba el primer paso no pausaba. Ahora se recuerda antes de la primera captura, y el primer paso pregunta igual que los siguientes, tanto para un clic como para una pulsación por referencia.
+
+**El contador.** La consulta se contaba antes de terminar la lectura de controles. Detener en ese rato sumaba una consulta que no se hizo. Ahora se cuenta justo antes de consultar.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Bucle de Live | 337 (antes 329) | Los cuatro casos de aceptación de la revisión y cuatro más: una lista de otra ventana tampoco deja referencias; sin saber la ventana activa no hay lista; en Solo guía, dos lecturas de ventanas distintas, una lectura sin identidad o una segunda lectura que falla; detener durante la segunda lectura; y el ratón movido antes de una pulsación por referencia. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **838 pruebas de JavaScript** (830 anteriores y 8 nuevas) y **210 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Seis fallos provocados en las líneas nuevas, los seis detectados. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+Lo que queda sin cubrir:
+
+- Si la ventana cambia y vuelve a ser la misma entre las dos comprobaciones, la lista se da por buena.
+- Cuando la persona permite seguir después de mover el ratón, Live continúa con la imagen que tenía. Un clic sigue pasando por la segunda mirada a ese punto y toda acción por la comprobación de ventana activa del ejecutor, pero no se captura una imagen nueva. Cambiarlo afecta a todos los pasos, no solo al primero, y queda por decidir.
+- Cuánto tarda la segunda lectura de Solo guía en un Windows real no se ha medido.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
