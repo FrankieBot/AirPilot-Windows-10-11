@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "roles": ["checkbox", "switch", "radio", "tab", "menuitem"],
+  "cases": [
+    {"id": "aplicado", "reached": true, "paint": "centro", "change": "ninguno", "expected": "observado"},
+    {"id": "solo_estado", "reached": true, "paint": "nada", "change": "ninguno", "expected": "observado"},
+    {"id": "tardío", "reached": true, "paint": "nada", "change": "segunda", "expected": "observado"},
+    {"id": "sin_efecto", "reached": false, "paint": "nada", "change": "ninguno", "expected": "sin_cambio"},
+    {"id": "reloj", "reached": false, "paint": "esquina", "change": "ninguno", "expected": "sin_cambio"},
+    {"id": "resaltado", "reached": false, "paint": "centro", "change": "ninguno", "expected": "sin_cambio"},
+    {"id": "otra_ventana", "reached": false, "paint": "centro", "change": "ventana", "expected": "revisar"},
+    {"id": "sustitución", "reached": false, "paint": "centro", "change": "identidad", "expected": "revisar"},
+    {"id": "otra_posición", "reached": true, "paint": "centro", "change": "posición", "expected": "revisar"},
+    {"id": "lista_parcial", "reached": true, "paint": "centro", "change": "parcial", "expected": "revisar"},
+    {"id": "lector_sin_estado", "reached": true, "paint": "esquina", "change": "sin_estado", "expected": "revisar"},
+    {"id": "cambio_monitor", "reached": true, "paint": "centro", "change": "monitor", "expected": "revisar"},
+    {"id": "lector_agotado", "reached": false, "paint": "esquina", "change": "sin_lectura", "expected": "revisar"},
+    {"id": "objetivo_ambiguo", "reached": false, "paint": "centro", "change": "duplicado", "expected": "revisar"}
+  ],
+  "guide": [
+    {"image": "A", "reads": ["A", "A"]},
+    {"image": "A", "reads": ["A", "B"]},
+    {"image": "A", "reads": ["B", "B"]}
+  ]
+}
