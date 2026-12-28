@@ -155,16 +155,25 @@ test('la tarjeta enseña enteros el motivo y el detalle más largos que arman la
   const typed = (text) => policy.normalize([{ t: 'type', text }], screen).items[0];
   const state = policy.newState();
   policy.track(state, typed('a'.repeat(500)));
-  const items = [{ t: 'key', keys: 'enter' }, { t: 'key', keys: 'ctrl+win+enter' }, typed('x'.repeat(249) + '\n' + 'y'.repeat(250)),
-    typed('clave: perroazul42\n' + 'y'.repeat(400))];
-  for (const item of items) {
-    const ruling = policy.classify(item, state);
+  // Lo pendiente que acaba en una etiqueta: la primera línea de lo que se escriba detrás es su valor.
+  const labelled = policy.newState();
+  policy.track(labelled, typed('a'.repeat(480) + ' clave='));
+  const cases = [[state, { t: 'key', keys: 'enter' }], [state, { t: 'key', keys: 'ctrl+win+enter' }],
+    [state, typed('x'.repeat(249) + '\n' + 'y'.repeat(250))], [state, typed('clave: perroazul42\n' + 'y'.repeat(400))],
+    [labelled, typed('DEMO\n' + 'y'.repeat(400))]];
+  const reasons = new Set();
+  for (const [pending, item] of cases) {
+    const ruling = policy.classify(item, pending);
     assert.equal(ruling.verdict, 'confirm');
+    const title = ruling.label || policy.describe(item);
     const r = rig();
-    r.confirm.ask(request({ title: policy.describe(item), reason: ruling.reason, detail: ruling.detail || '' }));
+    r.confirm.ask(request({ title: title, reason: ruling.reason, detail: ruling.detail || '' }));
+    assert.equal(r.view().title, title, JSON.stringify(item).slice(0, 60));
     assert.equal(r.view().reason, ruling.reason, JSON.stringify(item).slice(0, 60));
     assert.equal(r.view().detail, ruling.detail || '', JSON.stringify(item).slice(0, 60));
+    reasons.add(ruling.reason);
   }
+  assert.equal(reasons.size, cases.length, 'cada caso trae un motivo distinto');
 });
 
 test('la pregunta por la pantalla llega a la ventana con su propio tipo', () => {

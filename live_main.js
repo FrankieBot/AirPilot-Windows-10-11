@@ -34,6 +34,7 @@ let runner = null;
 let listening = false;
 let reader = null; // el lector de controles de la ventana activa (lib/live_controls.js); se crea con la primera lectura
 let pressable = new Map(); // los botones que el modelo puede pulsar por su referencia: solo los de la última lectura
+let hush = null; // corta el dictado que está escuchando; null si no hay ninguno
 let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
 let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
@@ -117,7 +118,6 @@ function createOverlay() {
   guard.seal(overlayWin);
   overlayWin.setIgnoreMouseEvents(true);
   overlayWin.setAlwaysOnTop(true, 'screen-saver');
-  overlayWin.loadFile(path.join(__dirname, 'overlay.html'));
   overlayWin.once('ready-to-show', () => { if (overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive(); });
   overlayWin.on('closed', () => { overlayWin = null; });
 }
@@ -228,7 +228,9 @@ function runPython(moduleName, input) {
   });
 }
 
+/** Lo que detiene la persona con ■, con Esc o al cerrar: el dictado que estuviera escuchando y lo que haga el bucle. */
 function stopLoop() {
+  if (hush) hush();
   if (runner) runner.stop();
 }
 
@@ -304,8 +306,11 @@ function listenScript() {
   return candidates.find((f) => fs.existsSync(f)) || '';
 }
 
-/** Corre scripts/listen.ps1 y devuelve su respuesta ya traducida por lib/voice.js. */
-function runListen(options, timeoutMs) {
+/**
+ * Corre scripts/listen.ps1 y devuelve su respuesta ya traducida por lib/voice.js. Con `onCut` entrega la forma de
+ * cortarlo: cierra el programa que escucha y lo que este alcance a contestar después ya no cuenta.
+ */
+function runListen(options, timeoutMs, onCut) {
   const file = listenScript();
   if (!file) return Promise.resolve({ ok: false, code: 'error', error: 'Falta el dictado (listen.ps1).' });
   return new Promise((resolve) => {
@@ -327,6 +332,7 @@ function runListen(options, timeoutMs) {
     child.stderr.on('data', (d) => { err += d.toString('utf8'); });
     child.on('error', failed);
     child.on('close', () => finish(voice.interpret(out, err)));
+    if (onCut) onCut(() => { finish(voice.stopped()); try { child.kill(); } catch { /* fin */ } });
   });
 }
 
@@ -335,8 +341,8 @@ async function dictate() {
   listening = true;
   try {
     send({ type: 'status', text: voice.listeningText(config.voiceLanguage) });
-    return await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS);
-  } finally { listening = false; }
+    return await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS, (cut) => { hush = cut; });
+  } finally { listening = false; hush = null; }
 }
 
 /** Lee el micrófono predeterminado y los reconocedores sin abrir el micrófono. */
@@ -376,11 +382,7 @@ function registerIpc() {
   } catch { /* sin avisos del equipo */ }
 }
 
-function open(context) {
-  ctx = context;
-  loadConfig();
-  setup();
-  registerIpc();
+function createPanel() {
   const d = screen.getPrimaryDisplay();
   liveWin = new BrowserWindow({
     width: 430,
@@ -401,13 +403,33 @@ function open(context) {
   // Antes de cargar nada: la ventana y la capa muestran solo su página y no reciben permisos web.
   guard.seal(liveWin);
   guard.denyPermissions(liveWin.webContents.session);
-  liveWin.loadFile(path.join(__dirname, 'live.html'));
+}
+
+/**
+ * Abre Live con todas sus guardas o no lo abre. Si una no se puede poner, no se carga ninguna página, no queda
+ * ninguna ventana ni se atiende ninguna orden, y quien pidió abrir recibe el error.
+ */
+function open(context) {
+  ctx = context;
+  loadConfig();
+  setup();
+  registerIpc();
+  try {
+    createPanel();
+    createOverlay();
+  } catch (error) {
+    if (liveWin && !liveWin.isDestroyed()) liveWin.destroy();
+    liveWin = null;
+    close();
+    throw error;
+  }
   liveWin.on('closed', () => {
     liveWin = null;
     close();
     app.quit();
   });
-  createOverlay();
+  liveWin.loadFile(path.join(__dirname, 'live.html'));
+  overlayWin.loadFile(path.join(__dirname, 'overlay.html'));
   const auto = app.isPackaged ? '' : (process.env.AIRPILOT_LIVE_TEST || '').trim();
   if (auto) liveWin.webContents.once('did-finish-load', () => setTimeout(() => runner.start(auto), 1200));
 }

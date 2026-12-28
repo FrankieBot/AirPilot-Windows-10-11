@@ -330,6 +330,21 @@ test('cuando lo pendiente no cabe entero queda su final, y una marca delante dic
 
 // Hay respuestas que no dicen cuántas acciones llegaron: un error del propio ejecutor, sus 20 segundos agotados, una salida
 // que no se entiende, o una cuenta que no puede ser (no es un número entero de acciones, o no es menor que el lote).
+test('la respuesta del ejecutor se lee tal cual solo si dice que hizo el lote entero o que se negó', () => {
+  const batch = policy.toExecutor({ t: 'type', text: 'hola' });
+  const clear = [{ ok: true, count: 1, focus: 'W1' }, { ok: false, code: 'focus', count: 0, error: 'La ventana activa cambió.' },
+    { ok: false, error: 'Tiempo agotado.' }];
+  for (const answer of clear) assert.equal(policy.answered(batch, answer), answer);
+  const unclear = [null, undefined, {}, { code: 'focus', count: 0 }, { ok: null, code: 'review', count: 0 }, { ok: 0, code: 'own' }, { ok: 'false', count: 0 },
+    { ok: 1, count: 1 }, { ok: true }, { ok: true, count: 0 }, { ok: true, count: 2 }, { ok: true, count: '1' }];
+  for (const answer of unclear) {
+    const read = policy.answered(batch, answer);
+    assert.equal(read.ok, false, JSON.stringify(answer));
+    assert.ok(typeof read.error === 'string' && read.error, JSON.stringify(answer));
+    assert.deepEqual(Object.keys(read).sort(), ['error', 'ok'], JSON.stringify(answer)); // ni código ni cuenta que seguir
+  }
+});
+
 const FAILED = { ok: false, error: 'Tiempo agotado.' };
 const UNKNOWN = {
   'un error sin cuenta': FAILED,
@@ -341,7 +356,16 @@ const UNKNOWN = {
   'una cuenta que no es un número': { ok: false, code: 'focus', count: NaN, error: '' },
   'una cuenta nula': { ok: false, code: 'focus', count: null, error: '' },
   'una cuenta igual al lote': { ok: false, code: 'focus', count: 3, error: '' }, // 'uno\ndos' son tres acciones
-  'una cuenta mayor que el lote': { ok: false, code: 'focus', count: 99, error: '' }
+  'una cuenta mayor que el lote': { ok: false, code: 'focus', count: 99, error: '' },
+  // Tampoco lo dice la que no es ninguna de las dos del ejecutor: ni «lo hice entero», con `ok` true y la cuenta del
+  // lote, ni una negativa, con `ok` false. Los lotes de estas pruebas son de una acción o de tres.
+  'un «ok» escrito como texto': { ok: 'false', count: 0, error: '' },
+  'un «ok» que es un número': { ok: 1, count: 0 },
+  'un «ok» escrito como texto y con la cuenta de un lote': { ok: 'true', count: 1 },
+  'un lote hecho sin cuenta': { ok: true, focus: 'W1' },
+  'un lote hecho con cuenta cero': { ok: true, count: 0, focus: 'W1' },
+  'un lote hecho con una cuenta que no es la suya': { ok: true, count: 2, focus: 'W1' },
+  'un lote hecho con la cuenta escrita como texto': { ok: true, count: '1', focus: 'W1' }
 };
 
 test('si el ejecutor no dice cuántas acciones hizo, el texto queda pendiente entero y ninguno de sus Enter se da por pulsado', () => {
@@ -742,11 +766,13 @@ test('todo lo que al llegar borra lo pendiente pasa antes por una tarjeta que lo
     typed('uno\ndos'), typed('uno\n'), typed('\n'), typed('usuario\nclave: perroazul42'), typed('clave: perroazul42\n')];
   const keeps = [key('tab'), key('ctrl+v'), key('ctrl+shift+v'), key('a'), key('space'), key('shift+a'), key('win+r'), key('delete'), key('alt+f4'), key('ctrl+m'), key('ctrl+j'), typed('uno'), typed('clave: perroazul42'),
     { t: 'click', x: 1, y: 1, button: 'left', count: 1 }, { t: 'scroll', dy: 3 }, { t: 'move', x: 1, y: 1 }, { t: 'wait', ms: 5 }];
+  // Lo que queda pendiente después: lo que enseñaría la tarjeta del Enter siguiente, o nada si ese Enter no preguntaría.
   const after = (item) => {
     const state = policy.newState();
     policy.track(state, { t: 'type', text: 'del *' });
     policy.track(state, item);
-    return state.typed;
+    const enter = policy.classify(key('enter'), state);
+    return enter.verdict === 'confirm' ? enter.detail : '';
   };
   for (const item of clears) {
     assert.ok(!after(item).startsWith('del *'), 'borra lo pendiente: ' + JSON.stringify(item));
@@ -755,6 +781,608 @@ test('todo lo que al llegar borra lo pendiente pasa antes por una tarjeta que lo
     assert.ok(String(ruling.detail).startsWith('del *'), JSON.stringify([item, ruling]));
   }
   for (const item of keeps) assert.ok(after(item).startsWith('del *'), 'no borra lo pendiente: ' + JSON.stringify(item));
+});
+
+// Lo pendiente se lleva por ventana. Lo escrito en una espera al Enter de esa misma ventana; el Enter de otra pregunta
+// mientras no haya llegado ninguno desde que se escribió, y su tarjeta lo enseña delante, entre corchetes.
+const ENTER_WHY = 'Enter puede enviar o ejecutar lo que AirPilot haya escrito o pegado desde su último Enter.';
+const elsewhere = (text) => '[escrito fuera de esta ventana: ' + text + ']';
+const enterAt = (state, where) => policy.classify(key('enter'), state, where);
+
+test('una tecla que no escribe nada no vuelve a hacer preguntar por lo escrito en otra ventana', () => {
+  const state = policy.newState();
+  policy.track(state, typed('BORRADOR'), 'A');
+  policy.track(state, key('enter'), 'B'); // llegó un Enter a otra ventana
+  assert.equal(enterAt(state, 'B').verdict, 'allow');
+  for (const keys of ['left', 'backspace', 'ctrl+a', 'f5']) policy.track(state, key(keys), 'A');
+  assert.equal(enterAt(state, 'B').verdict, 'allow');
+  assert.equal(enterAt(state, 'A').detail, 'BORRADOR'); // su propio Enter sigue preguntando por ello
+  assert.equal(state.at.size, 1); // y en una ventana donde nada se escribió no queda nada anotado
+});
+
+test('lo escrito en una ventana sigue pendiente para su Enter aunque llegue un Enter a otra', () => {
+  const state = policy.newState();
+  policy.track(state, typed('BORRADOR'), 'A');
+  assert.deepEqual(enterAt(state, 'B'), { verdict: 'confirm', reason: ENTER_WHY, detail: elsewhere('BORRADOR') });
+  policy.track(state, key('enter'), 'B');
+  // El Enter llegó a B: allí no queda nada, y en A sigue lo suyo.
+  assert.deepEqual(enterAt(state, 'B'), { verdict: 'allow' });
+  assert.deepEqual(enterAt(state, 'C'), { verdict: 'allow' });
+  assert.deepEqual(enterAt(state, 'A'), { verdict: 'confirm', reason: ENTER_WHY, detail: 'BORRADOR' });
+  policy.track(state, key('enter'), 'A');
+  for (const where of ['A', 'B', 'C']) assert.deepEqual(enterAt(state, where), { verdict: 'allow' }, where);
+});
+
+test('la tarjeta enseña delante lo escrito fuera y detrás lo de su ventana', () => {
+  const state = policy.newState();
+  policy.track(state, typed('uno'), 'A');
+  policy.track(state, typed('dos'), 'B');
+  assert.equal(enterAt(state, 'A').detail, elsewhere('dos') + 'uno');
+  assert.equal(enterAt(state, 'B').detail, elsewhere('uno') + 'dos');
+  assert.equal(enterAt(state, 'C').detail, elsewhere('unodos'));
+});
+
+test('lo que se escribe después en la otra ventana vuelve a salir, entero, en el Enter de esta', () => {
+  const state = policy.newState();
+  policy.track(state, typed('uno'), 'A');
+  policy.track(state, key('enter'), 'B');
+  assert.deepEqual(enterAt(state, 'B'), { verdict: 'allow' });
+  policy.track(state, typed('dos'), 'A');
+  assert.equal(enterAt(state, 'B').detail, elsewhere('unodos'));
+  assert.equal(enterAt(state, 'A').detail, 'unodos');
+});
+
+test('un texto cortado tras uno de sus Enter cuenta ese Enter para su ventana', () => {
+  const state = policy.newState();
+  policy.track(state, typed('uno'), 'A');
+  policy.track(state, typed('dos'), 'B');
+  // «x», Enter e «y» en B; el ejecutor se detuvo tras el Enter.
+  policy.trackOutcome(state, typed('x\ny'), refused(2), 'B');
+  assert.deepEqual(enterAt(state, 'B'), { verdict: 'allow' });
+  assert.equal(enterAt(state, 'A').detail, 'uno');
+});
+
+test('lo que quizá se escribió en otra ventana también hace preguntar al Enter de esta', () => {
+  const state = policy.newState();
+  policy.trackOutcome(state, typed('hola'), FAILED, 'A');
+  assert.equal(enterAt(state, 'B').detail, elsewhere('hola'));
+  assert.equal(enterAt(state, 'A').detail, 'hola');
+});
+
+test('un Enter que no consta que llegara no da nada por enviado en ninguna ventana', () => {
+  const state = policy.newState();
+  policy.track(state, typed('uno'), 'A');
+  policy.track(state, typed('dos'), 'B');
+  for (const outcome of [FAILED, refused(0), undefined]) {
+    policy.trackOutcome(state, key('enter'), outcome, 'B');
+    assert.equal(enterAt(state, 'B').detail, elsewhere('uno') + 'dos', JSON.stringify(outcome));
+    assert.equal(enterAt(state, 'A').detail, elsewhere('dos') + 'uno', JSON.stringify(outcome));
+  }
+});
+
+test('Ctrl+M y Ctrl+J preguntan en otra ventana como un Enter, y al llegar no borran nada', () => {
+  for (const keys of ENTER_LIKE) {
+    const state = policy.newState();
+    policy.track(state, typed('uno'), 'A');
+    const asked = policy.classify(key(keys), state, 'B');
+    assert.equal(asked.verdict, 'confirm', keys);
+    assert.equal(asked.detail, elsewhere('uno'), keys);
+    policy.track(state, key(keys), 'B');
+    assert.equal(enterAt(state, 'B').detail, elsewhere('uno'), keys);
+    assert.equal(enterAt(state, 'A').detail, 'uno', keys);
+  }
+});
+
+test('un atajo del sistema que lleva Enter y un texto de varias líneas también enseñan lo escrito fuera', () => {
+  const state = policy.newState();
+  policy.track(state, typed('uno'), 'A');
+  policy.track(state, typed('dos'), 'B');
+  const system = policy.classify(key('win+enter'), state, 'B');
+  assert.equal(system.detail, elsewhere('uno') + 'dos');
+  assert.match(system.reason, /funciones del sistema/);
+  const lines = policy.classify(typed('x\ny'), state, 'B');
+  assert.equal(lines.detail, elsewhere('uno') + 'dosx\ny');
+  assert.match(lines.reason, /aparece delante/);
+  assert.equal(policy.classify(typed('x\ny'), state, 'C').detail, elsewhere('unodos') + 'x\ny');
+  const secret = policy.classify(typed('usuario\nclave: perroazul42'), state, 'B');
+  assert.equal(secret.detail, elsewhere('uno') + 'dos');
+  assert.match(secret.reason, /es lo que aparece aquí/);
+});
+
+test('en la tarjeta, lo de esta ventana va entero y de lo escrito fuera queda el final que quepa', () => {
+  const state = policy.newState();
+  policy.track(state, typed('a'.repeat(250) + 'b'.repeat(250)), 'A');
+  policy.track(state, typed('p'.repeat(500)), 'B');
+  const enter = enterAt(state, 'B').detail;
+  assert.equal(enter.length, 600);
+  assert.ok(enter.endsWith(']' + 'p'.repeat(500)));
+  assert.equal(enter.slice(0, 100), elsewhere('…' + 'b'.repeat(66)));
+  // Con un texto nuevo que casi llena la tarjeta: el texto entero, el final de lo de esta ventana y, de lo de fuera, la marca.
+  const text = 'x'.repeat(249) + '\n' + 'y'.repeat(250);
+  const lines = policy.classify(typed(text), state, 'B').detail;
+  assert.equal(lines.length, 600);
+  assert.equal(lines, elsewhere('…') + '…' + 'p'.repeat(65) + text);
+  // Donde solo hay texto de fuera, cabe más de él.
+  const other = enterAt(state, 'C').detail;
+  assert.equal(other.length, 600);
+  assert.equal(other, elsewhere('…' + 'b'.repeat(66) + 'p'.repeat(500)));
+});
+
+test('sin decir la ventana, todo cuenta como escrito en una misma; y lo anotado sin ventana se enseña como escrito fuera', () => {
+  const state = policy.newState();
+  policy.track(state, typed('hola'));
+  assert.deepEqual(policy.classify(key('enter'), state), { verdict: 'confirm', reason: ENTER_WHY, detail: 'hola' });
+  assert.equal(enterAt(state, 'A').detail, elsewhere('hola'));
+  policy.track(state, key('enter'));
+  assert.deepEqual(policy.classify(key('enter'), state), { verdict: 'allow' });
+  assert.deepEqual(enterAt(state, 'A'), { verdict: 'allow' });
+});
+
+// Un dato con forma de secreto puede llegar en trozos: la etiqueta en una acción y el valor en otra, un PIN tecla a tecla,
+// una tarjeta en grupos. Lo pendiente de cada ventana se revisa cada vez que crece: la acción que forma o continúa el
+// dato pide permiso sin enseñarlo, y en lo pendiente queda la marca en vez del dato.
+const wrote = (items, where) => {
+  const state = policy.newState();
+  for (const item of items) policy.track(state, item, where);
+  return state;
+};
+const pendingAt = (state, where) => {
+  const enter = policy.classify(key('enter'), state, where);
+  return enter.verdict === 'confirm' ? enter.detail : '';
+};
+const JOINED = /ya escribió en esta ventana/;
+const aClick = { t: 'click', x: 10, y: 10, button: 'left', count: 1 };
+
+test('el valor que llega después de su etiqueta pide permiso sin enseñarse, y en lo pendiente queda la marca', () => {
+  assert.equal(verdict(typed('clave=')), 'allow'); // la etiqueta sola es texto corriente
+  const state = wrote([typed('clave=')]);
+  assert.equal(pendingAt(state), 'clave=');
+  const item = typed('DEMO');
+  const ruling = policy.classify(item, state);
+  assert.equal(ruling.verdict, 'confirm');
+  assert.match(ruling.reason, JOINED);
+  assert.match(ruling.reason, /clave|tarjeta/);
+  assert.equal(ruling.detail, undefined);
+  assert.match(ruling.label, /parece secreto/);
+  assert.match(ruling.label, /4 caracteres/);
+  assert.ok(!ruling.label.includes('DEMO'), ruling.label);
+  policy.track(state, item);
+  assert.equal(pendingAt(state), HIDDEN);
+});
+
+test('un PIN que llega tecla a tecla después de su etiqueta pide permiso en cada tecla y no se reconstruye', () => {
+  const state = wrote([typed('pin=')]);
+  for (const digit of ['7', '3', '9', '5']) {
+    const ruling = policy.classify(key(digit), state);
+    assert.equal(ruling.verdict, 'confirm', digit);
+    assert.match(ruling.reason, JOINED, digit);
+    assert.match(ruling.label, /parece secreto/);
+    assert.ok(!/\d/.test(ruling.label), ruling.label);
+    policy.track(state, key(digit));
+    assert.equal(pendingAt(state), HIDDEN, digit);
+  }
+});
+
+test('la etiqueta y su valor pueden llegar en más trozos: el que continúa el dato pide permiso y lo oculta desde la etiqueta', () => {
+  // Con uno o dos caracteres de valor la etiqueta todavía es texto corriente; el siguiente ya continúa un dato.
+  const short = wrote([typed('pin=1')]);
+  assert.equal(pendingAt(short), 'pin=1');
+  assert.equal(verdict(key('2'), short), 'confirm');
+  policy.track(short, key('2'));
+  assert.equal(pendingAt(short), HIDDEN);
+  // La propia etiqueta en dos trozos, y con un espacio antes del valor.
+  for (const before of [['clave', '='], ['token', ': '], ['api', '_key = ']]) {
+    const state = wrote(before.map(typed));
+    assert.equal(pendingAt(state), before.join(''));
+    const ruling = policy.classify(typed('abc123'), state);
+    assert.equal(ruling.verdict, 'confirm', before.join(''));
+    assert.match(ruling.reason, JOINED);
+    policy.track(state, typed('abc123'));
+    assert.equal(pendingAt(state), HIDDEN, before.join(''));
+  }
+});
+
+test('un dato sin etiqueta que se completa en trozos pide permiso al completarse y deja de enseñarse entero', () => {
+  // Datos inventados con la forma de los reales, partidos donde cada trozo por separado es texto corriente.
+  const pieces = [['sk-', 'a1B2'.repeat(5)], ['4111', '1111', '1111', '1111'], ['123-45-', '6789'], ['d41d8cd98f00b204', 'e9800998ecf8427e']];
+  for (const parts of pieces) {
+    const state = policy.newState();
+    parts.slice(0, -1).forEach((text) => {
+      assert.equal(verdict(typed(text), state), 'allow', text);
+      policy.track(state, typed(text));
+    });
+    assert.equal(pendingAt(state), parts.slice(0, -1).join(''));
+    const last = typed(parts[parts.length - 1]);
+    const ruling = policy.classify(last, state);
+    assert.equal(ruling.verdict, 'confirm', parts.join('|'));
+    assert.match(ruling.reason, JOINED);
+    assert.ok(!ruling.label.includes(last.text), ruling.label);
+    policy.track(state, last);
+    assert.equal(pendingAt(state), HIDDEN, parts.join('|'));
+  }
+});
+
+test('lo escrito antes del dato sigue a la vista, y lo que viene después de un espacio vuelve a enseñarse', () => {
+  const state = wrote([typed('usuario=ana clave='), typed('DEMO')]);
+  assert.equal(pendingAt(state), 'usuario=ana ' + HIDDEN);
+  assert.equal(verdict(typed('XY y más'), state), 'confirm'); // «XY» todavía continúa el dato
+  policy.track(state, typed('XY y más'));
+  assert.equal(pendingAt(state), 'usuario=ana ' + HIDDEN + ' y más');
+  assert.equal(verdict(typed('hola'), state), 'allow');
+  policy.track(state, typed('hola'));
+  assert.equal(pendingAt(state), 'usuario=ana ' + HIDDEN + ' y máshola');
+});
+
+test('un clic o Tab dan por terminado el dato oculto; sin ellos, lo que se escribe a continuación sigue siendo parte de él', () => {
+  for (const closer of [aClick, key('tab'), key('shift+tab')]) {
+    const state = wrote([typed('clave='), typed('DEMO'), closer]);
+    assert.equal(verdict(typed('hola'), state), 'allow', JSON.stringify(closer));
+    policy.track(state, typed('hola'));
+    assert.equal(pendingAt(state), HIDDEN + 'hola');
+  }
+  for (const other of [null, key('left'), key('backspace'), key('home'), { t: 'move', x: 5, y: 5 }, { t: 'scroll', dy: -2 }]) {
+    const state = wrote([typed('clave='), typed('DEMO')].concat(other ? [other] : []));
+    assert.equal(verdict(typed('hola'), state), 'confirm', JSON.stringify(other));
+    policy.track(state, typed('hola'));
+    assert.equal(pendingAt(state), HIDDEN);
+  }
+});
+
+test('un clic o un Tab que no consta que llegaran no dan por terminado el dato', () => {
+  for (const closer of [aClick, key('tab')]) {
+    for (const outcome of [refused(0), FAILED, { ok: true, count: 0 }]) {
+      const state = wrote([typed('clave='), typed('DEMO')]);
+      policy.trackOutcome(state, closer, outcome);
+      assert.equal(verdict(typed('hola'), state), 'confirm', JSON.stringify([closer, outcome]));
+    }
+  }
+});
+
+test('la tecla de espacio da por terminado el dato y queda con su nombre', () => {
+  const state = wrote([typed('clave='), typed('DEMO')]);
+  assert.equal(verdict(key('space'), state), 'allow');
+  policy.track(state, key('space'));
+  assert.equal(verdict(typed('hola'), state), 'allow');
+  policy.track(state, typed('hola'));
+  assert.equal(pendingAt(state), HIDDEN + '[space]hola');
+});
+
+test('una tecla con Shift o AltGr, o un pegado, justo después de la etiqueta o del dato cuentan como parte de él', () => {
+  for (const keys of ['shift+a', 'ctrl+alt+e', 'ctrl+v', 'ctrl+shift+v']) {
+    // También detrás de un valor que empezó a llegar con su etiqueta, todavía corto para reconocerlo.
+    for (const before of [['pin='], ['pin=', '7395'], ['pin=73']]) {
+      const state = wrote(before.map(typed));
+      const ruling = policy.classify(key(keys), state);
+      assert.equal(ruling.verdict, 'confirm', keys);
+      assert.match(ruling.reason, JOINED, keys);
+      policy.track(state, key(keys));
+      assert.equal(pendingAt(state), HIDDEN, keys);
+    }
+  }
+  // De la tecla que escribe no se dice cuál es; de un pegado no hay nada que ocultar y conserva su nombre.
+  const state = wrote([typed('pin=')]);
+  const shifted = policy.classify(key('shift+a'), state);
+  assert.match(shifted.label, /parece secreto/);
+  assert.notEqual(shifted.label, policy.describe(key('shift+a')));
+  assert.equal(policy.classify(key('ctrl+v'), state).label, undefined);
+});
+
+test('un trozo que quizá llegó cuenta como llegado: ni se enseña ni deja de preguntar por lo que siga', () => {
+  const state = wrote([typed('clave=')]);
+  policy.trackOutcome(state, typed('DEMO'), FAILED);
+  assert.equal(pendingAt(state), HIDDEN);
+  assert.equal(verdict(typed('MAS'), state), 'confirm');
+  const untouched = wrote([typed('clave=')]);
+  policy.trackOutcome(untouched, typed('DEMO'), refused(0)); // el ejecutor dice que no lo escribió
+  assert.equal(pendingAt(untouched), 'clave=');
+});
+
+test('un texto de varias líneas cuya primera línea continúa el dato enseña lo pendiente y nunca el texto', () => {
+  const item = typed('DEMO\notra cosa');
+  const state = wrote([typed('clave=')]);
+  const ruling = policy.classify(item, state);
+  assert.equal(ruling.verdict, 'confirm');
+  assert.match(ruling.reason, JOINED);
+  assert.match(ruling.reason, /saltos de línea/);
+  assert.equal(ruling.detail, 'clave=');
+  assert.ok(!ruling.label.includes('DEMO') && !ruling.label.includes('otra'), ruling.label);
+  policy.track(state, item);
+  assert.equal(pendingAt(state), 'otra cosa'); // su Enter envió el dato; queda lo que venía detrás
+  const cut = wrote([typed('clave=')]);
+  policy.trackOutcome(cut, item, refused(1)); // llegó la primera línea y no su Enter
+  assert.equal(pendingAt(cut), HIDDEN);
+});
+
+test('cada ventana lleva lo suyo: una etiqueta pendiente en una no convierte en secreto lo que se escribe en otra', () => {
+  const state = policy.newState();
+  policy.track(state, typed('clave='), 'A');
+  assert.equal(policy.classify(typed('DEMO'), state, 'B').verdict, 'allow');
+  policy.track(state, typed('DEMO'), 'B');
+  assert.equal(enterAt(state, 'B').detail, elsewhere('clave=') + 'DEMO');
+  assert.equal(policy.classify(typed('DEMO'), state, 'A').verdict, 'confirm');
+  policy.track(state, typed('DEMO'), 'A');
+  assert.equal(enterAt(state, 'A').detail, elsewhere('DEMO') + HIDDEN);
+});
+
+test('el texto corriente sigue siendo corriente aunque llegue en trozos', () => {
+  const pieces = [['spin: ', '1200 rpm'], ['autoclave: ', '121 grados'], ['la clave del éxito ', 'es la constancia'], ['1234 5678 ', '9012 3456'],
+    ['hola ', 'mundo'], ['token', ' de acceso'], ['pedido ', '20261221-000123'], ['sk-', 'ip'], ['a'.repeat(20), 'a'.repeat(20)]];
+  for (const [first, second] of pieces) {
+    const state = wrote([typed(first)]);
+    const ruling = policy.classify(typed(second), state);
+    assert.equal(ruling.verdict, 'allow', first + second);
+    assert.equal(ruling.label, undefined);
+    policy.track(state, typed(second));
+    assert.equal(pendingAt(state), first + second);
+  }
+});
+
+test('después de un dato que parece secreto escrito de una vez, lo que sigue sin espacio también es parte de él', () => {
+  const state = wrote([typed('clave=DEMO')]);
+  assert.equal(pendingAt(state), HIDDEN);
+  assert.equal(verdict(typed('MAS'), state), 'confirm');
+  assert.equal(verdict(key('7'), state), 'confirm');
+  assert.equal(verdict(typed(' y sigo'), state), 'allow'); // empieza con un espacio: ya es texto nuevo
+  // Dos datos seguidos, cada uno reconocido por sí solo, dejan cada uno su marca.
+  assert.equal(pendingAt(wrote([typed(SECRETS[0]), typed(SECRETS[0])])), HIDDEN + HIDDEN);
+});
+
+test('lo pendiente con un dato oculto tampoco pasa de 500 caracteres: se pierde lo más antiguo', () => {
+  const state = wrote([typed('c'.repeat(494) + ' pin='), key('7')]);
+  assert.equal(pendingAt(state), '…' + 'c'.repeat(498 - HIDDEN.length) + ' ' + HIDDEN); // la marca de delante, lo que cabe, el espacio y el dato
+  assert.equal(pendingAt(state).length, 500);
+});
+
+test('lo que sigue pegado a un dato, hasta el primer espacio, queda oculto con él', () => {
+  const state = wrote([typed('sk-'), typed('a1B2'.repeat(4) + '/extra fin')]);
+  assert.equal(pendingAt(state), HIDDEN + ' fin');
+  assert.equal(verdict(typed('y sigo'), state), 'allow'); // detrás del espacio ya es texto nuevo
+});
+
+test('un texto de varias líneas se revisa entero junto a lo pendiente, no solo su primera línea', () => {
+  const state = wrote([typed('Asunto del token')]);
+  const item = typed(':\nrenovar el acceso');
+  assert.ok(policy.looksSecret('Asunto del token' + item.text)); // escrito de una vez tampoco se enseñaría
+  const ruling = policy.classify(item, state);
+  assert.equal(ruling.verdict, 'confirm');
+  assert.match(ruling.reason, JOINED);
+  assert.equal(ruling.detail, 'Asunto del token');
+  assert.ok(!ruling.label.includes('renovar'), ruling.label);
+  policy.track(state, item);
+  assert.equal(pendingAt(state), HIDDEN + ' el acceso');
+});
+
+test('un salto de línea no separa una etiqueta de su valor: venga con el valor, con la etiqueta o como tecla aparte', () => {
+  // El salto de línea llega con el valor: su Enter puede enviar lo pendiente, y el texto nuevo no se enseña.
+  const withValue = wrote([typed('clave=')]);
+  const ruling = policy.classify(typed('\nDEMO'), withValue);
+  assert.equal(ruling.verdict, 'confirm');
+  assert.match(ruling.reason, JOINED);
+  assert.match(ruling.reason, /saltos de línea/);
+  assert.equal(ruling.detail, 'clave=');
+  assert.ok(!ruling.label.includes('DEMO'), ruling.label);
+  policy.track(withValue, typed('\nDEMO'));
+  assert.equal(pendingAt(withValue), HIDDEN); // el Enter envió la etiqueta; del valor queda la marca
+  // El salto de línea llegó con la etiqueta.
+  const withLabel = wrote([typed('clave=\n')]);
+  assert.equal(pendingAt(withLabel), '');
+  const after = policy.classify(typed('DEMO'), withLabel);
+  assert.equal(after.verdict, 'confirm');
+  assert.match(after.reason, JOINED);
+  assert.equal(after.detail, undefined);
+  assert.ok(!after.label.includes('DEMO'), after.label);
+  policy.track(withLabel, typed('DEMO'));
+  assert.equal(pendingAt(withLabel), HIDDEN);
+  // El Enter fue una tecla aparte, y el valor llega entero o tecla a tecla.
+  const apart = wrote([typed('pin='), key('enter')]);
+  assert.equal(pendingAt(apart), '');
+  assert.match(policy.classify(typed('7395'), apart).reason || '', JOINED);
+  const digit = policy.classify(key('7'), apart);
+  assert.equal(digit.verdict, 'confirm');
+  assert.match(digit.reason, JOINED);
+  policy.track(apart, key('7'));
+  assert.equal(pendingAt(apart), HIDDEN);
+});
+
+test('lo que con su salto de línea no se enseñaría escrito de una vez, tampoco se enseña cuando llega con un Enter en medio', () => {
+  const secret = [['clave=', 'DEMO'], ['Asunto del token:', 'renovar el acceso'], ['Authorization: Bearer', 'abcdefghij0123456789'], ['pin', ': 7395'], ['mi clave', '= perroazul42']];
+  const plain = [['hola', 'mundo'], ['4111 1111', '1111 1111'], ['spin:', '1200 rpm'], ['sk-', 'a1B2'.repeat(3)], ['Asunto:', 'renovar el acceso'], ['la clave del éxito', 'es la constancia']];
+  for (const [first, second] of secret.concat(plain)) {
+    const whole = policy.looksSecret(first + '\n' + second);
+    assert.equal(whole, secret.some((pair) => pair[0] === first), first); // la lista dice lo mismo que la regla de un texto entero
+    assert.equal(verdict(typed(first)), 'allow', first); // cada parte, por sí sola, es texto corriente
+    assert.equal(verdict(typed(second)), 'allow', second);
+    const ways = {
+      'el Enter como tecla aparte': [wrote([typed(first), key('enter')]), typed(second)],
+      'el Enter con la primera parte': [wrote([typed(first + '\n')]), typed(second)],
+      'el Enter con la segunda parte': [wrote([typed(first)]), typed('\n' + second)]
+    };
+    for (const [name, [state, item]] of Object.entries(ways)) {
+      const note = name + ': ' + first + ' | ' + second;
+      const ruling = policy.classify(item, state);
+      assert.equal(JOINED.test(ruling.reason || ''), whole, note);
+      if (!whole && !item.text.includes('\n')) {
+        assert.equal(ruling.verdict, 'allow', note);
+        assert.equal(ruling.label, undefined, note);
+      }
+      policy.track(state, item);
+      const pending = pendingAt(state);
+      if (whole) assert.ok(pending.startsWith(HIDDEN) && !pending.includes(second.split(' ')[0]), note + ': ' + pending);
+      else assert.equal(pending, second, note);
+    }
+  }
+});
+
+test('un valor corto también cuenta aunque llegue detrás de un espacio o de un salto de línea', () => {
+  for (const text of [' ab', '\nab', ' \n ab']) {
+    const state = wrote([typed('pin:')]);
+    const item = { t: 'type', text: text };
+    const ruling = policy.classify(item, state);
+    assert.equal(ruling.verdict, 'confirm', JSON.stringify(text));
+    assert.match(ruling.reason, JOINED, JSON.stringify(text));
+    policy.track(state, item);
+    assert.equal(pendingAt(state), HIDDEN, JSON.stringify(text));
+  }
+  // Solo espacios o saltos de línea detrás de la etiqueta todavía no son su valor.
+  for (const text of [' ', '\n', ' \n ']) {
+    assert.doesNotMatch(policy.classify({ t: 'type', text: text }, wrote([typed('pin:')])).reason || '', JOINED, JSON.stringify(text));
+  }
+});
+
+test('un espacio o un salto de línea terminan un valor ya empezado: lo que sigue es texto nuevo', () => {
+  // «clave=ab» en una acción es texto corriente, y «clave=ab cdef» o «clave=ab», Enter y «cdef» también lo serían.
+  for (const next of [' cdef', '\ncdef', ' \n cdef']) {
+    const state = wrote([typed('clave=ab')]);
+    const item = { t: 'type', text: next };
+    assert.doesNotMatch(policy.classify(item, state).reason || '', JOINED, JSON.stringify(next));
+    policy.track(state, item);
+    assert.equal(pendingAt(state), next.includes('\n') ? next.split('\n').pop() : 'clave=ab' + next, JSON.stringify(next));
+  }
+  assert.equal(verdict(typed('cdef'), wrote([typed('clave=ab'), key('enter')])), 'allow');
+  assert.equal(verdict(typed('cdef'), wrote([typed('clave=ab'), key('space')])), 'allow');
+  // Pegado al valor empezado sí lo continúa.
+  assert.match(policy.classify(typed('cdef'), wrote([typed('clave=ab')])).reason, JOINED);
+  assert.match(policy.classify(key('c'), wrote([typed('clave=ab')])).reason, JOINED);
+});
+
+test('de un texto de varias líneas que su tarjeta enseñó entero queda pendiente su última línea, tal cual', () => {
+  // La tarjeta juzga el texto entero. Dentro de un mismo texto, una palabra corta en la línea siguiente a una etiqueta es
+  // texto corriente, como lo sería en la misma línea.
+  for (const [text, last] of [['clave:\ncd ..', 'cd ..'], ['pin:\n12 unidades', '12 unidades'], ['Usuario y clave:\nno', 'no']]) {
+    const item = typed(text);
+    const ruling = policy.classify(item, policy.newState());
+    assert.equal(ruling.verdict, 'confirm', text);
+    assert.equal(ruling.detail, text);
+    assert.equal(pendingAt(wrote([item])), last, text);
+    // Y lo mismo si el ejecutor se niega después de la segunda línea, sin pulsar un Enter más.
+    const cut = policy.newState();
+    policy.trackOutcome(cut, typed(text + '\n'), refused(3));
+    assert.equal(pendingAt(cut), last, text);
+  }
+});
+
+test('lo que queda pendiente de un texto no oculta nada que su tarjeta no ocultara, llegue entero o a medias', () => {
+  const LINES = ['clave:', 'pin =', 'Asunto del token:', 'cd ..', 'ab', '12 unidades', 'hola', ' ', ''];
+  const BEFORE = [[], [typed('hola ')], [typed('pin:')], [typed('clave='), key('enter')], [typed('nota'), key('enter')]];
+  let seen = 0;
+  for (const before of BEFORE) {
+    for (const first of LINES) for (const second of LINES) for (const third of [null].concat(LINES)) {
+      const item = typed([first, second].concat(third === null ? [] : [third]).join('\n'));
+      const ruling = policy.classify(item, wrote(before));
+      if (JOINED.test(ruling.reason || '') || policy.looksSecret(item.text)) continue; // esa tarjeta no enseña el texto
+      const batch = policy.toExecutor(item);
+      for (let count = 0; count <= batch.length; count++) {
+        const state = wrote(before);
+        let want = pendingAt(state);
+        policy.trackOutcome(state, item, count === batch.length ? done(item) : refused(count));
+        // Cada línea que llegó se suma, tal cual, y cada Enter que llegó borra lo anterior.
+        for (const action of batch.slice(0, count)) want = action.t === 'key' ? '' : want + action.text;
+        assert.equal(pendingAt(state), want, JSON.stringify([before.map((b) => b.text || b.keys), item.text, count]));
+        seen += 1;
+      }
+    }
+  }
+  assert.ok(seen > 1000, String(seen));
+});
+
+test('el Enter de una ventana no lleva nada a otra, y un texto cortado tras su Enter deja lo mismo que ese Enter solo', () => {
+  const state = policy.newState();
+  policy.track(state, typed('clave='), 'A');
+  policy.track(state, key('enter'), 'A');
+  assert.equal(policy.classify(typed('DEMO'), state, 'B').verdict, 'allow');
+  assert.match(policy.classify(typed('DEMO'), state, 'A').reason || '', JOINED);
+  const cut = wrote([typed('clave=')]);
+  policy.trackOutcome(cut, typed('\nDEMO'), refused(1)); // llegó el Enter y no el valor
+  assert.equal(pendingAt(cut), '');
+  assert.match(policy.classify(typed('DEMO'), cut).reason || '', JOINED);
+  const unsure = wrote([typed('clave=')]);
+  policy.trackOutcome(unsure, key('enter'), FAILED); // no consta que el Enter llegara
+  assert.equal(pendingAt(unsure), 'clave=');
+  assert.match(policy.classify(typed('DEMO'), unsure).reason || '', JOINED);
+});
+
+test('un Enter da por terminado el dato oculto: lo que se escribe después es texto nuevo', () => {
+  const state = wrote([typed('clave='), typed('DEMO'), key('enter')]);
+  assert.equal(pendingAt(state), '');
+  assert.equal(verdict(typed('MAS'), state), 'allow');
+  const spaced = wrote([typed('clave='), typed('DEMO'), typed(' y sigo'), key('enter')]);
+  assert.equal(verdict(typed('otra línea'), spaced), 'allow');
+  // Y sin nada pendiente, un Enter más no pregunta.
+  assert.equal(verdict(key('enter'), spaced), 'allow');
+});
+
+test('la tecla de espacio cuenta como un espacio en lo que se revisa junto', () => {
+  // Detrás de la etiqueta no es su valor: el valor es lo que llegue después.
+  const state = wrote([typed('pin=')]);
+  assert.equal(verdict(key('space'), state), 'allow');
+  policy.track(state, key('space'));
+  const digit = policy.classify(key('7'), state);
+  assert.equal(digit.verdict, 'confirm');
+  assert.match(digit.reason, JOINED);
+  policy.track(state, key('7'));
+  assert.equal(pendingAt(state), 'pin=[space]' + HIDDEN);
+  // Los grupos de un número de tarjeta separados con la tecla: el que lo completa pide permiso y no se enseña.
+  const groups = wrote([typed('4111'), key('space'), typed('1111'), key('space'), typed('1111'), key('space')]);
+  const last = policy.classify(typed('1111'), groups);
+  assert.equal(last.verdict, 'confirm');
+  assert.match(last.reason, JOINED);
+  assert.ok(!last.label.includes('1111'), last.label);
+  policy.track(groups, typed('1111'));
+  assert.ok(pendingAt(groups).endsWith('[space]' + HIDDEN), pendingAt(groups));
+  // Un número que no es de tarjeta sigue siendo texto corriente.
+  const plain = wrote([typed('1234'), key('space'), typed('5678'), key('space'), typed('9012'), key('space')]);
+  assert.equal(verdict(typed('3456'), plain), 'allow');
+  // El espacio forma parte de lo que se revisa: junta lo que con él tiene forma de dato y separa lo que sin él la tendría.
+  const token = typed('abcdefghij0123456789');
+  assert.equal(verdict(token), 'allow');
+  assert.equal(verdict(token, wrote([typed('Bearer'), key('space')])), 'confirm');
+  assert.equal(verdict(typed('a1B2'.repeat(3)), wrote([typed('sk-'), key('space')])), 'allow');
+});
+
+test('lo que se guarda para revisar junto tiene el mismo tope que lo pendiente', () => {
+  const state = wrote([typed('a '.repeat(250)), typed('b '.repeat(250)), typed('c '.repeat(250))]);
+  const [entry] = [...state.at.values()];
+  assert.ok(entry.run.endsWith('c c ') && entry.run.length <= pendingAt(state).length, String(entry.run.length));
+  // Después de su Enter se conserva sin pasar de lo que ya ocupaba, que era su tope, y ya sin nada pendiente.
+  const limit = entry.run.length;
+  policy.track(state, key('enter'));
+  const [kept] = [...state.at.values()];
+  assert.ok(kept, 'tras el Enter no queda nada de la ventana');
+  assert.ok(kept.run.endsWith('c c \n') && kept.run.length <= limit, String(kept.run.length));
+  assert.equal(kept.typed, '');
+  // De una ventana donde no se escribió nada que se conozca no queda nada tras su Enter.
+  const pasted = wrote([key('ctrl+v'), key('enter')]);
+  assert.equal(pasted.at.size, 0);
+});
+
+test('una tecla con Shift o AltGr o un pegado en medio no separan lo que se revisa junto', () => {
+  for (const keys of ['shift+a', 'ctrl+alt+e', 'ctrl+v']) {
+    const state = wrote([typed('sk-'), key(keys)]);
+    const piece = typed('a1B2'.repeat(3));
+    assert.equal(verdict(piece), 'allow'); // por sí solo es texto corriente
+    const ruling = policy.classify(piece, state);
+    assert.equal(ruling.verdict, 'confirm', keys);
+    assert.match(ruling.reason, JOINED, keys);
+    policy.track(state, piece);
+    assert.ok(pendingAt(state).endsWith(HIDDEN) && !pendingAt(state).includes(piece.text), pendingAt(state));
+  }
+});
+
+test('un dato que se completa detrás de un texto que quizá llegó y no cabía entero también pide permiso y no se enseña', () => {
+  for (const next of [typed('DEMO'), key('7'), key('shift+a')]) {
+    const state = wrote([typed('a'.repeat(400))]);
+    policy.trackOutcome(state, typed('b'.repeat(200) + ' clave='), FAILED);
+    const before = pendingAt(state); // lo que consta, el principio de lo que quizá llegó y la marca de que falta texto
+    assert.ok(before.startsWith('a'.repeat(400) + 'b') && before.endsWith('b…') && !before.includes('clave'), before.slice(-20));
+    const ruling = policy.classify(next, state);
+    assert.equal(ruling.verdict, 'confirm', JSON.stringify(next));
+    assert.match(ruling.reason, JOINED);
+    policy.track(state, next);
+    const after = pendingAt(state);
+    assert.ok(after.endsWith('b…' + HIDDEN), after.slice(-40)); // nada de lo que estaba a la vista se pierde por el dato
+    assert.ok(!after.includes('DEMO'));
+    assert.equal(after.length, before.length);
+  }
 });
 
 test('cada clase de ventana delicada tiene su explicación, y una desconocida recibe la general', () => {
