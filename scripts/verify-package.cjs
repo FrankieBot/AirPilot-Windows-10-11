@@ -23,6 +23,25 @@ function audit() {
   }
   assert.equal(JSON.parse(extractFile(asar, 'package.json')).version, pkg.version);
   console.log('Verified unpacked runtime, application version and private-file exclusions.');
+  nativeModule(paths);
+}
+
+// lib/rtc.js needs koffi and its Windows x64 binary beside the archive. This checks presence only: scripts/test-rtc-load.cjs loads them.
+function nativeModule(paths) {
+  const modules = path.join(base, 'app.asar.unpacked', 'node_modules');
+  const binary = '@koromix/koffi-win32-x64';
+  const natives = paths.filter(p => p.startsWith('node_modules/' + binary + '/') && p.endsWith('.node'));
+  assert.equal(natives.length, 1, 'Expected one native koffi binary');
+  for (const name of ['koffi', binary]) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(modules, name, 'package.json'), 'utf8'));
+    const entry = path.posix.join('node_modules', name, manifest.main);
+    assert.ok(paths.includes(entry) && fs.statSync(path.join(base, 'app.asar.unpacked', entry)).isFile(), 'Missing ' + entry);
+  }
+  const data = fs.readFileSync(path.join(base, 'app.asar.unpacked', natives[0]));
+  const pe = data.length > 0x40 ? data.readUInt32LE(0x3c) : 0;
+  assert.ok(data.toString('latin1', 0, 2) === 'MZ' && pe + 6 <= data.length && data.toString('latin1', pe, pe + 4) === 'PE\0\0' && data.readUInt16LE(pe + 4) === 0x8664,
+    'The native koffi binary is not a Windows x64 module');
+  console.log('Verified that the package carries koffi and its Windows x64 binary.');
 }
 
 async function previousSetup() {
