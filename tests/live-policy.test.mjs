@@ -1126,6 +1126,68 @@ test('un clic o un Tab que no consta que llegaran no dan por terminado el dato',
   }
 });
 
+test('un Tab justo detrás de una etiqueta la separa de lo siguiente como un espacio: una palabra con cifras pide permiso y no se enseña', () => {
+  for (const [before, tabs, value] of [[['PIN'], ['tab'], '4821'], [['PIN'], ['shift+tab'], '4821'], [['PIN'], ['tab', 'tab'], '4821'], [['contraseña'], ['tab'], 'Zeta42x'],
+    [['mi ', 'clave'], ['tab'], '9f3k'], [['api key'], ['tab'], '1a2b3c'], [['PIN'], ['tab'], '１２３４']]) {
+    const note = JSON.stringify([before, tabs, value]);
+    const state = wrote(before.map(typed));
+    for (const keys of tabs) {
+      assert.equal(verdict(key(keys), state), 'allow', note);
+      policy.track(state, key(keys));
+    }
+    const item = typed(value);
+    const ruling = policy.classify(item, state);
+    assert.equal(ruling.verdict, 'confirm', note);
+    assert.match(ruling.reason, JOINED, note);
+    assert.match(ruling.label, /parece secreto/, note);
+    assert.ok(!ruling.label.includes(value), ruling.label);
+    policy.track(state, item);
+    assert.equal(pendingAt(state), before.join('') + HIDDEN, note); // la etiqueta sigue a la vista; su valor, no
+  }
+  // Tecla a tecla: la primera cifra forma el dato y las demás lo continúan; de ninguna se dice cuál es.
+  const state = wrote([typed('PIN'), key('tab')]);
+  for (const digit of ['4', '8', '2', '1']) {
+    const ruling = policy.classify(key(digit), state);
+    assert.equal(ruling.verdict, 'confirm', digit);
+    assert.match(ruling.reason, JOINED, digit);
+    assert.ok(!/\d/.test(ruling.label), ruling.label);
+    policy.track(state, key(digit));
+    assert.ok(pendingAt(state).endsWith(HIDDEN) && !/\d/.test(pendingAt(state)), pendingAt(state));
+  }
+});
+
+test('tras una etiqueta y un Tab, una palabra sin cifras es texto corriente, igual que tras un espacio', () => {
+  for (const [label, words] of [['PIN', 'de seguridad'], ['contraseña', 'incorrecta'], ['mi clave', 'favorita es otra']]) {
+    const state = wrote([typed(label), key('tab')]);
+    const ruling = policy.classify(typed(words), state);
+    assert.equal(ruling.verdict, 'allow', label);
+    assert.equal(ruling.label, undefined);
+    policy.track(state, typed(words));
+    assert.ok(pendingAt(state).endsWith(words), pendingAt(state));
+  }
+});
+
+test('en otro sitio un Tab no separa lo que se revisa junto: un dato sin etiqueta repartido en casillas pide permiso al completarse y deja de enseñarse entero', () => {
+  // Datos inventados con la forma de los reales. El segundo va detrás de una frase corriente que nombra una etiqueta; el primer
+  // trozo del tercero acaba en las letras de una etiqueta sin serlo, porque van pegadas a lo anterior.
+  for (const [before, parts] of [['', ['4111', '1111', '1111', '1111']], ['la clave nueva es ', ['d41d8cd98f00b204', 'e9800998ecf8427e']],
+    ['', ['A1b2C3d4E5f6G7h8pin', 'I9j0K1l2M3n4O5p6']]]) {
+    const state = wrote(before ? [typed(before)] : []);
+    parts.slice(0, -1).forEach((text) => {
+      assert.equal(verdict(typed(text), state), 'allow', text);
+      policy.track(state, typed(text));
+      policy.track(state, key('tab'));
+    });
+    const last = typed(parts[parts.length - 1]);
+    const ruling = policy.classify(last, state);
+    assert.equal(ruling.verdict, 'confirm', parts.join('|'));
+    assert.match(ruling.reason, JOINED);
+    assert.ok(!ruling.label.includes(last.text), ruling.label);
+    policy.track(state, last);
+    assert.equal(pendingAt(state), before + HIDDEN, parts.join('|'));
+  }
+});
+
 test('la tecla de espacio da por terminado el dato y queda con su nombre', () => {
   const state = wrote([typed('clave='), typed('DEMO')]);
   assert.equal(verdict(key('space'), state), 'allow');

@@ -3437,6 +3437,20 @@ test('una etiqueta, Shift+Enter y su valor en la línea siguiente: el valor no a
   const shown = everythingShown(r);
   assert.ok(!shown.includes('4821'), shown);
 });
+test('una etiqueta, Tab y su valor en la casilla siguiente: el valor no aparece en ninguna parte', async () => {
+  const r = rig({
+    answers: ['allow', 'allow'],
+    replies: [reply('Escribo la etiqueta y paso a la casilla siguiente', [type('PIN'), key('tab')], false), reply('Escribo el valor', [type('4821')], false), reply('Envío', [key('enter')])]
+  });
+  await r.run('escribe el dato en dos casillas y envíalo');
+  assert.deepEqual(r.acts.flat(), [{ t: 'type', text: 'PIN' }, { t: 'key', keys: 'tab' }, { t: 'type', text: '4821' }, { t: 'key', keys: 'enter' }]);
+  assert.equal(r.confirms.length, 2);
+  assert.match(r.confirms[0].title, /parece secreto/);
+  assert.match(r.confirms[0].reason, /ya escribió en esta ventana/);
+  assert.equal(r.confirms[1].detail, 'PIN[un dato que parece secreto]'); // el Enter, con lo que sigue pendiente
+  const shown = everythingShown(r);
+  assert.ok(!shown.includes('4821'), shown);
+});
 test('una etiqueta y, tras un espacio, su valor con cifras: el valor no aparece en ninguna parte, llegue aparte, tecla a tecla o con ella', async () => {
   const cases = {
     'PIN y su valor aparte': [[type('PIN ')], [type('4821')]],
