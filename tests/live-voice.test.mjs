@@ -154,3 +154,7 @@ test('el guion de dictado es ASCII y ya no fija el inglés', () => {
   assert.match(script, /\[switch\]\$Check/);
   assert.match(script, /found = /);
 });
+
+test('un dictado que la persona detuvo no trae frase ni se confunde con un fallo', () => {
+  assert.deepEqual(voice.stopped(), { ok: false, code: 'stopped', error: 'Detuviste el dictado.' });
+});

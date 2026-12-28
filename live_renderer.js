@@ -7,6 +7,7 @@ const input = $('#instruction');
 let busy = false;
 let question = null; // pregunta de permiso que está en pantalla
 let countdown = null;
+let halts = 0; // veces que la persona detuvo desde esta ventana: un dictado pedido antes ya no escribe ni envía nada
 
 function addLine(kind, text) {
   const div = document.createElement('div');
@@ -111,9 +112,15 @@ window.liveApi.onEvent((ev) => {
   else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; }
 });
 
+/** Detener desde esta ventana. La frase de un dictado que aún estuviera escuchando llega tarde y no se usa. */
+function halt() {
+  halts += 1;
+  window.liveApi.stop();
+}
+
 async function send() {
   const text = input.value.trim();
-  if (!text) { if (busy) window.liveApi.stop(); return; }
+  if (!text) { if (busy) halt(); return; }
   input.value = '';
   setBusy(true);
   addLine('you', text);
@@ -146,16 +153,22 @@ async function checkMicrophone() {
 }
 
 $('#send').addEventListener('click', send);
-$('#stop').addEventListener('click', () => { window.liveApi.stop(); statusEl.textContent = 'Deteniendo…'; });
+$('#stop').addEventListener('click', () => { halt(); statusEl.textContent = 'Deteniendo…'; });
 $('#clear').addEventListener('click', () => window.liveApi.clear());
 $('#allow').addEventListener('click', () => answer(true));
 $('#deny').addEventListener('click', () => answer(false));
 $('#screen').addEventListener('change', pickScreen);
 $('#voice').addEventListener('click', async () => {
   const button = $('#voice');
+  const asked = halts;
   button.disabled = true;
   try {
     const res = await window.liveApi.voice();
+    // Detenido mientras escuchaba, desde esta ventana o con la tecla Esc de cualquier otra: no es un fallo que anunciar.
+    if (asked !== halts || (res && res.code === 'stopped')) {
+      if (!busy) statusEl.textContent = 'Detenido';
+      return;
+    }
     if (res && res.ok) {
       input.value = res.text;
       if (res.review) {
@@ -173,7 +186,7 @@ $('#voice').addEventListener('click', async () => {
   }
 });
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.liveApi.stop(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') halt(); });
 
 async function init() {
   const fields = {

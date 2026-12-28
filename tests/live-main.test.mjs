@@ -94,10 +94,19 @@ function boot(t, options = {}) {
     pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
     displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: [],
     power: {}, // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
-    session: { request: null, check: null } // lo que Live responde cuando una página pide o consulta un permiso web
+    session: { request: null, check: null }, // lo que Live responde cuando una página pide o consulta un permiso web
+    loads: [], // cada página que se mandó cargar, con las guardas que había puestas en ese momento
+    refused: null // el error con el que Live se negó a abrir, si se negó
   };
-  r.session.setPermissionRequestHandler = (handler) => { r.session.request = handler; };
-  r.session.setPermissionCheckHandler = (handler) => { r.session.check = handler; };
+  // `brokenGuard` es un Electron que no deja poner una guarda: { guard: 'opener' | 'navigation', window: 'panel' | 'overlay' }
+  // o { guard: 'permissions' }.
+  const broken = (guard, window) => {
+    const b = options.brokenGuard;
+    if (b && b.guard === guard && (b.window === undefined || b.window === window)) throw new Error('Electron no admite esta guarda');
+  };
+  r.session.setPermissionRequestHandler = (handler) => { broken('permissions'); r.session.request = handler; };
+  r.session.setPermissionCheckHandler = (handler) => { broken('permissions'); r.session.check = handler; };
+  const sealed = (win) => Boolean(win.guards.opener) && Object.keys(win.guards.navigation).length === 2;
 
   class FakeWindow {
     constructor(config) {
@@ -110,19 +119,21 @@ function boot(t, options = {}) {
       this.handle = 65538 + r.windows.length * 2; // un identificador inventado por ventana
       this.guards = { opener: null, navigation: {} }; // lo que Live le pidió a Electron para que la ventana no salga de su página
       this.guardsAtLoad = null; // las guardas que ya tenía cuando se le mandó cargar su página
+      const role = String(config.webPreferences.preload).endsWith('overlay_preload.js') ? 'overlay' : 'panel';
       this.webContents = {
         send: (channel, data) => this.sent.push({ channel: channel, data: data }),
         once: () => {},
         mainFrame: { of: this }, // el marco principal de su página: un objeto por ventana, como en Electron
         session: r.session,
-        setWindowOpenHandler: (handler) => { this.guards.opener = handler; },
-        on: (name, listener) => { this.guards.navigation[name] = listener; }
+        setWindowOpenHandler: (handler) => { broken('opener', role); this.guards.opener = handler; },
+        on: (name, listener) => { broken('navigation', role); this.guards.navigation[name] = listener; }
       };
       r.windows.push(this);
     }
     loadFile(file) {
       this.file = file;
       this.guardsAtLoad = { opener: Boolean(this.guards.opener), navigation: Object.keys(this.guards.navigation).sort() };
+      r.loads.push({ page: path.basename(file), sealed: r.windows.map(sealed), permissions: Boolean(r.session.request && r.session.check) });
     }
     on(name, listener) { this.listeners[name] = listener; }
     // Como en Electron, la ventana avisa de que está lista para mostrarse poco después de crearla.
@@ -142,7 +153,8 @@ function boot(t, options = {}) {
     setAlwaysOnTop() {}
     setBounds(bounds) { if (!options.stuckOverlay) this.bounds = Object.assign({}, bounds); }
     getBounds() { return this.bounds || { x: this.config.x, y: this.config.y, width: this.config.width, height: this.config.height }; }
-    destroy() { this.destroyed = true; }
+    // Como en Electron, destruir una ventana avisa de que se cerró.
+    destroy() { if (this.destroyed) return; this.destroyed = true; if (this.listeners.closed) this.listeners.closed(); }
   }
 
   r.electron = {
@@ -215,7 +227,12 @@ function boot(t, options = {}) {
   current = r;
   delete require.cache[mainPath];
   r.live = require(mainPath);
-  r.live.open({ backendDir: () => backend, pythonExe: () => PYTHON, backendEnv: () => process.env });
+  try {
+    r.live.open({ backendDir: () => backend, pythonExe: () => PYTHON, backendEnv: () => process.env });
+  } catch (error) {
+    if (!options.brokenGuard) throw error;
+    r.refused = error;
+  }
   r.panel = r.windows.find((w) => String(w.config.webPreferences.preload).endsWith('live_preload.js'));
   r.overlay = r.windows.find((w) => String(w.config.webPreferences.preload).endsWith('overlay_preload.js'));
   // El aviso que Electron entrega con cada orden: quién la envía y desde qué marco de su página.
@@ -329,6 +346,48 @@ test('ninguna orden de Live se atiende si no la envía la ventana de Live', asyn
   assert.equal(r.panel.sent.length, told, 'la ventana recibió un aviso');
   assert.equal(r.shortcuts.size, 0, 'se reservó una tecla');
 });
+
+test('ninguna de las dos páginas se carga hasta que la ventana y la capa tienen todas sus guardas', async (t) => {
+  const r = boot(t);
+  assert.equal(r.refused, null);
+  assert.deepEqual(r.loads, [
+    { page: 'live.html', sealed: [true, true], permissions: true },
+    { page: 'overlay.html', sealed: [true, true], permissions: true }
+  ]);
+  assert.equal(r.live.isOpen(), true);
+});
+
+// Un Electron que no deja poner una de las guardas. Live abre con todas o no abre.
+const BROKEN_GUARDS = {
+  'negar las ventanas nuevas en la ventana de Live': { guard: 'opener', window: 'panel' },
+  'impedir la navegación en la ventana de Live': { guard: 'navigation', window: 'panel' },
+  'negar los permisos web': { guard: 'permissions' },
+  'negar las ventanas nuevas en la capa': { guard: 'opener', window: 'overlay' },
+  'impedir la navegación en la capa': { guard: 'navigation', window: 'overlay' }
+};
+
+for (const [what, brokenGuard] of Object.entries(BROKEN_GUARDS)) {
+  test('si Electron no deja ' + what + ', Live no abre: no carga ninguna página, no deja ninguna ventana y no atiende órdenes', async (t) => {
+    const r = boot(t, { brokenGuard: brokenGuard, replies: [reply('Hecho', [{ t: 'click', x: 500, y: 500 }])] });
+    assert.equal(r.refused && r.refused.message, 'Electron no admite esta guarda', 'quien pidió abrir no recibió el error de la guarda');
+    assert.deepEqual(r.loads, [], 'se cargó una página');
+    assert.ok(r.windows.length >= 1);
+    assert.deepEqual(r.windows.map((w) => w.destroyed), r.windows.map(() => true), 'quedó una ventana');
+    assert.equal(r.live.isOpen(), false);
+    // Ni siquiera la ventana que iba a ser la de Live consigue que se atienda una orden.
+    for (const channel of Object.keys(ORDERS)) {
+      assert.equal(await r.invokeAs(r.from(r.panel), channel, ...ORDERS[channel]), null, channel);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(r.asks.length, 0, 'se consultó al modelo');
+    assert.equal(r.captures, 0, 'se capturó la pantalla');
+    assert.deepEqual(r.sent(), [], 'el ejecutor recibió algo');
+    assert.equal(r.ps.length + r.foreign.length, 0, 'se lanzó un programa');
+    assert.equal(fs.existsSync(path.join(r.userData, 'live-config.json')), false, 'se guardó un ajuste');
+    assert.equal(r.shortcuts.size, 0, 'se reservó una tecla');
+    assert.equal(r.quits, 0, 'cerrar la aplicación le toca a quien pidió abrir Live');
+  });
+}
 
 test('la pregunta de permiso solo la contesta la ventana de Live', async (t) => {
   const r = boot(t, { replies: [reply('Borro', [{ t: 'key', keys: 'delete' }])] });
@@ -512,6 +571,58 @@ test('si PowerShell no arranca, lo dice', async (t) => {
   const result = await r.invoke('live:voice');
   assert.equal(result.ok, false);
   assert.match(result.error, /No se pudo iniciar el dictado/);
+});
+
+test('Detener durante un dictado suelta el micrófono y la frase que llegue después no se entrega', async (t) => {
+  const r = boot(t);
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  assert.deepEqual(await r.invoke('live:stop'), { ok: true });
+  // El reconocedor aún alcanza a contestar con una frase clara: ya no cuenta.
+  r.ps[0].finish(JSON.stringify({ ok: true, text: 'PRUEBA', confidence: 0.99, language: 'es-ES' }) + '\n');
+  assert.deepEqual(await heard, { ok: false, code: 'stopped', error: 'Detuviste el dictado.' });
+  assert.equal(r.ps[0].child.killed, true);
+  // Después se puede dictar otra vez, y ese dictado sí entrega su frase.
+  const again = r.invoke('live:voice');
+  await r.until('el segundo dictado', () => r.ps.length === 2);
+  r.ps[1].finish(JSON.stringify({ ok: true, text: 'abre el bloc de notas', confidence: 0.93, language: 'es-ES' }) + '\n');
+  assert.deepEqual(await again, { ok: true, text: 'abre el bloc de notas', language: 'es-ES', review: false });
+  // Un dictado que ya terminó no queda apuntado: detener después no toca su programa.
+  await r.invoke('live:stop');
+  assert.notEqual(r.ps[1].child.killed, true);
+});
+
+test('la tecla Esc que detiene a AirPilot también corta el dictado que estuviera escuchando', async (t) => {
+  const r = boot(t, { replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])] });
+  assert.deepEqual(await r.invoke('live:start', 'abre ejecutar'), { ok: true });
+  await r.asked(); // con la pregunta delante, Esc está reservada
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  r.shortcuts.get('Escape')();
+  assert.equal((await heard).code, 'stopped');
+  assert.equal(r.ps[0].child.killed, true);
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+});
+
+test('cerrar la ventana de Live corta también el dictado que estuviera escuchando', async (t) => {
+  const r = boot(t);
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  r.panel.destroyed = true;
+  r.panel.listeners.closed();
+  assert.equal((await heard).code, 'stopped');
+  assert.equal(r.ps[0].child.killed, true);
+});
+
+test('comprobar el micrófono no se corta al detener: no escucha nada', async (t) => {
+  const r = boot(t);
+  const check = r.invoke('live:voiceCheck');
+  await r.until('la comprobación', () => r.ps.length === 1);
+  await r.invoke('live:stop');
+  assert.notEqual(r.ps[0].child.killed, true);
+  r.ps[0].finish(JSON.stringify({ ok: true, check: true, found: true, device: 'Mic de prueba', muted: false, volume: 80, recognizers: ['es-ES'], language: 'es-ES' }) + '\n');
+  assert.deepEqual(await check, { ok: true, warning: '' });
 });
 
 test('la comprobación del micrófono no dicta y devuelve el aviso', async (t) => {
