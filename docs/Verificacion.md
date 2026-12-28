@@ -598,6 +598,33 @@ Fallos provocados a propósito en las líneas de este cambio: 20 (10 en el bucle
 - **Un dictado pedido después de enviar la orden de detener y antes de que Live la conteste se descarta con ella.** Se deja así: ante la duda, no se envía.
 - La frase dictada espera lo mismo que una instrucción escrita: a que lo anterior suelte el equipo y Live conteste lo último que se le envió.
 
+## AirPilot Live · Enter con otras teclas y el valor junto a su etiqueta (28 de diciembre de 2026)
+
+Después de la misma segunda revisión independiente, este cambio precisa las reglas 1, 2, 4 y 6 del apartado «lo pendiente por ventana, datos que llegan por partes y respuesta del ejecutor». Cambia `lib/live_policy.js`. El bucle y el ejecutor no cambian: el nombre con el que una acción sale en la tarjeta, en la actividad y en lo que se le cuenta al modelo lo dan estas reglas. No añade funciones.
+
+Reglas que fijan las pruebas:
+
+1. **Solo el Enter sin otra tecla da lo pendiente por enviado.** Enter con Shift, Ctrl, Alt o la tecla Windows pide permiso como un Enter, con lo pendiente en la tarjeta. Cuando llega no borra lo pendiente de su ventana, porque según el programa puede enviar, insertar un salto de línea o hacer otra cosa: el Enter siguiente vuelve a preguntar. Para revisar lo que se escriba después sigue contando como un salto de línea, igual que un Enter: da por terminado un dato oculto, y la etiqueta que quedó delante sigue anunciando su valor. Lo borran, como hasta ahora, el Enter sin más y los Enter de un texto de varias líneas. Ctrl+M y Ctrl+J siguen sin borrarlo.
+2. **Un valor junto a su etiqueta cuenta desde su primer carácter.** Detrás de una etiqueta con dos puntos o signo igual, como «pin=» o «clave:», lo primero que se escribe ya es parte del dato, llegue en la misma acción o en otra, en la misma línea o en la siguiente: pide permiso, no se enseña y lo que sigue pegado lo continúa.
+3. **Sin dos puntos ni signo igual, cuenta una palabra con alguna cifra.** Una etiqueta seguida de un espacio o de un salto de línea y de una palabra que lleva al menos una cifra forma un dato que se trata igual, desde la etiqueta: pide permiso y no se enseña, llegue con la etiqueta, en otra acción o tecla a tecla. Una etiqueta seguida de palabras sin cifras, como «contraseña incorrecta» o «token de acceso», sigue siendo texto corriente.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **906 pruebas de JavaScript** (896 anteriores y 10 nuevas) y **207 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Reglas de Live | 127 (antes 121) | Lógica pura. Seis combinaciones de Enter con Shift, Ctrl, Alt y la tecla Windows: piden permiso con lo pendiente y, al llegar, no lo borran; entre una etiqueta y su valor cuentan como un salto de línea, terminan un dato oculto y no cambian el texto corriente. El valor de uno y dos caracteres junto a su etiqueta, en la misma acción, en otra y en la línea siguiente. La etiqueta y, tras un espacio o un salto de línea, una palabra con cifras: de una vez, en trozos y tecla a tecla, también con cifras de ancho completo. Las etiquetas seguidas de palabras sin cifras siguen pasando sin tarjeta, de una vez o en trozos. |
+| Bucle de Live | 365 (antes 361) | Con un ejecutor de mentira: Shift+Enter y un atajo con la tecla Windows que lleva Enter, permitidos, y el Enter de después, que vuelve a preguntar con el mismo texto; el valor que empieza junto a su etiqueta y sigue en otra acción, el que llega tras un espacio, aparte, tecla a tecla o con su etiqueta, y el que llega en la línea siguiente tras Shift+Enter: no aparecen en la tarjeta, en la actividad ni en la consulta siguiente. Modelo, pantalla, reloj y ventanas simulados. |
+
+Fallos provocados a propósito en las líneas de este cambio: 25, todos en `lib/live_policy.js`. Las pruebas detectan los 25. De los 92 del apartado «lo pendiente por ventana, datos que llegan por partes y respuesta del ejecutor», 76 se repitieron tal cual sobre este código y se detectan todos. Los otros 16 alteraban líneas que este cambio retira o reescribe: 2 se rehicieron sobre las líneas nuevas y están entre los 25, y los otros 14 no tienen equivalente en el código nuevo. De los 132 del apartado «lo escrito y pendiente de Enter», 127 se repitieron tal cual y 5 se expresaron de nuevo sobre las líneas que cambiaron: se detectan los 132.
+
+**Lo que no cubre.**
+
+- **Simulado.** Nada de esto ha corrido en Windows, dentro de Electron ni con un modelo real.
+- **Tras una combinación con Enter, lo escrito sigue pendiente.** Si esa combinación sí envió el texto, Live no lo sabe: el Enter siguiente en esa ventana pregunta y enseña un texto que quizá ya se envió. Lo pendiente se borra con el siguiente Enter sin más que llegue a esa ventana.
+- **La forma de un dato sigue siendo una heurística.** Sin dos puntos ni signo igual, cuenta como valor solo una palabra con alguna cifra; lo demás pasa como texto.
+- **La revisión sigue actuando desde la acción en la que lo escrito toma forma de dato.** Con dos puntos o signo igual, esa acción es ahora la primera del valor; sin ellos, la que completa esa forma.
+- **Hay más tarjetas.** Detrás de una etiqueta con dos puntos o signo igual pregunta también una palabra de una o dos letras, aunque no sea su valor. Una frase corriente con una etiqueta seguida de una palabra con cifras pregunta sin enseñarse.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
