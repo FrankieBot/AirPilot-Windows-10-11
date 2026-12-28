@@ -2773,8 +2773,8 @@ test('en el bucle, lo pendiente solo se consulta al decidir cada acción y solo 
   // Tres menciones y ninguna más: ninguna salida del bucle lo toca.
   assert.equal(source.match(/\bunsent\b/g).length, 3);
   assert.ok(source.includes('const unsent = policy.newState();'));
-  assert.ok(source.includes('policy.classify(item, unsent)'));
-  assert.ok(source.includes('policy.trackOutcome(unsent, item, outcome);'));
+  assert.ok(source.includes('policy.classify(item, unsent, seen)'));
+  assert.ok(source.includes('policy.trackOutcome(unsent, item, outcome, seen);'));
 });
 
 // Lo que AirPilot escribió o pegó sigue en su campo cuando la instrucción termina. El Enter que lo enviaría pide permiso
@@ -3029,6 +3029,66 @@ test('un Enter que el ejecutor no llegó a confirmar no borra lo pendiente: el s
   assert.equal(r.acts.length, 3);
 });
 
+// El ejecutor contesta una de dos cosas: que hizo el lote entero (`ok` true y la cuenta del lote) o que se negó (`ok`
+// false). Cualquier otra respuesta no dice qué llegó al equipo. Estos lotes son de una acción.
+const UNCLEAR = {
+  'un «ok» escrito como texto': { ok: 'false', count: 0 },
+  'un «ok» que es un número': { ok: 1, count: 1, focus: 'W1' },
+  'un lote hecho sin cuenta': { ok: true, focus: 'W1' },
+  'un lote hecho con cuenta cero': { ok: true, count: 0, focus: 'W1' },
+  'un lote hecho con una cuenta que no es la suya': { ok: true, count: 2, focus: 'W1' },
+  'un lote hecho con la cuenta escrita como texto': { ok: true, count: '1', focus: 'W1' },
+  'una negativa sin «ok»': { code: 'focus', count: 0, error: 'La ventana activa cambió.' },
+  'una negativa con un «ok» nulo': { ok: null, code: 'review', count: 0, place: 'terminal', error: 'Ventana delicada.' }
+};
+for (const [name, answer] of Object.entries(UNCLEAR)) {
+  test('si el ejecutor contesta a un Enter con ' + name + ', la instrucción termina y el Enter siguiente vuelve a pedir permiso', async () => {
+    const r = rig({
+      answers: ['allow', 'allow'],
+      replies: [reply('Escribo y envío', [type('del *'), key('enter'), click(10, 10)], false), reply('Envío', [key('enter')])],
+      onAct: (rig) => (rig.acts.length === 2 ? answer : undefined)
+    });
+    await r.run('borra los archivos');
+    assert.equal(r.texts('error').length, 1);
+    assert.equal(r.acts.length, 2); // ni el clic que seguía ni otra consulta
+    assert.equal(r.prompts.length, 1);
+    await r.run('envíalo');
+    assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *', 'del *']);
+    assert.equal(r.acts.length, 3);
+  });
+
+  test('si el ejecutor contesta a un texto con ' + name + ', la instrucción termina y el texto cuenta como quizá escrito', async () => {
+    const r = rig({
+      answers: ['allow'],
+      replies: [reply('Escribo', [type('del *'), click(10, 10)], false), reply('Envío', [key('enter')])],
+      onAct: (rig) => (rig.acts.length === 1 ? answer : undefined)
+    });
+    await r.run('escribe la orden para borrar');
+    assert.equal(r.texts('error').length, 1);
+    assert.equal(r.acts.length, 1);
+    assert.equal(r.prompts.length, 1);
+    await r.run('ahora envíala');
+    assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *']);
+  });
+
+  test('tras el permiso de una ventana delicada, ' + name + ' al segundo envío deja el texto como quizá escrito', async () => {
+    const r = rig({
+      answers: ['allow', 'allow'],
+      replies: [reply('Escribo', [type('del *'), click(10, 10)], false), reply('Envío', [key('enter')])],
+      // La consola espera permiso; al segundo envío, ya permitido, el ejecutor contesta otra cosa.
+      onAct: (rig) => (rig.acts.length === 1 ? delicate('terminal') : rig.acts.length === 2 ? answer : undefined)
+    });
+    await r.run('escribe la orden para borrar');
+    assert.deepEqual(r.reviewed, [false, true]);
+    assert.equal(r.texts('error').length, 1);
+    assert.equal(r.prompts.length, 1);
+    await r.run('ahora envíala');
+    assert.equal(r.confirms.length, 2);
+    assert.equal(r.confirms[1].detail, 'del *');
+    assert.equal(r.acts.length, 3);
+  });
+}
+
 test('si el ejecutor falla sin decir cuánto hizo, el texto cuenta como quizá escrito: el Enter de la instrucción siguiente pregunta por él', async () => {
   const r = rig({
     answers: ['allow'],
@@ -3156,6 +3216,166 @@ test('lo que se estaba escribiendo cuando llegó otra instrucción también qued
   assert.deepEqual(await added(r), { ok: true });
   assert.deepEqual(r.confirms.map((asked) => asked.detail), ['del *']);
   assert.equal(r.acts.length, 2);
+});
+
+test('lo que se escribió con el permiso de una ventana delicada, mientras llegaba otra instrucción, también queda pendiente para su Enter', async () => {
+  const r = rig({
+    answers: ['allow', 'allow'],
+    replies: [reply('Escribo', [type('del *')]), reply('Envío', [key('enter')])],
+    // El ejecutor espera el permiso de la ventana; con él escribe el texto, y en ese momento llega la otra instrucción.
+    onAct: (rr, actions, expect, reviewed) => {
+      if (actions[0].t !== 'type') return undefined;
+      if (reviewed !== true) return delicate('terminal');
+      rr.second = rr.runner.start('envíala ya');
+      return undefined;
+    }
+  });
+  await r.run('escribe la orden para borrar');
+  assert.deepEqual(await added(r), { ok: true });
+  assert.deepEqual(r.confirms.map((asked) => asked.detail || ''), ['', 'del *']);
+  assert.deepEqual(r.reviewed, [false, true, true]);
+  assert.equal(r.acts.length, 3);
+});
+
+// Lo pendiente se lleva por ventana, con el nombre opaco que el ejecutor le da a cada una. Lo que AirPilot escribió en una
+// espera al Enter de esa misma ventana; el Enter de otra pregunta igual, y su tarjeta dice que el texto se escribió fuera.
+test('un Enter permitido en otra ventana no da por enviado lo que quedó escrito en esta', async () => {
+  const r = rig({
+    answers: ['allow', 'allow'],
+    replies: [reply('Escribo', [type('BORRADOR')]), reply('Enter en la otra', [key('enter')]), reply('Enter en la primera', [key('enter')])]
+  });
+  await r.run('escribe el borrador');
+  r.front = 'W2';
+  await r.run('pulsa Enter en la otra ventana');
+  r.front = 'W1';
+  await r.run('ahora pulsa Enter aquí');
+  assert.deepEqual(r.expects, ['W1', 'W2', 'W1']);
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['[escrito fuera de esta ventana: BORRADOR]', 'BORRADOR']);
+  for (const asked of r.confirms) assert.match(asked.reason, /Enter puede enviar/);
+  assert.equal(r.acts.length, 3);
+});
+
+test('si la persona no permite el Enter de la ventana donde quedó el texto, no se pulsa', async () => {
+  const r = rig({
+    answers: ['allow', 'deny'],
+    replies: [reply('Escribo', [type('BORRADOR')]), reply('Enter en la otra', [key('enter')]), reply('Enter en la primera', [key('enter')])]
+  });
+  await r.run('escribe el borrador');
+  r.front = 'W2';
+  await r.run('pulsa Enter en la otra ventana');
+  r.front = 'W1';
+  await r.run('ahora pulsa Enter aquí');
+  assert.equal(r.confirms.length, 2);
+  assert.deepEqual(r.acts, [[{ t: 'type', text: 'BORRADOR' }], [{ t: 'key', keys: 'enter' }]]);
+  assert.deepEqual(r.expects, ['W1', 'W2']);
+});
+
+test('el Enter que llega a una ventana borra lo pendiente de esa ventana y de ninguna otra', async () => {
+  const r = rig({
+    answers: ['allow', 'allow'],
+    replies: [reply('Uno', [type('uno')]), reply('Dos y Enter', [type('dos'), key('enter')]), reply('Otro Enter', [key('enter')]),
+      reply('Enter en la primera', [key('enter')]), reply('Y otro más', [key('enter')])]
+  });
+  await r.run('escribe uno');
+  r.front = 'W2';
+  await r.run('escribe dos en la otra ventana y pulsa Enter');
+  await r.run('pulsa Enter otra vez'); // en esa ventana ya no queda nada: no pregunta
+  r.front = 'W1';
+  await r.run('pulsa Enter en la primera');
+  await r.run('y otra vez'); // tampoco aquí queda nada
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['[escrito fuera de esta ventana: uno]dos', 'uno']);
+  assert.deepEqual(r.expects, ['W1', 'W2', 'W2', 'W2', 'W1', 'W1']);
+});
+
+test('después del Enter de la ventana donde escribió, el Enter de otra ventana no pregunta', async () => {
+  const r = rig({ answers: ['allow'], replies: [reply('Escribo y envío', [type('hola'), key('enter')]), reply('Enter en la otra', [key('enter')])] });
+  await r.run('saluda');
+  r.front = 'W2';
+  await r.run('pulsa Enter en la otra ventana');
+  assert.deepEqual(r.confirms.map((asked) => asked.detail), ['hola']);
+  assert.deepEqual(r.expects, ['W1', 'W1', 'W2']);
+});
+
+// Un dato con forma de secreto puede llegar en trozos. La acción que lo forma o lo continúa con lo que AirPilot ya escribió
+// en esa ventana pide permiso, y ni su tarjeta, ni la actividad, ni la consulta siguiente, ni la tarjeta del Enter lo enseñan.
+const everythingShown = (r) => r.confirms.map((asked) => [asked.title, asked.reason, asked.detail || ''].join('\n'))
+  .concat(r.events.map((event) => String(event.text || '')), r.prompts).join('\n');
+
+test('un PIN tecla a tecla después de su etiqueta: cada tecla pide permiso y el PIN no aparece en ninguna parte', async () => {
+  const r = rig({
+    answers: ['allow', 'allow', 'allow', 'allow', 'allow'],
+    replies: [reply('Escribo el PIN', [type('pin='), key('7'), key('3'), key('9'), key('5')], false), reply('Envío', [key('enter')])]
+  });
+  await r.run('escribe el pin y envíalo');
+  assert.deepEqual(r.acts, [[{ t: 'type', text: 'pin=' }], [{ t: 'key', keys: '7' }], [{ t: 'key', keys: '3' }], [{ t: 'key', keys: '9' }],
+    [{ t: 'key', keys: '5' }], [{ t: 'key', keys: 'enter' }]]);
+  assert.equal(r.confirms.length, 5);
+  for (const asked of r.confirms.slice(0, 4)) {
+    assert.match(asked.reason, /ya escribió en esta ventana/);
+    assert.match(asked.title, /parece secreto/);
+  }
+  assert.equal(r.confirms[4].detail, '[un dato que parece secreto]');
+  const shown = everythingShown(r);
+  assert.ok(!/Tecla \d/.test(shown), shown);
+  assert.ok(!shown.includes('7395') && !shown.includes('pin=7'), shown);
+  assert.equal(r.texts('action').length, 6);
+  assert.equal(r.prompts.length, 2);
+});
+
+test('el valor en una acción aparte de su etiqueta pide permiso y no aparece en la tarjeta, la actividad ni la consulta siguiente', async () => {
+  const r = rig({
+    answers: ['allow', 'allow'],
+    replies: [reply('Escribo la etiqueta', [type('clave=')], false), reply('Escribo el valor', [type('Zeta42x')], false), reply('Envío', [key('enter')])]
+  });
+  await r.run('escribe la clave y envíala');
+  assert.deepEqual(r.acts, [[{ t: 'type', text: 'clave=' }], [{ t: 'type', text: 'Zeta42x' }], [{ t: 'key', keys: 'enter' }]]); // al ejecutor le llega el texto real
+  assert.equal(r.confirms.length, 2);
+  assert.match(r.confirms[0].reason, /ya escribió en esta ventana/);
+  assert.match(r.confirms[0].title, /parece secreto/);
+  assert.equal(r.confirms[1].detail, '[un dato que parece secreto]');
+  assert.ok(!everythingShown(r).includes('Zeta42x'), everythingShown(r));
+  assert.equal(r.prompts.length, 3);
+});
+
+test('si la persona no permite el trozo que continúa el dato, no se escribe y el aviso tampoco lo enseña', async () => {
+  const r = rig({ answers: ['deny'], replies: [reply('Escribo', [type('clave='), type('Zeta42x'), key('enter')])] });
+  await r.run('escribe la clave y envíala');
+  assert.deepEqual(r.acts, [[{ t: 'type', text: 'clave=' }]]);
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.texts('notice').length, 1);
+  assert.match(r.texts('notice')[0], /necesitaba tu permiso/);
+  assert.ok(!everythingShown(r).includes('Zeta42x'), everythingShown(r));
+});
+
+test('si el ejecutor no escribe el trozo que continúa el dato, lo que Live cuenta de ello tampoco lo enseña', async () => {
+  for (const outcome of [refusal('focus'), { ok: false, error: 'Tiempo agotado.' }]) {
+    const r = rig({
+      answers: ['allow', 'allow'],
+      replies: [reply('Escribo', [type('clave='), type('Zeta42x')], false), reply('Sigo', [], true)],
+      onAct: (rr) => (rr.acts.length === 2 ? outcome : undefined)
+    });
+    await r.run('escribe la clave');
+    assert.equal(r.acts.length, 2);
+    assert.ok(!everythingShown(r).includes('Zeta42x'), everythingShown(r));
+  }
+});
+
+test('con un salto de línea entre la etiqueta y el valor, el valor tampoco aparece en ninguna parte', async () => {
+  const cases = {
+    'el salto de línea llega con el valor': [type('clave='), type('\nZeta42x')],
+    'llega con la etiqueta': [type('clave=\n'), type('Zeta42x')],
+    'es una tecla aparte': [type('clave='), key('enter'), type('Zeta42x')]
+  };
+  for (const [name, actions] of Object.entries(cases)) {
+    const r = rig({ answers: ['allow', 'allow', 'allow', 'allow'], replies: [reply('Escribo', actions, false), reply('Envío', [key('enter')])] });
+    await r.run('escribe la clave y envíala');
+    const shown = everythingShown(r);
+    assert.ok(!shown.includes('Zeta42x'), name + ': ' + shown);
+    assert.ok(r.confirms.some((asked) => /ya escribió en esta ventana/.test(asked.reason) && /parece secreto/.test(asked.title)), name);
+    assert.equal(r.confirms[r.confirms.length - 1].detail, '[un dato que parece secreto]', name);
+    assert.ok(r.acts.flat().some((action) => action.t === 'type' && action.text === 'Zeta42x'), name); // al ejecutor le llega el texto real
+    assert.equal(r.acts.flat().filter((action) => action.t === 'key' && action.keys === 'enter').length, 2, name);
+  }
 });
 
 test('Detener mientras una instrucción nueva espera su turno también la cancela', async () => {
