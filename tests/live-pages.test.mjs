@@ -58,12 +58,14 @@ function fakeDocument(html) {
     nodes.set(id[1], node);
   }
   const find = (id) => nodes.get(id) || null;
+  const listeners = {};
   return {
     nodes: nodes,
     getElementById: find,
     querySelector: (selector) => find(String(selector).replace(/^#/, '')),
     createElement: (tag) => fakeNode(tag),
-    addEventListener() {}
+    addEventListener(name, listener) { (listeners[name] = listeners[name] || []).push(listener); },
+    fire(name, event) { for (const listener of listeners[name] || []) listener(event || {}); }
   };
 }
 
@@ -87,10 +89,17 @@ const STORED = {
   limits: { perHour: 40, perDay: 200 }, watch: { everySec: 15, asks: 12, minutes: 7 }
 };
 
-/** La ventana de Live en marcha, con un proceso principal de mentira que guarda los ajustes con las reglas reales. */
-async function stageWindow() {
+/**
+ * La ventana de Live en marcha, con un proceso principal de mentira que guarda los ajustes con las reglas reales.
+ * `options.voice`: lo que contesta el dictado; sin él, no se entendió nada.
+ */
+async function stageWindow(options = {}) {
   const document = fakeDocument(page);
-  const r = { saved: [], config: liveConfig.merge(STORED), event: null, part: (id) => document.nodes.get(id) };
+  const r = {
+    saved: [], config: liveConfig.merge(STORED), event: null, part: (id) => document.nodes.get(id),
+    calls: [], // lo que la ventana le pidió arrancar o detener al proceso principal, en orden
+    key: (name) => document.fire('keydown', { key: name, preventDefault() {} }) // una tecla pulsada con la ventana delante
+  };
   const usage = { hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } };
   const window = {
     liveApi: {
@@ -100,9 +109,9 @@ async function stageWindow() {
       usage: async () => usage,
       screens: async () => ({ screens: [], selected: null }),
       voiceCheck: async () => ({ warning: '' }),
-      voice: async () => ({ ok: false }),
-      start: async () => r.answer || { ok: true }, // `r.answer`: lo que el bucle contesta a la instrucción siguiente
-      stop: async () => ({ ok: true }),
+      voice: options.voice || (async () => ({ ok: false })),
+      start: async (text) => { r.calls.push('start:' + text); return r.answer || { ok: true }; }, // `r.answer`: lo que el bucle contesta a la instrucción siguiente
+      stop: async () => { r.calls.push('stop'); return { ok: true }; },
       clear: async () => ({ ok: true }),
       confirm: async () => ({ ok: true })
     }
@@ -496,4 +505,107 @@ test('la capa rotula la pregunta de seguir mirando y dice qué pasa si no contes
   assert.equal(s.part('promptKeys').textContent, 'F8 = permitir · Esc = detener · si no contestas, no se hace (16 s)');
   s.feed.prompt(null);
   assert.equal(s.part('prompt').hidden, true);
+});
+
+// --- Dictado: la frase llega un rato después de pedirla, y entretanto la persona puede detenerlo todo. ---
+/** Un dictado que sigue escuchando hasta que la prueba le da la respuesta. */
+function hearing() {
+  let answer;
+  const pending = new Promise((resolve) => { answer = resolve; });
+  return { voice: () => pending, answer: answer };
+}
+const CLEAR_PHRASE = { ok: true, text: 'PRUEBA', language: 'es-ES', review: false };
+const failures = (r) => r.part('log').children.filter((line) => line.className === 'msg error').map((line) => line.textContent);
+
+test('una frase dictada con claridad se envía sin más; una dudosa espera en la casilla', async () => {
+  const clear = hearing();
+  const r = await stageWindow({ voice: clear.voice });
+  r.part('voice').fire('click');
+  await settle();
+  assert.equal(r.part('voice').disabled, true);
+  clear.answer(CLEAR_PHRASE);
+  await settle();
+  assert.deepEqual(r.calls, ['start:PRUEBA']);
+  assert.equal(r.part('voice').disabled, false);
+
+  const doubtful = hearing();
+  const other = await stageWindow({ voice: doubtful.voice });
+  other.part('voice').fire('click');
+  doubtful.answer(Object.assign({}, CLEAR_PHRASE, { review: true }));
+  await settle();
+  assert.deepEqual(other.calls, []);
+  assert.equal(other.part('instruction').value, 'PRUEBA');
+});
+
+test('una frase dictada que llega después de Detener o de Esc no arranca ninguna instrucción', async () => {
+  const halts = { 'el botón ■': (r) => r.part('stop').fire('click'), 'la tecla Esc': (r) => r.key('Escape') };
+  for (const [name, halt] of Object.entries(halts)) {
+    for (const review of [false, true]) {
+      const label = name + (review ? ', frase dudosa' : ', frase clara');
+      const heard = hearing();
+      const r = await stageWindow({ voice: heard.voice });
+      r.part('voice').fire('click');
+      await settle();
+      halt(r);
+      heard.answer(Object.assign({}, CLEAR_PHRASE, { review: review }));
+      await settle();
+      assert.deepEqual(r.calls, ['stop'], label);
+      assert.equal(r.part('instruction').value, '', label); // tampoco queda escrita, a un Enter de enviarse
+      assert.deepEqual(failures(r), [], label);
+      assert.equal(r.part('status').textContent, 'Detenido', label);
+      assert.equal(r.part('voice').disabled, false, label); // y se puede dictar de nuevo
+    }
+  }
+});
+
+test('con una instrucción en marcha, enviar con la casilla vacía detiene, y el dictado que escuchaba tampoco arranca nada', async () => {
+  const heard = hearing();
+  const r = await stageWindow({ voice: heard.voice });
+  r.part('instruction').value = 'abre el bloc de notas';
+  r.part('send').fire('click');
+  await settle();
+  r.part('voice').fire('click');
+  await settle();
+  r.part('send').fire('click'); // la casilla está vacía y hay algo en marcha: es Detener
+  heard.answer(CLEAR_PHRASE);
+  await settle();
+  assert.deepEqual(r.calls, ['start:abre el bloc de notas', 'stop']);
+  assert.equal(r.part('instruction').value, '');
+});
+
+test('un dictado que se detuvo desde fuera de la ventana no se anuncia como un fallo', async () => {
+  const heard = hearing();
+  const r = await stageWindow({ voice: heard.voice });
+  r.part('voice').fire('click');
+  await settle();
+  heard.answer({ ok: false, code: 'stopped', error: 'Detuviste el dictado.' });
+  await settle();
+  assert.deepEqual(failures(r), []);
+  assert.deepEqual(r.calls, []);
+  assert.equal(r.part('status').textContent, 'Detenido');
+  // Un dictado que falla de verdad se sigue diciendo.
+  const deaf = hearing();
+  const other = await stageWindow({ voice: deaf.voice });
+  other.part('voice').fire('click');
+  deaf.answer({ ok: false, code: 'no_speech', error: 'No oí ninguna frase.' });
+  await settle();
+  assert.deepEqual(failures(other), ['No oí ninguna frase.']);
+});
+
+test('un dictado pedido después de detener vuelve a valer', async () => {
+  const first = hearing();
+  let now = first;
+  const r = await stageWindow({ voice: () => now.voice() });
+  r.part('voice').fire('click');
+  await settle();
+  r.part('stop').fire('click');
+  first.answer(CLEAR_PHRASE);
+  await settle();
+  const second = hearing();
+  now = second;
+  r.part('voice').fire('click');
+  await settle();
+  second.answer(Object.assign({}, CLEAR_PHRASE, { text: 'OTRA' }));
+  await settle();
+  assert.deepEqual(r.calls, ['stop', 'start:OTRA']);
 });

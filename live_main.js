@@ -30,6 +30,7 @@ let budget = null;
 let confirm = null;
 let runner = null;
 let listening = false;
+let hush = null; // corta el dictado que está escuchando; null si no hay ninguno
 let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
 let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
@@ -217,7 +218,9 @@ function runPython(moduleName, input) {
   });
 }
 
+/** Lo que detiene la persona con ■, con Esc o al cerrar: el dictado que estuviera escuchando y lo que haga el bucle. */
 function stopLoop() {
+  if (hush) hush();
   if (runner) runner.stop();
 }
 
@@ -272,8 +275,11 @@ function listenScript() {
   return candidates.find((f) => fs.existsSync(f)) || '';
 }
 
-/** Corre scripts/listen.ps1 y devuelve su respuesta ya traducida por lib/voice.js. */
-function runListen(options, timeoutMs) {
+/**
+ * Corre scripts/listen.ps1 y devuelve su respuesta ya traducida por lib/voice.js. Con `onCut` entrega la forma de
+ * cortarlo: cierra el programa que escucha y lo que este alcance a contestar después ya no cuenta.
+ */
+function runListen(options, timeoutMs, onCut) {
   const file = listenScript();
   if (!file) return Promise.resolve({ ok: false, code: 'error', error: 'Falta el dictado (listen.ps1).' });
   return new Promise((resolve) => {
@@ -295,6 +301,7 @@ function runListen(options, timeoutMs) {
     child.stderr.on('data', (d) => { err += d.toString('utf8'); });
     child.on('error', failed);
     child.on('close', () => finish(voice.interpret(out, err)));
+    if (onCut) onCut(() => { finish(voice.stopped()); try { child.kill(); } catch { /* fin */ } });
   });
 }
 
@@ -303,8 +310,8 @@ async function dictate() {
   listening = true;
   try {
     send({ type: 'status', text: voice.listeningText(config.voiceLanguage) });
-    return await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS);
-  } finally { listening = false; }
+    return await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS, (cut) => { hush = cut; });
+  } finally { listening = false; hush = null; }
 }
 
 /** Lee el micrófono predeterminado y los reconocedores sin abrir el micrófono. */

@@ -162,3 +162,23 @@ test('las dos tarjetas caben enteras en la pregunta de permiso, con los valores 
     assert.equal(shown[0].seconds, 30);
   }
 });
+
+test('unos ajustes caben en lo permitido si no piden más consultas, más minutos ni capturas más seguidas', () => {
+  const permitted = { everySec: 20, asks: 30, minutes: 20 };
+  assert.equal(watch.covers(permitted, permitted), true);
+  assert.equal(watch.covers(permitted, { everySec: 60, asks: 5, minutes: 3 }), true);
+  assert.equal(watch.covers(permitted, { everySec: 20, asks: 31, minutes: 20 }), false);
+  assert.equal(watch.covers(permitted, { everySec: 20, asks: 30, minutes: 21 }), false);
+  assert.equal(watch.covers(permitted, { everySec: 19, asks: 30, minutes: 20 }), false);
+  // Se comparan ya dentro de sus límites, como los usa el bucle: lo que falte o venga mal vale lo de fábrica.
+  assert.equal(watch.covers(permitted, {}), true);
+  assert.equal(watch.covers({ everySec: 20, asks: 29, minutes: 20 }, {}), false);
+  assert.equal(watch.covers(permitted, { everySec: 1, asks: 30, minutes: 20 }), false);
+  assert.equal(watch.covers({ everySec: 5, asks: 200, minutes: 120 }, { everySec: 1, asks: 999, minutes: 999 }), true);
+});
+
+test('sin saber qué se permitió, ningún ajuste cabe', () => {
+  for (const unknown of [undefined, null, '', 0, 'todo', []]) {
+    assert.equal(watch.covers(unknown, { everySec: 300, asks: 1, minutes: 1 }), false, JSON.stringify(unknown));
+  }
+});

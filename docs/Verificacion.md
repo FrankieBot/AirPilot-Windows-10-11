@@ -316,6 +316,36 @@ Fallos provocados a propósito en esas líneas: 9, uno de ellos volver al códig
 
 **Límites.** Hasta este cambio ninguna prueba llamaba al comprobador como orden, y por eso el fallo no se vio. Las dos pruebas nuevas no han corrido en Windows. Otras maneras de llegar a una carpeta por otro nombre, como una unidad sustituida o una carpeta de red, no se probaron.
 
+## AirPilot Live · permiso de la observación y dictado al detener (28 de diciembre de 2026)
+
+Después de una revisión independiente del código, este cambio añade cuatro reglas. Las tres primeras precisan las reglas 5, 7, 8 y 9 del apartado «paneles, observación continua e instrucciones que se suman»; la cuarta es del dictado. No añade funciones.
+
+Reglas que fijan las pruebas:
+
+1. **El permiso de observar vale para lo que la persona aprobó.** Al sumar una instrucción, la observación se retoma sin otra tarjeta solo si los ajustes vigentes no piden más que los que se estaban usando: ni más consultas, ni más minutos, ni capturas más seguidas. Si piden más, Live lo dice y vuelve a preguntar con la tarjeta completa, y con ese permiso nuevo la cuenta y el plazo empiezan de cero. Unos ajustes iguales o más estrictos se aplican sin preguntar y la cuenta sigue.
+2. **El plazo se comprueba otra vez con la captura ya tomada.** Además de al empezar cada mirada, Live comprueba el plazo del permiso antes de que la captura salga del equipo. Si se cumplió entretanto, esa captura no se envía, no se enseña en la ventana y no gasta del tope: Live pregunta en ese momento y, si la persona renueva, toma una captura nueva enseguida. La mirada siguiente vuelve a esperar su intervalo.
+3. **La ✕ retira el permiso que quedaba en pie.** Mientras se atiende una instrucción que se sumó a una observación, la ✕ borra las marcas y los paneles, deja terminar esa instrucción y retira el permiso de mirar: al terminar no se retoma la observación, y Live lo avisa. Si el modelo pide entonces seguir mirando, Live pregunta con la tarjeta completa. Desde la ✕, el modelo deja de recibir el aviso de que seguirá observando.
+4. **Detener corta también el dictado.** ■, la tecla Esc con la ventana de Live delante o mientras Live la tiene reservada, enviar con la casilla vacía cuando hay algo en marcha y cerrar la ventana cierran el programa que escucha. La frase que ese dictado alcance a entregar después no se escribe en la casilla ni se envía, y no se anuncia como un fallo. Comprobar el micrófono no se corta, porque no escucha. Un dictado pedido después vale como siempre.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **697 pruebas de JavaScript** (675 anteriores y 22 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Bucle de Live | 280 (antes 270) | Ajustes que piden más consultas, más minutos o capturas más seguidas al sumar una instrucción; cuenta y plazo del permiso nuevo; ajustes iguales o más estrictos; vuelta a unos ajustes anteriores; captura que se termina de tomar con el plazo cumplido, con y sin renovación, y la pausa de la mirada siguiente; la ✕ mientras se atiende una instrucción que se sumó, con el modelo callado y con el modelo pidiendo seguir, y lo que se le dice al modelo. Modelo, pantalla, reloj y ejecutor simulados. |
+| Observación continua de Live | 17 (antes 15) | Cuándo unos ajustes caben en otros, dimensión por dimensión y ya acotados; sin saber qué se permitió, ninguno cabe. Lógica pura. |
+| Dictado | 25 (antes 24) | La respuesta de un dictado que la persona detuvo: sin frase y con su propio código. Lógica pura. |
+| Cableado del proceso principal | 59 (antes 55) | Detener, la tecla Esc reservada y cerrar la ventana cierran el programa que escucha y descartan lo que conteste después; un dictado posterior entrega su frase; un dictado terminado no queda apuntado; la comprobación del micrófono no se corta. Electron y PowerShell de mentira. |
+| Contrato de páginas | 44 (antes 39) | Ejecutando el script de la ventana con un DOM de mentira y un dictado que contesta cuando la prueba lo decide: una frase clara se envía y una dudosa espera; tras ■, Esc o enviar con la casilla vacía, la frase que llega no se escribe ni se envía, con frase clara y con frase dudosa; un dictado detenido desde fuera no deja línea de error y uno que falla sí; el dictado siguiente vale. Sin navegador real. |
+
+Fallos provocados a propósito en las líneas de este cambio: 37 (8 en las reglas de la observación, 14 en el bucle, 9 en la ventana, 5 en el proceso principal y 1 en el dictado). La primera pasada detectó 36. El otro señalaba una prueba que faltaba, la de la pausa que sigue a una mirada renovada; se añadió y lo detecta.
+
+**Lo que no cubre.**
+
+- **Nada de esto ha corrido en Windows ni dentro de Electron.** Que cerrar el programa que escucha suelte el micrófono en el acto se deduce de cómo termina un proceso: falta medirlo en un equipo.
+- **Lo permitido se compara con los ajustes en uso, no con la primera tarjeta.** Después de pasar por unos ajustes más estrictos, volver a los de antes pide permiso otra vez. Es a propósito: ante la duda, Live pregunta.
+- **La captura que no se envió por el plazo no tiene cuenta propia en la traza.** Figura entre las capturas tomadas y no entre las consultas.
+- La ✕ durante una instrucción que se sumó no la detiene: para eso están ■ y «detente».
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
