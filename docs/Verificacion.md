@@ -579,6 +579,39 @@ Lo que queda sin cubrir:
 - Cuando la persona permite seguir después de mover el ratón, Live continúa con la imagen que tenía. Un clic sigue pasando por la segunda mirada a ese punto y toda acción por la comprobación de ventana activa del ejecutor, pero no se captura una imagen nueva. Cambiarlo afecta a todos los pasos, no solo al primero, y queda por decidir.
 - Cuánto tarda la segunda lectura de Solo guía en un Windows real no se ha medido.
 
+## AirPilot Live · el puntero prestado, portado de Opensky (28 de diciembre de 2026)
+
+Windows tiene un solo puntero y le manda el clic a lo que haya debajo. Hasta ahora Live llevaba el puntero al punto, hacía clic y lo dejaba ahí. Ahora lo toma unas centésimas de segundo y lo devuelve a donde la mano lo habría dejado, para que la persona siga usando su ratón. Es la manera de Opensky 0.9.17 (commit a1515a1, licencia MIT; el aviso está en el propio archivo y en `THIRD_PARTY_NOTICES.md`), reescrita en Python dentro del ejecutor.
+
+Cómo queda un clic con el ajuste `lend` encendido, que es como viene:
+
+1. Si la persona tiene un botón del ratón pulsado (un arrastre), espera a que lo suelte, hasta cinco segundos. Si no lo suelta, no hace nada y lo dice.
+2. Anota dónde está el puntero, lo lleva al punto y espera 50 milisegundos. Si en ese rato empieza un arrastre, no hace clic. Si la mano lo movió, lo vuelve a colocar.
+3. Hace clic, una sola vez, y devuelve el puntero al lugar anotado más lo que la mano lo haya movido entretanto. Un salto de más de 200 píxeles, o un puntero que aparece justo donde empezó, no se toman por movimiento de la mano.
+
+Todas las comprobaciones de antes (ventana activa, ventanas de AirPilot, lugares delicados, pantalla, segunda mirada) siguen igual y ocurren antes de tomar el puntero.
+
+**La rueda.** La rueda gira donde está el puntero, y con el préstamo el puntero ya no se queda donde Live hizo clic. Por eso, con el ajuste encendido, Live le da a la rueda el punto de su último clic de esa instrucción: el ejecutor comprueba ese punto como el de un clic (dentro de la pantalla y fuera de las ventanas de AirPilot), toma el puntero, espera 100 milisegundos, gira y lo devuelve. Sin clic previo, o si la ventana activa cambió después, la rueda gira donde esté el puntero, como antes.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Ejecutor de acciones (Python) | 91 (antes 75) | Escritorio simulado con una mano en el ratón: el clic cae en el punto y el puntero vuelve; un doble clic es un solo préstamo; espera a que se suelte el botón; un arrastre que no termina o que empieza durante el préstamo deja sin clic y con el puntero devuelto; la mano que mueve antes y después; el salto que ninguna mano da; el puntero que aparece donde empezó; Windows que no deja devolverlo; el clic de comprobación no toma nada; la rueda en su punto y sus comprobaciones; y sin el ajuste, todo como antes. |
+| Bucle de Live | 341 (antes 337) | La rueda lleva el punto del último clic, también en un paso posterior; sin clic previo, con el ajuste apagado, tras un clic que no se hizo o tras cambiar la ventana activa, no lo lleva. |
+| Reglas de Live | 81 (antes 80) | La rueda solo recibe un punto de dos enteros, y un clic nunca. |
+| Ajustes de Live | 12 (antes 11) | El ajuste viene encendido y solo cambia con un booleano. |
+| Cableado del proceso principal | 61 (antes 60) | Con el ajuste apagado el ejecutor no recibe la orden de prestar. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **845 pruebas de JavaScript** (838 anteriores y 7 nuevas) y **226 de Python** (210 anteriores y 16 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. 17 fallos provocados en las líneas nuevas: 16 detectados a la primera y el otro tras añadir una prueba. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+Lo que no está hecho o no está comprobado:
+
+- Nada de esto ha corrido en un Windows real. Falta ver que el clic llega antes de que el puntero se vaya, en aplicaciones normales y en las que tardan en notar el puntero, y que la lectura del botón pulsado (GetAsyncKeyState) responde como se espera.
+- Opensky además sujeta el puntero en el punto durante el préstamo. Eso no se portó: si la mano mueve el ratón justo en esas centésimas, Live lo recoloca una vez y, si aun así no queda en el punto, no hace clic y termina la instrucción con su aviso.
+- Mover el ratón sigue pausando a Live entre acciones. Ese freno no cambió, y con el puntero devuelto es lo que más pesa para que la persona pueda trabajar a la vez. Cambiarlo es decisión del mantenedor.
+- La acción de solo mover el puntero (para que aparezca algo al pasar por encima) lo deja en el punto, como antes. Un clic posterior lo devuelve a donde estaba antes de ese clic.
+- No hay interruptor en la ventana; el ajuste se cambia en el archivo de ajustes.
+- El puntero dibujado de Opensky no se portó. Live ya marca en ámbar el punto donde va a actuar durante la pausa previa.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.

@@ -437,12 +437,12 @@ test('si no puede reservar Esc, no consulta ni actúa', async (t) => {
 test('guarda los ajustes corregidos y los vuelve a leer', async (t) => {
   const r = boot(t, { stored: { provider: 'codex', mode: 'libre', limits: { perHour: 3 } } });
   assert.deepEqual(await r.invoke('live:getConfig'), {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true, controls: true,
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true, controls: true, lend: true,
     watch: { everySec: 20, asks: 30, minutes: 20 }
   });
   const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, watch: { everySec: '10', asks: 0, minutes: '' }, admin: true });
   assert.deepEqual(saved, {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true, controls: true,
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true, controls: true, lend: true,
     watch: { everySec: 10, asks: 1, minutes: 20 }
   });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8')), saved);
@@ -661,7 +661,7 @@ test('antes de capturar pregunta al ejecutor por la ventana activa y se la devue
   assert.equal(r.lastEvent(), 'done');
   assert.deepEqual(r.sent(), [
     { probe: true },
-    { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }], screen: ONE, expect: 'W1', own: process.pid }
+    { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }], screen: ONE, expect: 'W1', own: process.pid, lend: true }
   ]);
 });
 
@@ -673,7 +673,7 @@ test('si el ejecutor espera permiso por una ventana delicada, lo pide y solo ent
   await r.invoke('live:start', 'lista la carpeta');
   await r.asked();
   assert.match(r.question().reason, /consola/);
-  const action = { actions: [{ t: 'type', text: 'dir' }], screen: ONE, expect: 'W1', own: process.pid };
+  const action = { actions: [{ t: 'type', text: 'dir' }], screen: ONE, expect: 'W1', own: process.pid, lend: true };
   assert.deepEqual(r.sent(), [{ probe: true }, action]);
   r.shortcuts.get('F8')();
   await r.finished();
@@ -1057,4 +1057,13 @@ test('Live abre y observa aunque Electron no ofrezca el aviso de bloqueo o falle
     await r.finished();
     assert.equal(r.lastEvent(), 'stopped', JSON.stringify(options));
   }
+});
+
+test('con el ajuste del puntero prestado apagado, el ejecutor no recibe «lend»', async (t) => {
+  const r = boot(t, { stored: { lend: false }, replies: [reply('Clic', [{ t: 'click', x: 100, y: 200 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  const acts = r.sent().filter((m) => Array.isArray(m.actions));
+  assert.ok(acts.length >= 1);
+  for (const m of acts) assert.ok(!('lend' in m));
 });

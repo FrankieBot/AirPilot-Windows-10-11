@@ -9,6 +9,8 @@ AirPilot incluye código portado de los proyectos siguientes. Cada uno conserva 
   - `native/controls/windows-helper.cs`, de `app/controls/windows-helper.cs` (casi íntegro).
   - `lib/live_controls.js`, de `app/controls/windows.js` y `app/controls/map.js` (adaptado a AirPilot Live).
   - `scripts/build-controls.cjs`, de `scripts/windows-helper.js` (adaptado).
+- También se portó el puntero prestado: Live toma el puntero para el clic y se lo devuelve a la persona.
+  - En `desktop/live_actions.py`, la función `_borrow`, de la clase `Pointer` de `app/pointer.js` (reescrita en Python y adaptada).
 
 ```
 MIT License

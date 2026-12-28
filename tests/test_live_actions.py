@@ -774,5 +774,151 @@ class KeysAndEntryTest(unittest.TestCase):
         self.assertIn("solo funciona en Windows", answer["error"])
 
 
+class Hand(Desk):
+    """A desk with a person's hand on the mouse: `held` answers pressing() in turn (then False) and `drift` moves
+    the pointer by that much the first time the executor rests with it on the target."""
+
+    def __init__(self, held=(), drift=None, home_stuck=False, **kw):
+        super().__init__(**kw)
+        self.held, self.drift, self.home_stuck, self.asked_held = list(held), drift, home_stuck, 0
+
+    def pressing(self):
+        self.asked_held += 1
+        return self.held.pop(0) if self.held else False
+
+    def sleep(self, seconds):
+        super().sleep(seconds)
+        if self.drift and seconds in (la.CLICK_REST, la.WHEEL_REST, la.AFTER):
+            if seconds == self.drift[0]:
+                self.pointer = (self.pointer[0] + self.drift[1], self.pointer[1] + self.drift[2])
+                self.drift = None
+
+    def move(self, x, y):
+        if self.home_stuck and self.did("mouse"):
+            self.calls.append(("move", x, y))
+            raise OSError("no")
+        return super().move(x, y)
+
+
+class LendTest(unittest.TestCase):
+    """The pointer is borrowed for the click and handed back (ported from Opensky's Pointer.borrow, MIT)."""
+
+    def test_a_lent_click_lands_on_the_point_and_the_pointer_goes_home(self):
+        desk = Hand(pointer=(40, 50))
+        self.assertEqual(run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)["count"], 1)
+        moves = desk.did("move")
+        self.assertEqual(moves, [("move", 300, 400), ("move", 40, 50)])
+        order = [call[0] for call in desk.calls if call[0] in ("move", "mouse")]
+        self.assertEqual(order, ["move", "mouse", "mouse", "move"])
+        self.assertEqual(desk.pointer, (40, 50))
+
+    def test_without_lend_the_pointer_stays_on_the_point_as_before(self):
+        desk = Hand(pointer=(40, 50))
+        run({"actions": [click(300, 400)], "screen": SOLO}, desk)
+        self.assertEqual(desk.did("move"), [("move", 300, 400)])
+        self.assertEqual(desk.asked_held, 0)
+        other = Hand(pointer=(40, 50))
+        run({"actions": [click(300, 400)], "screen": SOLO, "lend": 1}, other)  # only the exact word
+        self.assertEqual(other.pointer, (300, 400))
+
+    def test_a_double_click_is_one_loan(self):
+        desk = Hand(pointer=(40, 50))
+        run({"actions": [click(300, 400, count=2)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(len(desk.did("mouse")), 4)
+        self.assertEqual(desk.did("move"), [("move", 300, 400), ("move", 40, 50)])
+
+    def test_it_waits_for_a_held_button_and_then_clicks(self):
+        desk = Hand(held=[True, True], pointer=(40, 50))
+        run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(len(desk.did("mouse")), 2)
+        first_move = desk.calls.index(("move", 300, 400))
+        self.assertEqual(desk.calls[:first_move].count(("sleep", 0.05)), 2)
+
+    def test_a_button_held_all_along_means_no_click_and_no_move(self):
+        desk = Hand(held=[True] * 500, pointer=(40, 50))
+        with self.assertRaises(ValueError) as stop:
+            run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(str(stop.exception), la.HAND)
+        self.assertEqual(desk.did("move", "mouse"), [])
+        self.assertEqual(desk.asked_held, la.HELD_TRIES)
+
+    def test_a_drag_that_starts_during_the_loan_gets_no_click_and_the_pointer_back(self):
+        desk = Hand(held=[False, True], pointer=(40, 50))
+        with self.assertRaises(ValueError) as stop:
+            run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(str(stop.exception), la.HAND)
+        self.assertEqual(desk.did("mouse"), [])
+        self.assertEqual(desk.pointer, (40, 50))
+
+    def test_a_hand_that_moved_before_the_click_is_put_back_on_the_point_first(self):
+        desk = Hand(drift=(la.CLICK_REST, 7, -3), pointer=(40, 50))
+        run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(desk.did("move")[:2], [("move", 300, 400), ("move", 300, 400)])
+        self.assertEqual(len(desk.did("mouse")), 2)
+        self.assertEqual(desk.pointer, (40, 50))
+
+    def test_what_the_hand_moved_after_the_click_is_added_to_where_it_goes_back(self):
+        desk = Hand(drift=(la.AFTER, 12, -5), pointer=(40, 50))
+        run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(desk.pointer, (52, 45))
+
+    def test_a_jump_no_hand_could_make_is_not_added(self):
+        desk = Hand(drift=(la.AFTER, 300, 0), pointer=(40, 50))
+        run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(desk.pointer, (40, 50))
+
+    def test_a_pointer_found_exactly_where_it_started_was_not_moved_by_a_hand(self):
+        desk = Hand(drift=(la.AFTER, 10, 10), pointer=(310, 410))
+        run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(desk.pointer, (310, 410))
+
+    def test_a_pointer_windows_will_not_give_back_does_not_undo_the_click(self):
+        desk = Hand(home_stuck=True, pointer=(40, 50))
+        self.assertEqual(run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)["count"], 1)
+        self.assertEqual(len(desk.did("mouse")), 2)
+
+    def test_a_dry_click_borrows_nothing(self):
+        desk = Hand(pointer=(40, 50))
+        run({"actions": [click(300, 400, dry=True)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(desk.did("move", "mouse"), [])
+        self.assertEqual(desk.asked_held, 0)
+
+    def test_a_lent_wheel_turns_on_its_point_and_the_pointer_goes_home(self):
+        desk = Hand(pointer=(40, 50))
+        run({"actions": [{"t": "scroll", "dy": -2, "x": 300, "y": 400}], "screen": SOLO, "lend": True, "own": 99}, desk)
+        self.assertEqual(desk.did("move"), [("move", 300, 400), ("move", 40, 50)])
+        self.assertEqual(desk.did("mouse"), [("mouse", la.WHEEL, -2 * la.WHEEL_DELTA)])
+        self.assertIn(("sleep", la.WHEEL_REST), desk.calls)
+        self.assertIn(("under", 300, 400), desk.calls)
+
+    def test_a_wheel_point_is_checked_like_a_click_point(self):
+        with self.assertRaises(ValueError) as stop:
+            run({"actions": [{"t": "scroll", "dy": 1, "x": 99999, "y": 400}], "screen": SOLO, "lend": True}, Hand())
+        self.assertEqual(str(stop.exception), la.OUTSIDE)
+        with self.assertRaises(ValueError):
+            run({"actions": [{"t": "scroll", "dy": 1, "x": 3.5, "y": 400}], "screen": SOLO, "lend": True}, Hand())
+        with self.assertRaises(ValueError):
+            run({"actions": [{"t": "scroll", "dy": 1, "x": 300}], "screen": SOLO, "lend": True}, Hand())
+        mine = Hand(on=(7, 99))
+        with self.assertRaises(la.Refused) as own:
+            run({"actions": [{"t": "scroll", "dy": 1, "x": 300, "y": 400}], "screen": SOLO, "lend": True, "own": 99}, mine)
+        self.assertEqual(own.exception.code, "own")
+        self.assertEqual(mine.did("move", "mouse"), [])
+
+    def test_without_lend_a_wheel_point_is_ignored_and_it_turns_where_the_pointer_is(self):
+        desk = Hand(pointer=(40, 50))
+        run({"actions": [{"t": "scroll", "dy": 1, "x": 300, "y": 400}], "screen": SOLO, "own": 99}, desk)
+        self.assertEqual(desk.did("move"), [])
+        self.assertIn(("under", 40, 50), desk.calls)
+        self.assertEqual(desk.did("mouse"), [("mouse", la.WHEEL, la.WHEEL_DELTA)])
+
+    def test_a_lent_wheel_without_a_point_still_turns_where_the_pointer_is(self):
+        desk = Hand(pointer=(40, 50))
+        run({"actions": [{"t": "scroll", "dy": 1}], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(desk.did("move"), [])
+        self.assertEqual(len(desk.did("mouse")), 1)
+
+
+
 if __name__ == "__main__":
     unittest.main()

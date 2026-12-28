@@ -3753,3 +3753,50 @@ test('la persona puede detener mientras se pulsa, y la señal le llega a quien p
   assert.equal(seen.aborted, true);
   assert.deepEqual(r.acts, [DRY]);
 });
+
+// Puntero prestado (portado de Opensky): tras un clic el puntero vuelve a la persona, así que la rueda gira donde
+// Live hizo su último clic de esta instrucción.
+const wheel = (dy) => ({ t: 'scroll', dy: dy });
+test('con el puntero prestado, la rueda lleva el punto del último clic, también en un paso posterior', async () => {
+  const r = rig({ replies: [reply('clic', [click(100, 200), wheel(-2)], false), reply('más', [wheel(-2)], false), reply('listo')], answers: ['allow', 'allow', 'allow', 'allow'] });
+  await r.run();
+  const wheels = r.acts.flat().filter((a) => a.t === 'scroll');
+  const clicked = r.acts.flat().find((a) => a.t === 'click');
+  assert.equal(wheels.length, 2);
+  for (const w of wheels) assert.deepEqual([w.x, w.y], [clicked.x, clicked.y]);
+});
+
+test('sin clic previo, o con el ajuste apagado, la rueda no lleva punto', async () => {
+  const first = rig({ replies: [reply('rueda', [wheel(-2)])], answers: ['allow', 'allow'] });
+  await first.run();
+  const off = rig({ config: { lend: false }, replies: [reply('clic', [click(100, 200), wheel(-2)])], answers: ['allow', 'allow', 'allow'] });
+  await off.run();
+  for (const r of [first, off]) {
+    const wheels = r.acts.flat().filter((a) => a.t === 'scroll');
+    assert.equal(wheels.length, 1);
+    assert.deepEqual(Object.keys(wheels[0]).sort(), ['dy', 't']);
+  }
+});
+
+test('un clic que el ejecutor no hizo no deja punto para la rueda', async () => {
+  const r = rig({
+    replies: [reply('clic', [click(100, 200)], false), reply('rueda', [wheel(-2)])], answers: ['allow', 'allow', 'allow'],
+    onAct: (rr, actions) => (actions[0].t === 'click' ? { ok: false, code: 'own', count: 0, error: 'x' } : null)
+  });
+  await r.run();
+  const wheels = r.acts.flat().filter((a) => a.t === 'scroll');
+  assert.equal(wheels.length, 1);
+  assert.deepEqual(Object.keys(wheels[0]).sort(), ['dy', 't']);
+});
+
+test('si la ventana activa cambió, el punto del clic anterior ya no vale para la rueda', async () => {
+  let calls = 0;
+  const r = rig({
+    replies: [reply('clic', [click(100, 200)], false), reply('tecleo', [type('a')], false), reply('rueda', [wheel(-2)])], answers: ['allow', 'allow', 'allow', 'allow'],
+    onAct: (rr, actions) => { calls += 1; return actions[0].t === 'type' ? { ok: false, code: 'focus', count: 0, error: 'x' } : null; }
+  });
+  await r.run();
+  const wheels = r.acts.flat().filter((a) => a.t === 'scroll');
+  assert.equal(wheels.length, 1);
+  assert.deepEqual(Object.keys(wheels[0]).sort(), ['dy', 't']);
+});
