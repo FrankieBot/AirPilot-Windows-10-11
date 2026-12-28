@@ -15,7 +15,7 @@ function audit() {
   assert.equal(files.filter(p => unsafe.test(p)).length, 0, 'Unexpected private material');
   const liveModules = ['budget','config','confirm','controls','fresh','guard','listen','loop','orders','panels','policy','screens','shield','speech','trace','watch','whisper'];
   const required = ['launcher.html','launcher.js','main.js','preload.js','lib/updates.js','lib/subscriptions.js',
-    'lib/python.js','lib/voice.js','live_main.js','live.html','live_preload.js','live_renderer.js',
+    'lib/python.js','lib/voice.js','live_main.js','live.html','live_preload.js','live_renderer.js','live_audio.js',
     'overlay.html','overlay_preload.js','overlay_renderer.js', ...liveModules.map(name => 'lib/live_' + name + '.js')];
   for (const name of required) {
     assert.ok(paths.includes(name), 'Missing ' + name);

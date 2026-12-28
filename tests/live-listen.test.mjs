@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const require = createRequire(import.meta.url);
 const { Speech, Room, wave, power, isLoud } = require('../lib/live_speech.js');
@@ -561,4 +562,59 @@ test('estos módulos no abren el micrófono ni salen de este equipo', () => {
   const source = fs.readFileSync(path.join(root, 'lib', 'live_whisper.js'), 'utf8');
   assert.match(source, /'http:\/\/127\.0\.0\.1:'/);
   assert.equal((source.match(/http:\/\//g) || []).length, 1);
+});
+
+// ---------------------------------------------------------------- el hilo que arma los bloques en la ventana
+
+function worklet() {
+  const posted = [];
+  let Registered = null;
+  let name = '';
+  class AudioWorkletProcessor { constructor() { this.port = { postMessage: (data, transfer) => posted.push({ data, transfer }) }; } }
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'live_audio.js'), 'utf8'), {
+    AudioWorkletProcessor, registerProcessor: (given, Class) => { name = given; Registered = Class; }, Int16Array, Math,
+  });
+  return { processor: new Registered(), posted, name };
+}
+
+test('el hilo de sonido entrega bloques de 20 ms en enteros de 16 bits, aunque el sonido llegue en trozos de otro tamaño', () => {
+  const { processor, posted, name } = worklet();
+  assert.equal(name, 'airpilot-blocks');
+  const chunk = (value) => [[new Float32Array(128).fill(value)]];
+  assert.equal(processor.process(chunk(0.5)), true);
+  assert.equal(processor.process(chunk(0.5)), true);
+  assert.equal(posted.length, 0);
+  processor.process(chunk(0.5)); // 384 muestras: sale un bloque de 320 y quedan 64
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].data.byteLength, BLOCK);
+  assert.equal(posted[0].transfer.length, 1);
+  assert.equal(posted[0].transfer[0], posted[0].data);
+  assert.ok(new Int16Array(posted[0].data).every((sample) => sample === 16383));
+  processor.process(chunk(-0.5));
+  processor.process(chunk(-0.5)); // 64 + 256 = 320: el segundo bloque, con las 64 primeras del trozo anterior
+  assert.equal(posted.length, 2);
+  const second = new Int16Array(posted[1].data);
+  assert.equal(second[0], 16383);
+  assert.equal(second[63], 16383);
+  assert.equal(second[64], -16384);
+  assert.equal(second[319], -16384);
+  // El tercero empieza de cero: no arrastra muestras del anterior ni llega antes de tiempo.
+  processor.process(chunk(0.25));
+  processor.process(chunk(0.25));
+  assert.equal(posted.length, 2, '256 muestras todavía no son un bloque');
+  processor.process(chunk(0.25));
+  assert.equal(posted.length, 3);
+  assert.ok(new Int16Array(posted[2].data).every((sample) => sample === 8191));
+  // El bloque sirve tal cual al cortador de frases.
+  assert.equal(isLoud(Buffer.from(posted[1].data)), true);
+});
+
+test('el hilo de sonido recorta lo que se sale de escala y sigue vivo sin entrada', () => {
+  const { processor, posted } = worklet();
+  assert.equal(processor.process([]), true);
+  assert.equal(processor.process([[]]), true);
+  const wild = new Float32Array(320);
+  wild[0] = 7; wild[1] = -7; wild[2] = 1; wild[3] = -1;
+  processor.process([[wild]]);
+  assert.deepEqual(Array.from(new Int16Array(posted[0].data).slice(0, 5)), [32767, -32768, 32767, -32768, 0]);
 });

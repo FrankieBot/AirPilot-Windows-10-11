@@ -119,6 +119,52 @@ test('niega cualquier permiso web que pida o consulte una página', () => {
   }
 });
 
+test('el micrófono es la única excepción, solo sin cámara y solo mientras quien manda diga que sí', () => {
+  const session = {};
+  session.setPermissionRequestHandler = (handler) => { session.request = handler; };
+  session.setPermissionCheckHandler = (handler) => { session.check = handler; };
+  const live = { name: 'Live' };
+  let on = false;
+  const asked = [];
+  guard.denyPermissions(session, (contents) => { asked.push(contents); return on && contents === live; });
+  const request = (contents, permission, details) => { let answer; session.request(contents, permission, (granted) => { answer = granted; }, details); return answer; };
+  const audio = { mediaTypes: ['audio'], isMainFrame: true };
+  assert.equal(request(live, 'media', audio), false, 'con la escucha apagada');
+  on = true;
+  assert.equal(request(live, 'media', audio), true);
+  assert.equal(request(live, 'media', { mediaTypes: ['audio'] }), true);
+  assert.equal(session.check(live, 'media', 'file://', { mediaType: 'audio', isMainFrame: true }), true);
+  const denied = [
+    ['otra ventana', { name: 'capa' }, 'media', audio],
+    ['sin página', null, 'media', audio],
+    ['la cámara', live, 'media', { mediaTypes: ['video'] }],
+    ['micrófono con cámara', live, 'media', { mediaTypes: ['audio', 'video'] }],
+    ['micrófono dos veces', live, 'media', { mediaTypes: ['audio', 'audio'] }],
+    ['sin decir qué', live, 'media', { mediaTypes: [] }],
+    ['sin lista', live, 'media', {}],
+    ['sin detalles', live, 'media', undefined],
+    ['un marco dentro de la página', live, 'media', { mediaTypes: ['audio'], isMainFrame: false }],
+    ['capturar la pantalla', live, 'display-capture', audio],
+    ['el portapapeles', live, 'clipboard-read', audio],
+    ['abrir algo fuera', live, 'openExternal', audio]
+  ];
+  for (const [what, contents, permission, details] of denied) assert.equal(request(contents, permission, details), false, what);
+  for (const [what, contents, permission, details] of [
+    ['otra ventana', { name: 'capa' }, 'media', { mediaType: 'audio' }],
+    ['la cámara', live, 'media', { mediaType: 'video' }],
+    ['sin saber qué', live, 'media', { mediaType: 'unknown' }],
+    ['sin detalles', live, 'media', undefined],
+    ['un marco', live, 'media', { mediaType: 'audio', isMainFrame: false }],
+    ['otro permiso', live, 'geolocation', { mediaType: 'audio' }]
+  ]) assert.equal(session.check(contents, permission, 'file://', details), false, what);
+  // Lo que no es exactamente `true`, o una pregunta que falla, es un no.
+  for (const odd of [() => 1, () => 'sí', () => { throw new Error('roto'); }, 'siempre', null]) {
+    guard.denyPermissions(session, odd);
+    assert.equal(request(live, 'media', audio), false);
+    assert.equal(session.check(live, 'media', 'file://', { mediaType: 'audio' }), false);
+  }
+});
+
 // El arranque de la aplicación (main.js) con un Electron de mentira: anota, en orden, lo que pide.
 let stage = null;
 const loadModule = Module._load;

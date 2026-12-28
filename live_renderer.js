@@ -98,6 +98,7 @@ window.liveApi.onEvent((ev) => {
   else if (ev.type === 'screens') { showScreens(ev); }
   else if (ev.type === 'mode') { $('#mode').value = ev.mode === 'guide' ? 'guide' : 'act'; }
   else if (ev.type === 'trace') { addLine('info', ev.text); }
+  else if (ev.type === 'heard') { onHeard(ev); }
   else if (ev.type === 'done' && ev.outcome === 'joined') {
     // Se le sumó una instrucción, que arranca enseguida: el trabajo sigue y la ventana sigue ocupada.
     statusEl.textContent = 'Sumando tu instrucción…';
@@ -136,6 +137,71 @@ async function send() {
   }
 }
 
+// ---- Escucha de corrido: el micrófono queda abierto y cada frase llega como texto desde el proceso principal.
+let ear = null; // lo que hay que soltar al apagarla: { stream, audio }
+
+function showListen(state) {
+  const button = $('#listen');
+  button.hidden = !(state && state.enabled && state.available);
+  button.classList.toggle('primary', Boolean(ear));
+}
+
+function dropEar() {
+  if (!ear) return;
+  const held = ear;
+  ear = null;
+  try { for (const track of held.stream.getTracks()) track.stop(); } catch { /* ya estaba suelto */ }
+  try { held.audio.close(); } catch { /* ya estaba cerrado */ }
+}
+
+async function stopEar() {
+  dropEar();
+  showListen(await window.liveApi.listen(false));
+}
+
+async function startEar() {
+  const state = await window.liveApi.listen(true);
+  if (!state || !state.ok) { addLine('error', (state && state.error) || 'No se pudo encender la escucha.'); showListen(state); return; }
+  let stream = null;
+  let audio = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
+    audio = new AudioContext({ sampleRate: 16000 });
+    if (audio.sampleRate !== 16000) throw new Error('El equipo no entrega el sonido a 16 kHz.');
+    await audio.audioWorklet.addModule('live_audio.js');
+    const blocks = new AudioWorkletNode(audio, 'airpilot-blocks');
+    blocks.port.onmessage = (event) => { if (ear) window.liveApi.audio(new Uint8Array(event.data)); };
+    audio.createMediaStreamSource(stream).connect(blocks);
+    ear = { stream: stream, audio: audio };
+    showListen(state);
+    addLine('info', 'Escucha encendida: habla y haz una pausa. Pulsa 👂 para apagarla.');
+  } catch (error) {
+    try { if (stream) for (const track of stream.getTracks()) track.stop(); } catch { /* ya estaba suelto */ }
+    try { if (audio) audio.close(); } catch { /* ya estaba cerrado */ }
+    showListen(await window.liveApi.listen(false));
+    addLine('error', 'No se pudo abrir el micrófono (' + String((error && error.message) || error).slice(0, 120) + ').');
+  }
+}
+
+function onHeard(ev) {
+  if (ev.stage === 'off') {
+    dropEar();
+    $('#listen').classList.toggle('primary', false);
+    if (ev.text) addLine('info', ev.text);
+  } else if (!ear) {
+    return; // llegó tarde, con la escucha ya apagada
+  } else if (ev.stage === 'partial') {
+    if (!busy) statusEl.textContent = 'Oigo: ' + ev.text;
+  } else if (ev.stage === 'final' && ev.text) {
+    input.value = ev.text;
+    send();
+  } else if (ev.stage === 'missed') {
+    if (!busy) statusEl.textContent = 'No entendí la frase';
+  } else if (ev.stage === 'error') {
+    addLine('error', ev.text || 'El reconocedor de voz falló.');
+  }
+}
+
 async function pickScreen() {
   const number = $('#screen').value;
   if (number) {
@@ -158,6 +224,7 @@ $('#clear').addEventListener('click', () => window.liveApi.clear());
 $('#allow').addEventListener('click', () => answer(true));
 $('#deny').addEventListener('click', () => answer(false));
 $('#screen').addEventListener('change', pickScreen);
+$('#listen').addEventListener('click', () => (ear ? stopEar() : startEar()));
 $('#voice').addEventListener('click', async () => {
   const button = $('#voice');
   const asked = halts;
@@ -222,6 +289,7 @@ async function init() {
   fields.voiceLanguage.addEventListener('change', checkMicrophone);
   showUsage(await window.liveApi.usage());
   showScreens(await window.liveApi.screens());
+  showListen(await window.liveApi.listen());
   addLine('info', 'AirPilot Live listo. Escribe o dicta una instrucción. Mientras AirPilot actúa, Esc lo detiene desde cualquier ventana; lo delicado espera tu F8.');
   checkMicrophone();
 }

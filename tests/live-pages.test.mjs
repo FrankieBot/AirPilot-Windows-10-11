@@ -100,8 +100,11 @@ async function stageWindow(options = {}) {
   const document = fakeDocument(page);
   const r = {
     saved: [], config: liveConfig.merge(STORED), event: null, part: (id) => document.nodes.get(id),
+    lines: () => document.nodes.get('log').children.map((line) => line.textContent),
     calls: [], // lo que la ventana le pidió arrancar o detener al proceso principal, en orden
-    key: (name) => document.fire('keydown', { key: name, preventDefault() {} }) // una tecla pulsada con la ventana delante
+    key: (name) => document.fire('keydown', { key: name, preventDefault() {} }), // una tecla pulsada con la ventana delante
+    // La escucha de corrido, vista desde la ventana: lo que contesta el proceso principal y lo que la ventana le manda.
+    ear: Object.assign({ enabled: false, available: false, on: false }, options.ear), listens: [], blocks: [], starts: []
   };
   const usage = { hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } };
   const window = {
@@ -113,13 +116,15 @@ async function stageWindow(options = {}) {
       screens: async () => ({ screens: [], selected: null }),
       voiceCheck: async () => ({ warning: '' }),
       voice: options.voice || (async () => ({ ok: false })),
-      start: async (text) => { r.calls.push('start:' + text); return r.answer || { ok: true }; }, // `r.answer`: lo que el bucle contesta a la instrucción siguiente
+      listen: async (on) => { r.listens.push(on); if (on !== undefined) r.ear.on = on === true && r.ear.ok !== false; return Object.assign({ ok: true }, r.ear); },
+      audio: async (bytes) => { r.blocks.push(bytes); return true; },
+      start: async (text) => { r.calls.push('start:' + text); r.starts.push(text); return r.answer || { ok: true }; }, // `r.answer`: lo que el bucle contesta a la instrucción siguiente
       stop: async () => { r.calls.push('stop'); return { ok: true }; },
       clear: async () => ({ ok: true }),
       confirm: async () => ({ ok: true })
     }
   };
-  vm.runInNewContext(renderer, Object.assign({ window: window, document: document }, timers));
+  vm.runInNewContext(renderer, Object.assign({ window: window, document: document }, timers, options.globals));
   await settle();
   return r;
 }
@@ -690,4 +695,155 @@ test('un dictado pedido después de detener vuelve a valer', async () => {
   second.answer(Object.assign({}, CLEAR_PHRASE, { text: 'OTRA' }));
   await settle();
   assert.deepEqual(r.calls, ['stop', 'start:OTRA']);
+});
+
+// ---- Escucha de corrido en la ventana: el micrófono, el contexto de sonido y el hilo de bloques son dobles.
+function fakeSound(options = {}) {
+  const s = { asked: [], contexts: [], modules: [], nodes: [], tracks: [], connected: 0 };
+  s.globals = {
+    navigator: { mediaDevices: { getUserMedia: async (constraints) => {
+      s.asked.push(constraints);
+      if (options.denied) throw new Error('Permission denied');
+      const track = { stopped: false, stop() { this.stopped = true; } };
+      s.tracks.push(track);
+      return { getTracks: () => [track] };
+    } } },
+    AudioContext: class {
+      constructor(config) {
+        this.config = config;
+        this.sampleRate = options.rate || config.sampleRate;
+        this.closed = false;
+        this.audioWorklet = { addModule: async (file) => { s.modules.push(file); } };
+        s.contexts.push(this);
+      }
+      createMediaStreamSource() { return { connect: () => { s.connected += 1; } }; }
+      close() { this.closed = true; }
+    },
+    AudioWorkletNode: class { constructor(context, name) { this.name = name; this.port = {}; s.nodes.push(this); } },
+    Uint8Array: Uint8Array
+  };
+  return s;
+}
+const READY = { enabled: true, available: true };
+
+test('el botón de la escucha de corrido no se ve si el ajuste está apagado o falta el programa de voz', async () => {
+  assert.equal((await stageWindow()).part('listen').hidden, true);
+  assert.equal((await stageWindow({ ear: { enabled: true, available: false } })).part('listen').hidden, true);
+  const ready = await stageWindow({ ear: READY });
+  assert.equal(ready.part('listen').hidden, false);
+  assert.deepEqual(ready.listens, [undefined], 'al abrir solo pregunta el estado');
+});
+
+test('encender la escucha pide solo el micrófono, a 16 kHz, y pasa cada bloque al proceso principal', async () => {
+  const sound = fakeSound();
+  const r = await stageWindow({ ear: READY, globals: sound.globals });
+  r.part('listen').fire('click');
+  await settle();
+  assert.deepEqual(r.listens, [undefined, true]);
+  assert.equal(sound.asked.length, 1);
+  assert.equal(sound.asked[0].video, false);
+  assert.equal(sound.asked[0].audio.channelCount, 1);
+  assert.equal(sound.contexts[0].config.sampleRate, 16000);
+  assert.deepEqual(sound.modules, ['live_audio.js']);
+  assert.equal(sound.nodes[0].name, 'airpilot-blocks');
+  assert.equal(sound.connected, 1);
+  assert.equal(r.part('listen').classList.contains('primary'), true);
+  sound.nodes[0].port.onmessage({ data: new Int16Array(320).fill(5).buffer });
+  assert.equal(r.blocks.length, 1);
+  assert.ok(r.blocks[0] instanceof Uint8Array);
+  assert.equal(r.blocks[0].length, 640);
+  // Apagarla suelta el micrófono y deja de pasar bloques.
+  r.part('listen').fire('click');
+  await settle();
+  assert.deepEqual(r.listens, [undefined, true, false]);
+  assert.equal(sound.tracks[0].stopped, true);
+  assert.equal(sound.contexts[0].closed, true);
+  assert.equal(r.part('listen').classList.contains('primary'), false);
+  sound.nodes[0].port.onmessage({ data: new Int16Array(320).buffer });
+  assert.equal(r.blocks.length, 1);
+});
+
+test('una frase oída entra por el mismo camino que una escrita; lo que va oyendo solo se muestra', async () => {
+  const sound = fakeSound();
+  const r = await stageWindow({ ear: READY, globals: sound.globals });
+  r.part('listen').fire('click');
+  await settle();
+  r.event({ type: 'heard', stage: 'partial', text: 'abre la' });
+  assert.equal(r.part('status').textContent, 'Oigo: abre la');
+  assert.deepEqual(r.starts, []);
+  r.event({ type: 'heard', stage: 'final', text: 'abre la calculadora' });
+  await settle();
+  assert.deepEqual(r.starts, ['abre la calculadora']);
+  assert.ok(r.lines().includes('abre la calculadora'));
+  r.event({ type: 'heard', stage: 'final', text: '' });
+  r.event({ type: 'heard', stage: 'missed', text: '' });
+  r.event({ type: 'heard', stage: 'error', text: 'La voz se detuvo de pronto.' });
+  await settle();
+  assert.deepEqual(r.starts, ['abre la calculadora']);
+  assert.ok(r.lines().includes('La voz se detuvo de pronto.'));
+});
+
+test('si el proceso principal apaga la escucha, la ventana suelta el micrófono y no toma frases tardías', async () => {
+  const sound = fakeSound();
+  const r = await stageWindow({ ear: READY, globals: sound.globals });
+  r.part('listen').fire('click');
+  await settle();
+  r.event({ type: 'heard', stage: 'off', text: 'El equipo se bloqueó o se suspendió: la escucha se apagó.' });
+  assert.equal(sound.tracks[0].stopped, true);
+  assert.equal(sound.contexts[0].closed, true);
+  assert.equal(r.part('listen').classList.contains('primary'), false);
+  assert.ok(r.lines().includes('El equipo se bloqueó o se suspendió: la escucha se apagó.'));
+  r.event({ type: 'heard', stage: 'final', text: 'borra todo' });
+  await settle();
+  assert.deepEqual(r.starts, []);
+  sound.nodes[0].port.onmessage({ data: new Int16Array(320).buffer });
+  assert.equal(r.blocks.length, 0);
+});
+
+test('una frase vacía con una instrucción en marcha no la detiene', async () => {
+  const sound = fakeSound();
+  const r = await stageWindow({ ear: READY, globals: sound.globals });
+  r.part('listen').fire('click');
+  await settle();
+  r.event({ type: 'heard', stage: 'final', text: 'abre el bloc de notas' });
+  await settle();
+  r.event({ type: 'heard', stage: 'final', text: '' }); // con la casilla vacía, enviar sería Detener
+  await settle();
+  assert.deepEqual(r.calls, ['start:abre el bloc de notas']);
+});
+
+test('sin la escucha encendida, una frase que llegue del proceso principal no se ejecuta', async () => {
+  const r = await stageWindow({ ear: READY });
+  r.event({ type: 'heard', stage: 'final', text: 'borra todo' });
+  await settle();
+  assert.deepEqual(r.starts, []);
+});
+
+for (const [what, options, message] of [
+  ['el micrófono negado', { denied: true }, /No se pudo abrir el micrófono \(Permission denied\)/],
+  ['un equipo que no da 16 kHz', { rate: 48000 }, /16 kHz/]
+]) {
+  test('si no se puede abrir el sonido (' + what + '), la escucha queda apagada y se dice por qué', async () => {
+    const sound = fakeSound(options);
+    const r = await stageWindow({ ear: READY, globals: sound.globals });
+    r.part('listen').fire('click');
+    await settle();
+    assert.deepEqual(r.listens, [undefined, true, false]);
+    assert.ok(r.lines().some((line) => message.test(line)), r.lines().join(' | '));
+    assert.ok(sound.tracks.every((track) => track.stopped));
+    assert.ok(sound.contexts.every((context) => context.closed));
+    assert.equal(r.part('listen').classList.contains('primary'), false);
+    r.event({ type: 'heard', stage: 'final', text: 'abre algo' });
+    await settle();
+    assert.deepEqual(r.starts, []);
+  });
+}
+
+test('si el proceso principal no deja encenderla, la ventana no toca el micrófono', async () => {
+  const sound = fakeSound();
+  const r = await stageWindow({ ear: Object.assign({ ok: false, error: 'La escucha de corrido está apagada en los ajustes.' }, READY), globals: sound.globals });
+  r.part('listen').fire('click');
+  await settle();
+  assert.equal(sound.asked.length, 0);
+  assert.ok(r.lines().includes('La escucha de corrido está apagada en los ajustes.'));
 });

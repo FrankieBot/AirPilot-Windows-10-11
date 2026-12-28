@@ -749,6 +749,26 @@ Una revisión independiente del commit `ff5ea8f` señaló seis fallos en los por
 
 Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **998 pruebas de JavaScript** (992 de las dos ramas juntas y 6 nuevas) y **229 de Python** (226 anteriores y 3 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. Trece fallos provocados en las líneas nuevas, los trece detectados. Nada de esto se ejecutó en Windows: el lector de controles, la pulsación y el puntero prestado siguen sin probar sobre una ventana real. Un resultado en Linux no demuestra el comportamiento en Windows.
 
+## AirPilot Live · la escucha de corrido conectada a la ventana, apagada por defecto (28 de diciembre de 2026)
+
+El motor de la escucha (sección anterior) queda conectado a la ventana de Live. **Viene apagada y esta instalación no trae el reconocedor de voz**, así que el botón no aparece: hace falta el ajuste `listen` encendido y los archivos de whisper.cpp junto a la aplicación, que ningún guion de este repositorio descarga todavía.
+
+1. **Ajuste.** `listen` es `false` por defecto y solo acepta verdadero o falso.
+2. **Permiso del micrófono.** Las guardas de las ventanas negaban todos los permisos web. Ahora hay una sola excepción: sonido sin imagen, pedido por el marco principal de la ventana de Live, y solo mientras la escucha está encendida. La capa, la cámara, el micrófono junto con la cámara y la captura de pantalla siguen negados siempre.
+3. **Recorrido del sonido.** La página pide el micrófono a 16 kHz, un hilo de sonido (`live_audio.js`) lo corta en bloques de 20 ms y cada bloque viaja por el canal `live:audio` al proceso principal, que lo pasa al motor. El sonido no se guarda ni sale del equipo: el reconocedor es un programa local en `127.0.0.1`.
+4. **Qué pasa con una frase.** Llega a la ventana como texto y entra por el mismo camino que una instrucción escrita, con todos sus frenos. El proceso principal no la ejecuta por su cuenta. Una frase vacía no envía nada, de modo que no detiene una instrucción en marcha.
+5. **Apagado.** La escucha se apaga con su botón, con Detener (■ o Esc), al bloquear o suspender el equipo, al cambiar los ajustes de voz y al cerrar. En todos los casos la ventana suelta el micrófono y se retira el permiso. Después de Detener se enciende otra vez a mano.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Ajustes de Live | 13 (antes 12) | El ajuste nuevo: apagado por defecto, y un valor que no sea verdadero o falso no lo cambia. |
+| Guardas de las ventanas | 16 (antes 15) | El permiso solo pasa con sonido sin imagen, del marco principal y cuando el proceso principal lo confirma para esa ventana; una comprobación que falla lo niega. |
+| Cableado del proceso principal | 80 (antes 71) | Con Electron y un reconocedor de mentira: los canales `live:listen` y `live:audio` solo atienden a la ventana de Live; sin el ajuste o sin el programa de voz no se enciende; el micrófono solo se permite a esa ventana, sin cámara y mientras está encendida; una frase llega como texto y no se ejecuta sola; Detener, el bloqueo del equipo y el cambio de ajustes la apagan; y al cerrar se cierra el programa de voz. |
+| Escucha de corrido | 43 (antes 41) | El hilo de sonido entrega bloques exactos de 320 muestras en enteros de 16 bits aunque el sonido llegue en trozos de otro tamaño, sin arrastrar muestras de un bloque al siguiente, y recorta lo que se sale de escala. |
+| Contrato de páginas | 58 (antes 49) | Con micrófono, contexto de sonido e hilo de mentira: el botón solo aparece si la escucha está disponible; encender pide solo sonido; cada bloque llega al proceso principal; una frase final se envía como instrucción y una vacía no detiene nada; apagar suelta el micrófono; las frases tardías no se toman; y un micrófono negado o un equipo que no da 16 kHz dejan todo suelto con su aviso. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1020 pruebas de JavaScript** (998 anteriores y 22 nuevas) y **229 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. 45 fallos provocados en la conexión: 43 detectados a la primera y 2 tras añadir pruebas. **No se abrió ningún micrófono, no se descargó ningún modelo y nada de esto corrió dentro de Electron ni en Windows**: el micrófono, el hilo de sonido y el reconocedor son dobles. Falta por decidir y probar con permiso: el guion que descargue whisper.cpp y su modelo, y una prueba con voz real.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
