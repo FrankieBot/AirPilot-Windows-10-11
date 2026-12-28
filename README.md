@@ -88,7 +88,7 @@ Límites que conviene saber antes de usarla:
 - **A mitad de los pasos de otra**, la nueva la interrumpe, como siempre, pero hereda lo que pediste y los paneles.
 - La conversación guarda hasta 8 instrucciones, contando la de ahora. De las anteriores el modelo recibe los primeros 600 caracteres y su estado (atendida, interrumpida o sin completar); si se contradicen, manda la más reciente.
 - **Empieza de cero** la instrucción que llega sin paneles en pantalla, la que sigue a ■ o a `detente`, la que cambia de pantalla (`pantalla 2, …`) y la primera tras cambiar de proveedor o de modelo. Empezar de cero quita los paneles que hubiera.
-- **El permiso para observar no se hereda a ciegas.** Si entretanto el equipo se bloqueó o se suspendió, cambió la pantalla indicada o cambiaste de proveedor o de modelo, AirPilot vuelve a preguntar antes de seguir mirando.
+- **El permiso para observar no se hereda a ciegas.** Si entretanto el equipo se bloqueó o se suspendió, cambió la pantalla indicada o cambiaste de proveedor o de modelo, AirPilot vuelve a preguntar antes de seguir mirando. Lo mismo si el equipo se bloquea con la pregunta todavía en pantalla: esa respuesta no cuenta y pregunta otra vez.
 
 AirPilot atiende una sola cosa a la vez: una instrucción que llega a mitad de un paso lo corta, no corre a la par. `solo guía` dicho a mitad de los pasos de una instrucción que se había sumado a una observación lo detiene todo, también la observación.
 
@@ -98,7 +98,7 @@ Tres órdenes cortas, escritas o dictadas, se resuelven en el propio equipo: Liv
 
 | Dices | Qué hace |
 | --- | --- |
-| `detente`, `detén`, `para`, `alto`, `basta`, `cancela`, `no sigas`, `stop`, `cancel`, `halt` | Detiene la instrucción en marcha. Si no había ninguna, lo dice. Si AirPilot estaba observando, deja de mirar y quita sus paneles. |
+| `detente`, `detén`, `para`, `alto`, `basta`, `cancela`, `no sigas`, `stop`, `cancel`, `halt` | Detiene la instrucción en marcha. Si no había ninguna, lo dice. Si AirPilot estaba observando, deja de mirar y quita sus paneles. Si había un dictado escuchando, lo corta y su frase ya no se envía. |
 | `borra las marcas`, `limpia las anotaciones`, `quita los dibujos`, `clear the marks` | Borra lo que AirPilot dibujó sobre la pantalla: marcas y paneles. No toca ningún documento. |
 | `solo guía`, `modo guía`, `guide only` | Pasa a **Solo guía**: desde ahí AirPilot indica y no toca nada. Si estaba ejecutando pasos, los detiene; si estaba observando, sigue observando, porque ahí ya no toca nada. |
 
