@@ -385,6 +385,31 @@ Fallos provocados a propósito en las líneas de este cambio: 37 (8 en las regla
 - **La captura que no se envió por el plazo no tiene cuenta propia en la traza.** Figura entre las capturas tomadas y no entre las consultas.
 - La ✕ durante una instrucción que se sumó no la detiene: para eso están ■ y «detente».
 
+## AirPilot Live · abrir con todas las guardas o no abrir (28 de diciembre de 2026)
+
+Después de la misma revisión independiente, este cambio precisa la regla 1 del apartado «guardas de las ventanas». No añade funciones ni cambia lo que Live hace cuando abre.
+
+Reglas que fijan las pruebas:
+
+1. **Las dos ventanas tienen sus guardas antes de que se cargue la primera página.** Live crea la ventana y la capa, les pone las guardas de ventanas nuevas y de navegación y niega los permisos web, y solo entonces manda cargar `live.html` y `overlay.html`.
+2. **Con una guarda sin poner, Live no abre.** Si Electron no deja poner cualquiera de ellas, en la ventana o en la capa, no se carga ninguna página, las ventanas que se hubieran creado se destruyen, Live queda cerrado y sus diez canales contestan `null`. Quien pidió abrir recibe el error de la guarda, y es quien decide qué hace la aplicación.
+3. **La aplicación no se queda sin ventana.** Si Live no puede abrir, la aplicación lo avisa con un mensaje de error y termina, tanto si se abrió con `--live` como si Live se escogió en el selector.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **728 pruebas de JavaScript** (719 anteriores y 9 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Cableado del proceso principal | 70 (antes 64) | Las guardas que tiene cada ventana, y los permisos, en el momento en que se manda cargar cada página. Con un Electron de mentira que no deja poner una guarda, una prueba por cada una de las cinco (ventanas nuevas y navegación, en la ventana y en la capa, y permisos web): ninguna página cargada, ninguna ventana viva, Live cerrado, el error de la guarda entregado a quien pidió abrir, cada uno de los diez canales devuelve `null` aunque lo llame la ventana que iba a ser la de Live, y no hay consulta, captura, acción, programa lanzado, ajuste guardado, tecla reservada ni cierre de la aplicación desde Live. La ventana de mentira avisa ahora de que se cerró cuando se la destruye, como en Electron. |
+| Guardas de las ventanas | 15 (antes 12) | El arranque de `main.js` con un Live de mentira: con `--live` abre Live sin pasar por el selector; si Live no puede abrir, la aplicación avisa y termina, abierta con `--live` y al escogerlo en el selector. |
+
+Fallos provocados a propósito en las líneas de este cambio: 22 (17 en `live_main.js` y 5 en `main.js`). Las pruebas detectan los 22.
+
+**Lo que no cubre.**
+
+- **Nada de esto ha corrido dentro de Electron ni en Windows.** Que Electron no deje poner una guarda no se ha observado nunca: las pruebas lo fuerzan con un Electron de mentira. Tampoco se ha visto el mensaje de error en pantalla.
+- **El mensaje no dice la causa y está solo en español**, como los demás avisos de arranque de `main.js`.
+- **Solo cubre la apertura.** Que una página ya guardada no llegue a cargar, por ejemplo porque falte un archivo, no cambia con esto.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.

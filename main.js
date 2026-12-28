@@ -112,6 +112,16 @@ function liveContext() {
   return { backendDir: backendDir, pythonExe: pythonExe, backendEnv: backendEnv };
 }
 
+// Live abre con todas sus guardas o no abre. Si no puede, se avisa y la aplicación termina: no se queda sin ventana.
+function openLive() {
+  try {
+    live.open(liveContext());
+  } catch {
+    dialog.showErrorBox('AirPilot', 'No se pudo abrir AirPilot Live.');
+    app.quit();
+  }
+}
+
 // La aplicación instalada no lleva el menú por defecto de Electron ni sus atajos de teclado: ninguna
 // ventana de AirPilot los usa. En desarrollo se queda. Si Electron no deja quitarlo, la aplicación abre igual.
 function dropDefaultMenu() {
@@ -158,7 +168,7 @@ ipcMain.handle('launcher:choose', (event, mode) => {
   if (mode === 'original') {
     startBackend();
   } else if (mode === 'live') {
-    live.open(liveContext());
+    openLive();
   }
   return { ok: true };
 });
@@ -182,7 +192,7 @@ if (!app.requestSingleInstanceLock()) {
     startUpdates();
     const args = process.argv.slice(1);
     if (args.includes('--live')) {
-      live.open(liveContext());
+      openLive();
     } else if (args.includes('--classic')) {
       startBackend();
     } else {

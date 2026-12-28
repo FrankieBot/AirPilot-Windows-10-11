@@ -115,7 +115,6 @@ function createOverlay() {
   guard.seal(overlayWin);
   overlayWin.setIgnoreMouseEvents(true);
   overlayWin.setAlwaysOnTop(true, 'screen-saver');
-  overlayWin.loadFile(path.join(__dirname, 'overlay.html'));
   overlayWin.once('ready-to-show', () => { if (overlayWin && !overlayWin.isDestroyed()) overlayWin.showInactive(); });
   overlayWin.on('closed', () => { overlayWin = null; });
 }
@@ -354,11 +353,7 @@ function registerIpc() {
   } catch { /* sin avisos del equipo */ }
 }
 
-function open(context) {
-  ctx = context;
-  loadConfig();
-  setup();
-  registerIpc();
+function createPanel() {
   const d = screen.getPrimaryDisplay();
   liveWin = new BrowserWindow({
     width: 430,
@@ -379,13 +374,33 @@ function open(context) {
   // Antes de cargar nada: la ventana y la capa muestran solo su página y no reciben permisos web.
   guard.seal(liveWin);
   guard.denyPermissions(liveWin.webContents.session);
-  liveWin.loadFile(path.join(__dirname, 'live.html'));
+}
+
+/**
+ * Abre Live con todas sus guardas o no lo abre. Si una no se puede poner, no se carga ninguna página, no queda
+ * ninguna ventana ni se atiende ninguna orden, y quien pidió abrir recibe el error.
+ */
+function open(context) {
+  ctx = context;
+  loadConfig();
+  setup();
+  registerIpc();
+  try {
+    createPanel();
+    createOverlay();
+  } catch (error) {
+    if (liveWin && !liveWin.isDestroyed()) liveWin.destroy();
+    liveWin = null;
+    close();
+    throw error;
+  }
   liveWin.on('closed', () => {
     liveWin = null;
     close();
     app.quit();
   });
-  createOverlay();
+  liveWin.loadFile(path.join(__dirname, 'live.html'));
+  overlayWin.loadFile(path.join(__dirname, 'overlay.html'));
   const auto = app.isPackaged ? '' : (process.env.AIRPILOT_LIVE_TEST || '').trim();
   if (auto) liveWin.webContents.once('did-finish-load', () => setTimeout(() => runner.start(auto), 1200));
 }
