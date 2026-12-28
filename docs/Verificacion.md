@@ -612,6 +612,30 @@ Lo que no está hecho o no está comprobado:
 - No hay interruptor en la ventana; el ajuste se cambia en el archivo de ajustes.
 - El puntero dibujado de Opensky no se portó. Live ya marca en ámbar el punto donde va a actuar durante la pausa previa.
 
+## AirPilot Live · el motor de la escucha de corrido, portado de Opensky (28 de diciembre de 2026)
+
+Hoy el dictado de Live oye una frase por cada pulsación del botón y depende del reconocedor de voz que Windows tenga instalado. La escucha de corrido es otra cosa: el micrófono queda abierto, el programa decide solo dónde empieza y dónde acaba cada frase, y el texto lo saca un reconocedor que corre en el propio equipo y entiende español e inglés. Este cambio trae el motor de Opensky 0.9.17 (commit a1515a1, licencia MIT; el aviso está en cada archivo y en `THIRD_PARTY_NOTICES.md`). **El motor todavía no está conectado a la ventana de Live: nada cambia para quien use AirPilot hoy.**
+
+Son tres módulos:
+
+1. `lib/live_speech.js` corta el sonido en frases. Recibe bloques de 20 milisegundos, aprende el ruido de la habitación con los tres segundos más recientes, empieza una frase con cuatro bloques seguidos por encima de ese ruido y la termina tras 1,2 segundos de pausa. Guarda un cuarto de segundo de antes para no comerse la primera sílaba, corta una frase que no acaba a los dos minutos y, si hay una tarea en marcha, retiene un sonido hasta saber si eran palabras: un portazo no interrumpe, una palabra sí.
+2. `lib/live_whisper.js` maneja el programa de voz (`whisper-server`, de whisper.cpp). Lo arranca la primera vez que hace falta, solo para este equipo: dirección 127.0.0.1, puerto al azar y una ruta secreta distinta en cada arranque. No lo da por bueno hasta que transcribe un segundo de silencio. Si el procesador no puede con la versión rápida pasa a la compatible, reintenta hasta tres veces, lo detiene si no contesta en un minuto y el programa se apaga solo cuando AirPilot cierra. Pide cada frase en español, en inglés o en automático; en automático lee primero en el idioma del equipo y solo repite si era otro.
+3. `lib/live_listen.js` une los dos y avisa con texto: lo oído hasta ahora, la frase terminada, que no hubo palabras o que algo falló. No decide qué hace Live con ese texto.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Escucha de corrido | 41 (nuevo) | Con sonido fabricado y un programa de mentira: dónde empieza y termina una frase, el bloque de otro tamaño, la frase de dos minutos, el ruido constante que pasa a ser la habitación; el arranque privado y único del programa, la prueba con silencio, el paso a la versión compatible, los tres intentos, el plazo, el cierre y el rearranque; qué se le pide en cada idioma, lo que Whisper inventa cuando no hay palabras, el automático en dos lecturas, la cancelación, los fallos sin reenvío y la ventana corta en equipos lentos; y las piezas juntas: texto una sola vez, lectura adelantada que se reutiliza, ruido y palabras durante una tarea, apagado, y que el repositorio no trae el programa ni el modelo. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **886 pruebas de JavaScript** (845 anteriores y 41 nuevas) y **226 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. 49 fallos provocados en los tres módulos: 43 detectados a la primera, 4 tras reforzar las pruebas y 2 que no cambian el comportamiento. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+Lo que no está hecho o no está comprobado:
+
+- Ninguna prueba abrió un micrófono, lanzó el programa de voz ni usó el modelo. No se sabe todavía cómo de bien entiende el español de Puerto Rico, cuánto tarda en un equipo concreto ni cuánta memoria ocupa.
+- El repositorio y el instalador no traen `whisper-server` ni el modelo (unos 60 MB), y nada los descarga. Sin esos archivos la escucha se declara no disponible. Incluirlos pide un guion de compilación con versiones y huellas fijas y la autorización del mantenedor.
+- Falta la conexión con la ventana: capturar el micrófono, pasar los bloques al proceso principal, encender y apagar con un control visible, y decidir qué hace Live con cada frase. Las guardas de las ventanas hoy niegan el permiso de micrófono a propósito, y abrirlo es una decisión aparte.
+- De Opensky no se portó la versión para Windows en ARM, el uso de un servidor de voz aparte, ni las órdenes de voz que se resuelven sin modelo.
+- El dictado de una frase por pulsación sigue igual.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.

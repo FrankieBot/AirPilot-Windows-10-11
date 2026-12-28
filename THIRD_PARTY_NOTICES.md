@@ -11,6 +11,11 @@ AirPilot incluye código portado de los proyectos siguientes. Cada uno conserva 
   - `scripts/build-controls.cjs`, de `scripts/windows-helper.js` (adaptado).
 - También se portó el puntero prestado: Live toma el puntero para el clic y se lo devuelve a la persona.
   - En `desktop/live_actions.py`, la función `_borrow`, de la clase `Pointer` de `app/pointer.js` (reescrita en Python y adaptada).
+- También se portó el motor de la escucha de corrido (todavía sin conectar a la ventana de Live).
+  - `lib/live_speech.js`, de `app/speech.js` (casi íntegro).
+  - `lib/live_whisper.js`, de `app/whisper.js` y de la función `transcribe` de `app/local-services.js` (adaptado).
+  - `lib/live_listen.js` sigue la manera de enlazarlos de `app/local-vision.js` (escrito para AirPilot).
+  - El programa `whisper-server` y el modelo de voz que ese motor necesita son de whisper.cpp (licencia MIT) y de OpenAI Whisper (licencia MIT). AirPilot todavía no los incluye ni los descarga; cuando se incluyan, sus avisos irán aquí.
 
 ```
 MIT License
