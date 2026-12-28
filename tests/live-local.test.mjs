@@ -1188,3 +1188,40 @@ test('si el modelo gastó el tope de la prueba antes de contestar, el motivo que
     assert.equal(s.paths().filter((route) => route === 'POST /v1/chat/completions').length, 1); // sin reintento
   }
 });
+
+test('una respuesta que el programa marca sin terminar o con un error no vale, ni en la prueba de visión ni en la consulta', async () => {
+  const unfinished = /no terminó/, failed = /contestó con un error/;
+  for (const [mark, why] of [[{ done: false }, unfinished], [{ error: 'NO_REPETIR' }, failed], [{ error: { message: 'NO_REPETIR' } }, failed]]) {
+    // En la prueba, sin ficha de capacidades: la captura no llega a salir.
+    const blind = server({ 'GET /api/tags': tags(entry(PRINT('a'))), 'POST /api/show': { details: {} }, 'POST /api/chat': said('blue yellow', mark) });
+    const client = local.createLocal({ request: blind.request });
+    await fails(ask(client), why);
+    await fails(ask(client), why); // y no quedó por comprobado
+    assert.ok(!blind.calls.some((call) => JSON.stringify(call.body || '').includes('RlJBTUU=')));
+    // En la consulta, aunque traiga un JSON que se podría usar.
+    const s = server(ollama({ 'POST /api/chat': said(REPLY, mark) }));
+    await assert.rejects(ask(local.createLocal({ request: s.request })), (error) => why.test(error.message) && !error.message.includes('NO_REPETIR'));
+    assert.equal(s.paths().filter((p) => p === 'POST /api/chat').length, 1);
+  }
+  for (const provider of ['studio', 'local']) {
+    const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': (body) => (body.max_tokens === 1400 ? Object.assign(chose(REPLY), { error: 'x' }) : chose('blue yellow')) });
+    await fails(ask(local.createLocal({ request: s.request }), { provider: provider, model: 'm' }), failed);
+  }
+  // `error` vacío no es un error, y una respuesta sin `done` se lee como antes.
+  const fine = server(ollama({ 'POST /api/chat': said(REPLY, { done: undefined, error: null }) }));
+  assert.equal(await ask(local.createLocal({ request: fine.request })), REPLY);
+});
+
+test('si la persona detuvo, una respuesta que llega igual no se entrega ni deja un modelo por comprobado', async () => {
+  // Un cliente HTTP de mentira que no atiende la señal: contesta 200 después de detener.
+  const stop = new AbortController();
+  const s = server(ollama({ 'POST /api/chat': () => { stop.abort(); return said(REPLY); } }));
+  assert.equal(await ask(local.createLocal({ request: s.request }), { signal: stop.signal }), null);
+  const early = new AbortController();
+  let first = true;
+  const p = server(ollama({ 'POST /api/show': () => { if (first) early.abort(); first = false; return { capabilities: ['vision'] }; } }));
+  const client = local.createLocal({ request: p.request });
+  assert.equal(await client.sessionStatus('ollama', { model: QWEN, signal: early.signal }), null);
+  await client.sessionStatus('ollama', { model: QWEN });
+  assert.equal(p.paths().filter((x) => x === 'POST /api/show').length, 2);
+});

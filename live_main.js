@@ -315,8 +315,10 @@ async function dictate() {
   if (listening) return { ok: false, code: 'busy', error: 'Ya estoy escuchando. Espera a que termine.' };
   listening = true;
   try {
+    const from = runner.addressee(); // la frase es para quien está elegido al empezar a escuchar: ver start() en lib/live_loop.js
     send({ type: 'status', text: voice.listeningText(config.voiceLanguage) });
-    return await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS, (cut) => { hush = cut; });
+    const heard = await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS, (cut) => { hush = cut; });
+    return heard.ok ? Object.assign({}, heard, { from: from }) : heard;
   } finally { listening = false; hush = null; }
 }
 
@@ -336,9 +338,9 @@ function registerIpc() {
   ipcReady = true;
   ipcMain.handle('live:getConfig', own(() => loadConfig()));
   ipcMain.handle('live:setConfig', own((_e, patch) => saveConfig(patch)));
-  ipcMain.handle('live:start', own((_e, instruction) => {
+  ipcMain.handle('live:start', own((_e, instruction, from) => {
     shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
-    return runner.start(instruction);
+    return runner.start(instruction, from);
   }));
   ipcMain.handle('live:stop', own(() => { stopLoop(); return { ok: true }; }));
   ipcMain.handle('live:clear', own(() => { runner.clear(); return { ok: true }; }));

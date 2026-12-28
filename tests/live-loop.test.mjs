@@ -4581,3 +4581,51 @@ test('después de esa ✕ el modelo deja de oír que seguirá observando', async
   assert.match(r.prompts[1], /seguirás observando con el mismo permiso/);
   assert.doesNotMatch(r.prompts[2], /seguirás observando/);
 });
+
+// --- Segunda revisión externa: lo dictado lleva a quién iba. ---
+const MOVED = 'Cambiaste de proveedor o de modelo mientras dictabas, así que no envié la frase ni tu pantalla. Quedó escrita en la casilla: revísala y pulsa Enter para enviarla al que está elegido ahora.';
+
+test('una frase dictada para otro proveedor u otro modelo no arranca ni interrumpe nada; para el mismo, se atiende', async () => {
+  for (const [name, make, flip] of [
+    ['de local a suscripción', onDevice, toClaude], ['de una suscripción a otra', rig, toCodex],
+    ['de suscripción a local', rig, toProgram('ollama', QWEN)], ['otro modelo del mismo programa', onDevice, toProgram('ollama', 'otro:7b')]
+  ]) {
+    for (const text of ['NOTA_DICTADA', 'pantalla 2 NOTA_DICTADA']) {
+      const r = make({ displays: TRIO, config: { screen: said(1) }, replies: [reply('No debe llegar')] });
+      const from = r.runner.addressee();
+      flip(r);
+      assert.deepEqual(await r.runner.start(text, from), { ok: false, code: 'moved', error: MOVED, running: false }, name);
+      assert.deepEqual([r.checks.length, r.requests.length, r.frames, r.events.length], [0, 0, 0, 0], name);
+      assert.equal(r.config.screen.number, 1, name); // tampoco se cambia de pantalla a medias
+    }
+  }
+  const same = onDevice({ replies: [reply('Listo')] });
+  const from = same.runner.addressee();
+  toClaude(same);
+  toProgram('ollama', QWEN)(same); // volvió al mismo antes de entregarla
+  assert.deepEqual(await same.runner.start('NOTA_DICTADA', from), { ok: true });
+  await same.runner.idle();
+  assert.deepEqual(same.requests.map((request) => request.provider), ['ollama']);
+});
+
+test('con algo en marcha, la frase dictada para otro no lo detiene, y se dice que sigue', async () => {
+  const r = onDevice({ replies: [reply('Listo')], onAsk: (rr) => {
+    if (rr.requests.length !== 1) return;
+    rr.second = rr.runner.start('NOTA_DICTADA', 'claude\nclaude-opus-5-5');
+  } });
+  await r.run('NOTA_LOCAL_1');
+  assert.deepEqual(await r.second, { ok: false, code: 'moved', error: MOVED, running: true });
+  assert.deepEqual(ends(r), ['complete']);
+  assert.ok(!r.prompts.some((prompt) => prompt.includes('NOTA_DICTADA')));
+});
+
+test('las órdenes que Live resuelve solo se obedecen aunque el proveedor cambiara mientras se dictaban', async () => {
+  for (const [text, order] of [['detente', 'stop'], ['borra las marcas', 'clear'], ['solo guía', 'guide']]) {
+    const r = rig();
+    const answer = await r.runner.start(text, 'ollama\n' + QWEN);
+    assert.deepEqual([answer.ok, answer.handled, answer.order], [true, true, order], text);
+    assert.equal(r.requests.length, 0);
+  }
+  const screen = rig({ displays: TRIO, config: { screen: said(1) } });
+  assert.deepEqual(await screen.runner.start('pantalla 2', 'ollama\n' + QWEN), { ok: true, handled: true });
+});

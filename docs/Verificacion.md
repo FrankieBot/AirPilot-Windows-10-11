@@ -593,7 +593,7 @@ Alteraciones a propósito del código corregido, una por una: 27. Fallaron prueb
 - **LM Studio y el servidor del puerto 8080.** Si se cambia el modelo por otro con el mismo nombre mientras la app está abierta, AirPilot no lo nota.
 - **Entre leer la lista y enviar la captura pasa un instante** en el que el programa podría cambiar de modelo.
 - **Con Ollama hay una consulta local más por captura.** Si la lista no contesta en su plazo, la instrucción termina ahí.
-- **Otras señales de respuesta sin terminar no se leen**: `done: false` de Ollama ni otros motivos de fin que no sean el tope de tokens. Una respuesta cuyo JSON llega cortado sigue sin usarse.
+- **Otras señales de respuesta sin terminar no se leen**: `done: false` de Ollama ni otros motivos de fin que no sean el tope de tokens. Una respuesta cuyo JSON llega cortado sigue sin usarse. _`done: false` ya se rechaza: ver el apartado de la segunda revisión._
 - **Entre dos suscripciones** una instrucción que espera sigue yendo a la que esté elegida al llegarle el turno.
 - **Windows.** El commit anterior, `104a6d2`, pasó la corrida de Windows de GitHub el 28 de diciembre de 2026. Este cambio no la ha corrido.
 
@@ -611,6 +611,27 @@ Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **902 p
 | Contrato de páginas | 70 (antes 65) | Los de los dos lados. |
 
 Los límites de cada apartado siguen en pie. Esta unión no ha corrido en Windows ni dentro de Electron.
+
+## AirPilot Live · modelos locales tras una segunda revisión externa (28 de diciembre de 2026)
+
+Reglas que fijan las pruebas:
+
+1. **Una frase dictada va a quien estaba elegido cuando se empezó a dictar, o no va.** Antes, si el selector cambiaba mientras AirPilot escuchaba, una frase clara se enviaba sola al proveedor nuevo, también de un programa local a una suscripción. Ahora, si el proveedor o el modelo ya no son los mismos al enviarla, no se comprueba la sesión, no se captura y no se consulta: la frase queda en la casilla y solo sale si la persona pulsa Enter. Lo que estuviera en marcha sigue. Vale entre dos proveedores cualesquiera. Una orden que Live resuelve solo («detente», «borra las marcas», «solo guía», «pantalla N») se obedece igual. Una frase dudosa sigue esperando en la casilla, como antes.
+2. **Una respuesta que el programa local da por fallida o por incompleta no vale.** Con un campo `error`, o con `done: false` de Ollama, se rechaza en la prueba de visión y en la consulta, aunque traiga un contenido utilizable. El texto de ese error no se enseña.
+3. **Lo que llega después de detener no se usa**, aunque la conexión no se cortara: ni se entrega ni deja un modelo por comprobado.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **910 pruebas de JavaScript** (902 anteriores y 8 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Bucle de Live | 351 (antes 348) | La primera regla entre proveedores y modelos, con «pantalla N», con algo en marcha y con las órdenes locales. |
+| Modelos locales de Live | 66 (antes 64) | La segunda y la tercera regla, con respuestas de mentira. |
+| Cableado del proceso principal | 80 (antes 79) | El dictado con los tres programas locales y el cambio a una suscripción, mientras escucha y con la frase ya entregada. |
+| Contrato de páginas | 72 (antes 70) | La ventana devuelve la frase a la casilla sin pisar lo escrito, y lo escrito a mano no lleva origen. |
+
+Alteraciones a propósito del código corregido, una por una: 17. Las pruebas las detectan todas.
+
+**Lo que no cubre.** El dictado con un micrófono real no se ensayó. Con Ollama, la ficha de un modelo ya comprobado no se vuelve a leer mientras su huella no cambie: si un servidor pasara a servirlo desde fuera con la misma huella y sin decirlo en la lista, AirPilot no lo notaría; no consta que Ollama se comporte así. Esta corrección no ha corrido en Windows ni dentro de Electron.
 
 ## Diseño y límites de confianza
 

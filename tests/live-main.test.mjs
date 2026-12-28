@@ -549,7 +549,7 @@ test('el dictado pide español y explica el micrófono silenciado', async (t) =>
 
 test('el dictado entrega la frase en el idioma elegido y avisa si conviene revisarla', async (t) => {
   const r = boot(t, { stored: { voiceLanguage: 'en' }, voice: (ps) => ps.finish(JSON.stringify({ ok: true, text: 'open notepad', confidence: 0.41, language: 'en-US' }) + '\n') });
-  assert.deepEqual(await r.invoke('live:voice'), { ok: true, text: 'open notepad', language: 'en-US', review: true });
+  assert.deepEqual(await r.invoke('live:voice'), { ok: true, text: 'open notepad', language: 'en-US', review: true, from: 'claude\nclaude-opus-5-5' });
   assert.deepEqual(r.ps[0].args.slice(6), ['-Language', 'en']);
 });
 
@@ -591,7 +591,7 @@ test('Detener durante un dictado suelta el micrófono y la frase que llegue desp
   const again = r.invoke('live:voice');
   await r.until('el segundo dictado', () => r.ps.length === 2);
   r.ps[1].finish(JSON.stringify({ ok: true, text: 'abre el bloc de notas', confidence: 0.93, language: 'es-ES' }) + '\n');
-  assert.deepEqual(await again, { ok: true, text: 'abre el bloc de notas', language: 'es-ES', review: false });
+  assert.deepEqual(await again, { ok: true, text: 'abre el bloc de notas', language: 'es-ES', review: false, from: 'claude\nclaude-opus-5-5' });
   // Un dictado que ya terminó no queda apuntado: detener después no toca su programa.
   await r.invoke('live:stop');
   assert.notEqual(r.ps[1].child.killed, true);
@@ -1391,4 +1391,28 @@ test('si el modelo de Ollama deja de ser de este equipo entre dos pasos de una i
   assert.equal(r.asks.length, 0);
   assert.equal(r.replies.length, 1);
   assert.deepEqual(r.acts(), []);
+});
+
+// ---- Segunda revisión externa: una frase dictada va a quien estaba elegido cuando se empezó a dictar, o no va ----
+const MOVED = 'Cambiaste de proveedor o de modelo mientras dictabas, así que no envié la frase ni tu pantalla. Quedó escrita en la casilla: revísala y pulsa Enter para enviarla al que está elegido ahora.';
+
+test('lo dictado con un programa local elegido no llega a una suscripción aunque el selector cambie antes de que la ventana lo envíe', async (t) => {
+  for (const [provider, model] of [['ollama', QWEN], ['studio', 'm'], ['local', 'm']]) {
+    for (const when of ['mientras escucha', 'con la frase ya entregada']) {
+      const label = provider + ', ' + when;
+      const net = fakeNet(t, {});
+      const r = boot(t, { stored: { provider: provider, model: model }, replies: [reply('No debería llegar', [])] });
+      const heard = r.invoke('live:voice');
+      await r.until('el dictado', () => r.ps.length === 1);
+      const flip = () => r.invoke('live:setConfig', { provider: 'claude', model: 'claude-opus-5-5' });
+      if (when === 'mientras escucha') await flip();
+      r.ps[0].finish(JSON.stringify({ ok: true, text: 'NOTA_DICTADA', confidence: 0.99, language: 'es-ES' }) + '\n');
+      const phrase = await heard;
+      assert.equal(phrase.from, provider + '\n' + model, label); // el de cuando empezó a escuchar
+      if (when !== 'mientras escucha') await flip();
+      assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from), { ok: false, code: 'moved', error: MOVED, running: false }, label);
+      await turn();
+      assert.deepEqual([r.sessions.length, r.asks.length, r.captures, net.length], [0, 0, 0, 0], label);
+    }
+  }
 });

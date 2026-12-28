@@ -139,16 +139,21 @@ function halt() {
   window.liveApi.stop();
 }
 
-async function send() {
+/** Envía lo que hay en la casilla. `from` solo acompaña a una frase dictada: a quién iba cuando se empezó a dictar. */
+async function send(from) {
   const text = input.value.trim();
   if (!text) { if (busy) halt(); return; }
   input.value = '';
   setBusy(true);
   addLine('you', text);
-  const res = await window.liveApi.start(text);
+  const res = await window.liveApi.start(text, from);
   if (res && !res.ok) {
     addLine('error', res.error || 'No se pudo iniciar.');
-    setBusy(false);
+    setBusy(Boolean(res.running)); // una frase dictada que no se envió no detiene lo que estuviera en marcha
+    if (res.code === 'moved' && !input.value) {
+      input.value = text;
+      input.focus();
+    }
   } else if (res && res.handled && !res.running) {
     setBusy(false); // una orden que Live resolvió sin el modelo: no quedó ninguna instrucción en marcha
     statusEl.textContent = res.order === 'stop' ? 'Detenido' : 'Listo';
@@ -173,7 +178,7 @@ async function checkMicrophone() {
   box.hidden = !box.textContent;
 }
 
-$('#send').addEventListener('click', send);
+$('#send').addEventListener('click', () => send());
 $('#stop').addEventListener('click', () => { halt(); statusEl.textContent = 'Deteniendo…'; });
 $('#clear').addEventListener('click', () => window.liveApi.clear());
 $('#allow').addEventListener('click', () => answer(true));
@@ -196,7 +201,7 @@ $('#voice').addEventListener('click', async () => {
         statusEl.textContent = 'Revisa la frase y pulsa Enter';
         input.focus();
       } else {
-        send();
+        send(res.from);
       }
     } else {
       addLine('error', (res && res.error) || 'No se entendió el dictado.');

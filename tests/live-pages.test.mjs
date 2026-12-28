@@ -130,7 +130,7 @@ async function stageWindow(options = {}) {
       screens: async () => ({ screens: [], selected: null }),
       voiceCheck: async () => ({ warning: '' }),
       voice: options.voice || (async () => ({ ok: false })),
-      start: async (text) => { r.calls.push('start:' + text); return r.answer || { ok: true }; }, // `r.answer`: lo que el bucle contesta a la instrucción siguiente
+      start: async (text, from) => { r.calls.push('start:' + text); r.from = from; return r.answer || { ok: true }; }, // `r.answer`: lo que el bucle contesta a la instrucción siguiente
       stop: async () => { r.calls.push('stop'); return { ok: true }; },
       clear: async () => ({ ok: true }),
       confirm: async () => ({ ok: true })
@@ -1317,4 +1317,51 @@ test('un dictado pedido después de detener vuelve a valer', async () => {
   second.answer(Object.assign({}, CLEAR_PHRASE, { text: 'OTRA' }));
   await settle();
   assert.deepEqual(r.calls, ['stop', 'start:OTRA']);
+});
+
+test('la ventana envía lo dictado con el proveedor de cuando se dictó, y lo escrito sin ninguno', async () => {
+  const heard = hearing();
+  const r = await stageWindow({ voice: heard.voice });
+  r.part('voice').fire('click');
+  heard.answer(Object.assign({}, CLEAR_PHRASE, { from: 'ollama\nm' }));
+  await settle();
+  assert.deepEqual([r.calls, r.from], [['start:PRUEBA'], 'ollama\nm']);
+  r.part('instruction').value = 'OTRA';
+  r.part('send').fire('click');
+  await settle();
+  assert.deepEqual([r.calls.at(-1), r.from], ['start:OTRA', undefined]);
+  // Una frase dudosa la envía la persona, con el selector a la vista: cuenta como escrita.
+  const doubtful = hearing();
+  const other = await stageWindow({ voice: doubtful.voice });
+  other.part('voice').fire('click');
+  doubtful.answer(Object.assign({}, CLEAR_PHRASE, { from: 'ollama\nm', review: true }));
+  await settle();
+  other.part('send').fire('click');
+  await settle();
+  assert.deepEqual([other.calls, other.from], [['start:PRUEBA'], undefined]);
+  assert.match(bridge, /start: \(instruction, from\) => ipcRenderer\.invoke\('live:start', instruction, from\)/);
+});
+
+test('una frase dictada que no se envió vuelve a la casilla, sin pisar lo que se haya escrito, y la ventana sigue ocupada si algo corre', async () => {
+  for (const running of [false, true]) {
+    for (const typed of ['', 'YA_ESCRITO']) {
+      const heard = hearing();
+      const r = await stageWindow({ voice: heard.voice });
+      let release;
+      r.answer = new Promise((resolve) => { release = resolve; });
+      r.part('voice').fire('click');
+      heard.answer(Object.assign({}, CLEAR_PHRASE, { from: 'ollama\nm' }));
+      await settle();
+      r.part('instruction').value = typed;
+      release({ ok: false, code: 'moved', error: 'NO_ENVIADA', running: running });
+      await settle();
+      assert.equal(r.part('instruction').value, typed || 'PRUEBA');
+      assert.deepEqual(failures(r), ['NO_ENVIADA']);
+      assert.deepEqual(r.calls, ['start:PRUEBA']); // no se reenvía sola
+      r.part('instruction').value = '';
+      r.part('send').fire('click'); // con la casilla vacía, enviar solo detiene si la ventana está ocupada
+      await settle();
+      assert.deepEqual(r.calls.slice(1), running ? ['stop'] : []);
+    }
+  }
 });
