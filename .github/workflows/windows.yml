@@ -31,8 +31,14 @@ jobs:
           $python = Get-ChildItem "$env:RUNNER_TOOL_CACHE\Python\3.12.*\x64\python.exe" | Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
           if (!$python) { throw 'Python 3.12 x64 is required' }
           $python.Directory.FullName >> $env:GITHUB_PATH
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
       - name: Install pinned dependencies
         run: npm ci --no-audit --no-fund
+      - name: Fetch the pinned Electron runtime
+        run: node node_modules/electron/install.js
       - name: Run simulated tests
         shell: pwsh
         run: |
@@ -67,6 +73,23 @@ jobs:
           node scripts/verify-package.cjs --migration
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/test-upgrade.ps1
+      - name: Load the native component under Electron
+        shell: pwsh
+        run: |
+          function Test-RtcLoad([string]$Engine, [string[]]$Arguments) {
+            $out = Join-Path $env:RUNNER_TEMP 'rtc-load.out.txt'
+            $err = Join-Path $env:RUNNER_TEMP 'rtc-load.err.txt'
+            $proc = Start-Process -FilePath $Engine -ArgumentList $Arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            $null = $proc.Handle
+            $done = $proc.WaitForExit(30000)
+            if (!$done) { $proc.Kill() }
+            Get-Content -LiteralPath $out, $err -ErrorAction SilentlyContinue | Write-Host
+            if (!$done -or $proc.ExitCode -ne 0) { throw "The native component did not load with $Engine." }
+          }
+          Test-RtcLoad '.\node_modules\electron\dist\electron.exe' @('scripts/test-rtc-load.cjs')
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          try { Test-RtcLoad '.\release\win-unpacked\AirPilot.exe' @('scripts/test-rtc-load.cjs', '--packaged') }
+          finally { Remove-Item Env:ELECTRON_RUN_AS_NODE }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: windows-installer
