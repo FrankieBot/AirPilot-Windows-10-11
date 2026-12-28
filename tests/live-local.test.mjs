@@ -18,7 +18,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GB = 1024 * 1024 * 1024;
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status: status, headers: { 'content-type': 'application/json' } });
 const tags = (...rows) => ({ models: rows });
-const installed = (name, extra) => Object.assign({ name: name, size: 3 * GB }, extra);
+// Una entrada como las de la lista de Ollama, con la huella que da de cada modelo.
+const installed = (name, extra) => Object.assign({ name: name, size: 3 * GB, digest: 'a'.repeat(64) }, extra);
 const QWEN = 'qwen3-vl:4b-instruct';
 const SEES = { capabilities: ['completion', 'vision'] };
 const said = (content, extra) => Object.assign({ message: { role: 'assistant', content: content }, done: true, done_reason: 'stop' }, extra);
@@ -124,7 +125,7 @@ test('ninguna consulta lleva credenciales ni sigue una redirección, y todas van
   const client = local.createLocal({ request: s.request });
   await client.sessionStatus('ollama', { model: QWEN });
   await ask(client);
-  assert.deepEqual(s.paths(), ['GET /api/tags', 'POST /api/show', 'POST /api/chat']);
+  assert.deepEqual(s.paths(), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/chat']); // con Ollama la lista se lee otra vez antes de la captura
   for (const call of s.calls) {
     assert.equal(call.host, '127.0.0.1:11434');
     assert.equal(call.init.redirect, 'manual');
@@ -601,14 +602,14 @@ test('a Ollama le envía una sola consulta con la instrucción, la captura y la 
   const client = local.createLocal({ request: s.request });
   await client.sessionStatus('ollama', { model: QWEN });
   assert.equal(await ask(client), REPLY);
-  const sent = s.calls[2];
+  assert.deepEqual(s.paths(), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/chat']);
+  const sent = s.calls[3];
   assert.equal(sent.url, 'http://127.0.0.1:11434/api/chat');
   assert.deepEqual(sent.body, {
     model: QWEN, stream: false, format: 'json', keep_alive: '2m',
     messages: [{ role: 'user', content: 'Mira la pantalla', images: ['RlJBTUU='] }],
     options: { num_predict: 1400, temperature: 0.1, num_ctx: 8192 }
   });
-  assert.equal(s.calls.length, 3);
 });
 
 test('a un servidor compatible le envía la captura como imagen JPEG dentro del mensaje', async () => {
@@ -940,13 +941,13 @@ test('con el fetch de Node: una instrucción completa llega al servidor de prueb
   const client = local.createLocal({ request: s.request });
   assert.deepEqual(await client.sessionStatus('ollama', { model: QWEN }), { session: 'local', plan: 'local', model: QWEN });
   assert.equal(await ask(client), REPLY);
-  assert.deepEqual(s.routes(), ['GET /api/tags', 'POST /api/show', 'POST /api/chat']);
+  assert.deepEqual(s.routes(), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/chat']);
   for (const hit of s.hits) {
     for (const name of ['authorization', 'cookie', 'proxy-authorization', 'x-api-key']) assert.ok(!(name in hit.headers), hit.route + ' ' + name);
   }
-  const sent = JSON.parse(s.hits[2].body);
+  const sent = JSON.parse(s.hits[3].body);
   assert.deepEqual([sent.model, sent.stream, sent.format, sent.messages[0].images], [QWEN, false, 'json', ['RlJBTUU=']]);
-  assert.equal(s.hits[2].headers['content-type'], 'application/json');
+  assert.equal(s.hits[3].headers['content-type'], 'application/json');
 });
 
 test('con el fetch de Node: una redirección no se sigue, ni al pedir la lista ni al consultar', { timeout: 10000 }, async (t) => {
@@ -959,7 +960,7 @@ test('con el fetch de Node: una redirección no se sigue, ni al pedir la lista n
   list = await loopback(t, (hit, res) => { res.writeHead(302, { location: 'http://127.0.0.1:' + list.port + '/otra' }); res.end(); });
   await fails(local.createLocal({ request: list.request }).sessionStatus('ollama', { model: QWEN }), /otra dirección/);
   // Si alguna se hubiera seguido, el servidor habría recibido una consulta a «/otra».
-  assert.deepEqual(s.routes(), ['GET /api/tags', 'POST /api/show', 'POST /api/chat']);
+  assert.deepEqual(s.routes(), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/chat']);
   assert.deepEqual(list.routes(), ['GET /api/tags']);
 });
 
@@ -1004,5 +1005,186 @@ test('con el fetch de Node: una respuesta rechazada o redirigida cuyo cuerpo sig
     await fails(ask(client), status === 307 ? /otra dirección y no la seguí/ : new RegExp('código ' + status));
     const late = new Promise((resolve) => setTimeout(() => resolve(false), 1500));
     assert.equal(await Promise.race([gone, late]), true, 'la conexión del ' + status + ' seguía abierta 1,5 s después');
+  }
+});
+
+// --- Lo que encontró la revisión externa del 28 de diciembre de 2026. ---
+
+// Ollama da en su lista la huella (`digest`) de cada modelo. Lo comprobado de un modelo vale para esa huella, no para
+// el nombre, y con Ollama la lista se lee otra vez antes de cada captura.
+const PRINT = (letter) => letter.repeat(64);
+const VERIFIED = { session: 'local', plan: 'local', model: QWEN };
+const FROM_CLOUD = /^«qwen3-vl:4b-instruct» es un modelo que Ollama sirve desde la nube, no en este equipo\. Aquí no se usa: la captura de tu pantalla saldría de tu equipo\.$/;
+const entry = (digest, extra) => Object.assign({ name: QWEN, size: 3 * GB }, digest === undefined ? {} : { digest: digest }, extra);
+/** Un Ollama de mentira cuya lista y cuya ficha puede cambiar la prueba, bajo el mismo nombre, entre dos consultas. */
+function changing(rows, card) {
+  const now = { rows: [].concat(rows), card: card };
+  const s = server({ 'GET /api/tags': () => tags(...now.rows), 'POST /api/show': () => now.card, 'POST /api/chat': () => said(REPLY) });
+  s.mark = 0;
+  s.becomes = (nextRows, nextCard) => { now.rows = [].concat(nextRows); now.card = nextCard; s.mark = s.calls.length; };
+  s.since = () => s.paths().slice(s.mark);
+  s.captures = () => s.calls.filter((call) => call.path === '/api/chat').length;
+  return s;
+}
+
+test('lo comprobado de un modelo de Ollama vale para su huella: si bajo el mismo nombre hay otro, su ficha se vuelve a leer', async () => {
+  const s = changing(entry(PRINT('a')), SEES);
+  const client = local.createLocal({ request: s.request });
+  assert.deepEqual(await client.sessionStatus('ollama', { model: QWEN }), VERIFIED);
+  // La misma huella: la ficha no se repite.
+  s.becomes(entry(PRINT('a')), SEES);
+  assert.deepEqual(await client.sessionStatus('ollama', { model: QWEN }), VERIFIED);
+  assert.deepEqual(s.since(), ['GET /api/tags']);
+  // Otra huella con el mismo nombre y el mismo tamaño, y la ficha dice que se sirve desde fuera.
+  for (const card of [{ capabilities: ['completion', 'vision'], remote_model: 'otro:120b' }, { capabilities: ['completion', 'vision'], remote_host: 'https://ollama.com', remote_model: 'otro:120b' }]) {
+    s.becomes(entry(PRINT('b')), card);
+    await fails(client.sessionStatus('ollama', { model: QWEN }), FROM_CLOUD);
+    assert.deepEqual(s.since(), ['GET /api/tags', 'POST /api/show']);
+  }
+  // Otra huella, y la ficha dice que no ve.
+  s.becomes(entry(PRINT('c')), { capabilities: ['completion', 'tools'] });
+  await fails(client.sessionStatus('ollama', { model: QWEN }), /no acepta imágenes, según Ollama/);
+  assert.deepEqual(s.since(), ['GET /api/tags', 'POST /api/show']);
+  // Un modelo que cambió y sí vale se comprueba una vez y se recuerda con su huella nueva.
+  s.becomes(entry(PRINT('d')), SEES);
+  assert.deepEqual(await client.sessionStatus('ollama', { model: QWEN }), VERIFIED);
+  assert.deepEqual(await client.sessionStatus('ollama', { model: QWEN }), VERIFIED);
+  assert.deepEqual(s.since(), ['GET /api/tags', 'POST /api/show', 'GET /api/tags']);
+  // Si vuelve el primero, lo que se comprobó de él ya no vale: se recuerda una sola huella por nombre.
+  s.becomes(entry(PRINT('a')), SEES);
+  assert.deepEqual(await client.sessionStatus('ollama', { model: QWEN }), VERIFIED);
+  assert.deepEqual(s.since(), ['GET /api/tags', 'POST /api/show']);
+  assert.equal(s.captures(), 0);
+});
+
+test('una entrada de la lista de Ollama que nombra un modelo remoto es de la nube, traiga o no la dirección', async () => {
+  for (const size of [3 * GB, 384]) {
+    const s = changing(entry(PRINT('a'), { size: size, remote_model: 'otro:120b' }), SEES);
+    const client = local.createLocal({ request: s.request });
+    assert.deepEqual(await client.models('ollama'), [], String(size));
+    await fails(client.sessionStatus('ollama', { model: QWEN }), FROM_CLOUD);
+    await fails(ask(client), FROM_CLOUD);
+    assert.deepEqual([...new Set(s.paths())], ['GET /api/tags'], String(size)); // ni la ficha ni una captura
+  }
+});
+
+test('si Ollama no da la huella de un modelo, lo comprobado no se recuerda: su ficha se lee en cada comprobación', async () => {
+  for (const digest of [undefined, null, 7, '', ['a'], { a: 1 }]) {
+    const s = changing(entry(digest), SEES);
+    const client = local.createLocal({ request: s.request });
+    assert.deepEqual(await client.sessionStatus('ollama', { model: QWEN }), VERIFIED);
+    assert.deepEqual(await client.sessionStatus('ollama', { model: QWEN }), VERIFIED);
+    assert.deepEqual(s.paths(), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/show'], JSON.stringify(digest));
+    s.becomes(entry(digest), { capabilities: ['completion', 'vision'], remote_model: 'otro:120b' });
+    await fails(client.sessionStatus('ollama', { model: QWEN }), FROM_CLOUD);
+    await fails(ask(client), FROM_CLOUD);
+    assert.equal(s.captures(), 0, JSON.stringify(digest));
+  }
+  // Una huella que desaparece cuenta como un cambio.
+  const gone = changing(entry(PRINT('a')), SEES);
+  const client = local.createLocal({ request: gone.request });
+  await client.sessionStatus('ollama', { model: QWEN });
+  gone.becomes(entry(undefined), { capabilities: ['completion', 'tools'] });
+  await fails(client.sessionStatus('ollama', { model: QWEN }), /no acepta imágenes/);
+  // Dos entradas con el mismo nombre y huellas distintas: no se sabe cuál sirve el programa, así que tampoco se recuerda.
+  const twice = changing([entry(PRINT('a')), entry(PRINT('b'))], SEES);
+  const other = local.createLocal({ request: twice.request });
+  await other.sessionStatus('ollama', { model: QWEN });
+  await other.sessionStatus('ollama', { model: QWEN });
+  assert.deepEqual(twice.paths(), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/show']);
+  // Repetida con la misma huella es la misma: se recuerda.
+  const same = changing([entry(PRINT('a')), entry(PRINT('a'))], SEES);
+  const third = local.createLocal({ request: same.request });
+  await third.sessionStatus('ollama', { model: QWEN });
+  await third.sessionStatus('ollama', { model: QWEN });
+  assert.deepEqual(same.paths(), ['GET /api/tags', 'POST /api/show', 'GET /api/tags']);
+});
+
+test('con Ollama la lista se lee otra vez antes de cada captura: una consulta más si el modelo es el mismo, y ninguna captura si dejó de serlo', async () => {
+  const s = changing(entry(PRINT('a')), SEES);
+  const client = local.createLocal({ request: s.request });
+  await client.sessionStatus('ollama', { model: QWEN });
+  assert.equal(await ask(client), REPLY);
+  assert.equal(await ask(client), REPLY);
+  assert.deepEqual(s.paths(), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/chat', 'GET /api/tags', 'POST /api/chat']);
+  // A mitad de una instrucción, el nombre pasa a ser una entrada de la nube.
+  s.becomes({ name: QWEN, size: 384, digest: PRINT('b'), remote_host: 'https://ollama.com', remote_model: 'otro:120b' }, { remote_host: 'https://ollama.com', remote_model: 'otro:120b' });
+  await fails(ask(client), FROM_CLOUD);
+  assert.deepEqual(s.since(), ['GET /api/tags']);
+  // O pasa a ser otro modelo de este equipo, que no ve.
+  s.becomes(entry(PRINT('c')), { capabilities: ['completion'] });
+  await fails(ask(client), /no acepta imágenes/);
+  assert.deepEqual(s.since(), ['GET /api/tags', 'POST /api/show']);
+  // O desaparece de la lista.
+  s.becomes([], SEES);
+  await fails(ask(client), /^Ollama no tiene el modelo «qwen3-vl:4b-instruct»\./);
+  assert.deepEqual(s.since(), ['GET /api/tags']);
+  assert.equal(s.captures(), 2); // las dos del principio
+  // O la lista deja de contestar: la captura tampoco sale, y no se reintenta.
+  let down = false;
+  const closed = changing(entry(PRINT('a')), SEES);
+  const other = local.createLocal({ request: (url, init) => (down && String(url).endsWith('/api/tags') ? (closed.calls.push({ method: 'GET', path: '/api/tags' }), Promise.reject(new TypeError('fetch failed'))) : closed.request(url, init)) });
+  await other.sessionStatus('ollama', { model: QWEN });
+  down = true;
+  closed.mark = closed.calls.length;
+  await fails(ask(other), /^Ollama no respondió en 127\.0\.0\.1:11434\./);
+  assert.deepEqual(closed.since(), ['GET /api/tags']);
+  assert.equal(closed.captures(), 0);
+});
+
+test('LM Studio y el servidor del puerto 8080 no dan huella: lo comprobado se recuerda por nombre y la lista no se repite con cada captura', async () => {
+  for (const provider of ['studio', 'local']) {
+    // Aunque la entrada trajera un campo con ese nombre, aquí no se lee.
+    const s = server({ 'GET /v1/models': { data: [{ id: 'm', digest: PRINT('a') }] }, 'POST /v1/chat/completions': (body) => chose(body.max_tokens === 1400 ? REPLY : 'blue yellow') });
+    const client = local.createLocal({ request: s.request });
+    await client.sessionStatus(provider, { model: 'm' });
+    await client.sessionStatus(provider, { model: 'm' });
+    assert.equal(await ask(client, { provider: provider, model: 'm' }), REPLY);
+    assert.equal(await ask(client, { provider: provider, model: 'm' }), REPLY);
+    assert.deepEqual(s.paths(), ['GET /v1/models', 'POST /v1/chat/completions', 'GET /v1/models', 'POST /v1/chat/completions', 'POST /v1/chat/completions'], provider);
+    assert.deepEqual(s.calls.filter((call) => call.body).map((call) => call.body.max_tokens), [600, 1400, 1400], provider); // una sola prueba
+  }
+});
+
+test('una prueba de visión cortada por el tope de tokens no da el modelo por comprobado: no se le envía la captura y se le vuelve a preguntar', async () => {
+  // Los tres programas. Con Ollama, uno que no da la ficha de capacidades; con los otros dos la prueba se hace siempre.
+  const programs = [
+    { provider: 'ollama', model: QWEN, chat: 'POST /api/chat', capture: (body) => body.format === 'json',
+      routes: (probe) => ({ 'GET /api/tags': tags(entry(PRINT('a'))), 'POST /api/show': { details: {} }, 'POST /api/chat': (body) => (body.format === 'json' ? said(REPLY) : said('blue yellow', { done_reason: probe() })) }) },
+    ...['studio', 'local'].map((provider) => ({ provider: provider, model: 'm', chat: 'POST /v1/chat/completions', capture: (body) => body.max_tokens === 1400,
+      routes: (probe) => ({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': (body) => (body.max_tokens === 1400 ? chose(REPLY) : chose('blue yellow', probe())) }) }))
+  ];
+  for (const program of programs) {
+    let reason = 'length';
+    const s = server(program.routes(() => reason));
+    const client = local.createLocal({ request: s.request });
+    const why = /se quedó sin espacio antes de terminar de contestar a la imagen de prueba \(tope de 600 tokens\), así que no le envío capturas\. No reintenté\.$/;
+    const query = { provider: program.provider, model: program.model };
+    await fails(client.sessionStatus(program.provider, { model: program.model }), why);
+    await fails(client.sessionStatus(program.provider, { model: program.model }), why);
+    // Tampoco por el camino de la consulta: comprueba otra vez, falla otra vez y la captura no sale.
+    await fails(ask(client, query), why);
+    const chats = () => s.calls.filter((call) => call.method + ' ' + call.path === program.chat);
+    assert.equal(chats().length, 3, program.provider); // tres pruebas, ninguna recordada
+    assert.deepEqual(chats().filter((call) => program.capture(call.body)), [], program.provider); // ninguna captura
+    assert.ok(!s.calls.some((call) => JSON.stringify(call.body || '').includes('RlJBTUU=')), program.provider);
+    // La misma respuesta, entera, sí vale: lo que se rechaza es el corte, no las palabras.
+    reason = 'stop';
+    assert.equal((await client.sessionStatus(program.provider, { model: program.model })).model, program.model);
+    assert.equal(await ask(client, query), REPLY);
+    assert.equal(chats().filter((call) => program.capture(call.body)).length, 1, program.provider);
+  }
+});
+
+test('si el modelo gastó el tope de la prueba antes de contestar, el motivo que se lee es el tope y no que le falte visión', async () => {
+  // Lo que queda en la respuesta cuando el razonamiento se lleva los 600 tokens: nada, o un razonamiento sin cerrar.
+  for (const content of ['', null, '<think>The left half looks blue and the right half looks yellow so']) {
+    const s = server({ 'GET /v1/models': { data: [{ id: 'm' }] }, 'POST /v1/chat/completions': chose(content, 'length') });
+    await assert.rejects(local.createLocal({ request: s.request }).sessionStatus('studio', { model: 'm' }), (error) => {
+      assert.match(error.message, /^«m» se quedó sin espacio antes de terminar de contestar a la imagen de prueba \(tope de 600 tokens\)/);
+      assert.doesNotMatch(error.message, /Elige un modelo con visión|no describió bien/);
+      return true;
+    });
+    assert.equal(s.paths().filter((route) => route === 'POST /v1/chat/completions').length, 1); // sin reintento
   }
 });

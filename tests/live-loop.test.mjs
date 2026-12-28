@@ -4313,3 +4313,111 @@ test('detener en la pausa entre dos pasos no empieza el paso siguiente: ni lee l
   assert.deepEqual([plain.order.filter((what) => what === 'look').length, plain.frames, plain.prompts.length], [1, 1, 1]);
   assert.equal(plain.last(), 'stopped');
 });
+
+// --- Lo que encontró la revisión externa del 28 de diciembre de 2026. ---
+
+// Lo que se aceptó con un programa local elegido no pasa a una suscripción porque el selector cambiara mientras
+// esperaba turno: termina con su motivo, sin comprobar la sesión de nadie, sin capturar y sin consultar.
+const LEFT = 'Cambiaste de un modelo local a una suscripción mientras tu instrucción esperaba turno, así que no la envié: ni lo que escribiste ni tu pantalla salen de este equipo sin que lo pidas. Repite la instrucción para hacerla con el nuevo.';
+const WATCH_SWITCHED = 'Cambiaste de proveedor o de modelo, así que dejé de mirar: no envío capturas a otro sin que lo pidas. Repite la instrucción para seguir con el nuevo.';
+const toClaude = (rr) => { rr.config = Object.assign({}, rr.config, { provider: 'claude', model: 'claude-opus-5-5', mode: 'act' }); };
+const toProgram = (provider, model) => (rr) => { rr.config = Object.assign({}, rr.config, { provider: provider, model: model, mode: 'guide' }); };
+const waited = (r) => r.texts('notice').filter((text) => /mientras tu instrucción esperaba/.test(text));
+// A quién se le comprobó la sesión y a quién se consultó, en orden.
+const reached = (r) => ({ checks: r.checks.map((check) => check.provider), asks: r.requests.map((request) => request.provider + ' ' + request.frame) });
+
+test('una instrucción sumada con un modelo local elegido no se envía a una suscripción si el selector cambia mientras espera turno', async () => {
+  // La consulta de la primera se corta al sumarle la segunda y no gasta respuesta: la única preparada sería para la segunda.
+  const r = onDevice({ replies: [reply('No debe llegar')],
+    onAsk: (rr) => { if (rr.requests.length === 1) { rr.second = rr.runner.start('NOTA_LOCAL_2'); toClaude(rr); } } });
+  await r.run('NOTA_LOCAL_1');
+  assert.deepEqual(await added(r), { ok: false, error: LEFT }); // la ventana lo enseña como error y deja de estar ocupada
+  assert.deepEqual(reached(r), { checks: ['ollama'], asks: ['ollama FRAME-1'] }); // a la suscripción ni se le comprueba la sesión
+  assert.deepEqual([r.frames, r.confirms.length], [1, 0]); // tampoco se captura para ella, ni sale ninguna tarjeta
+  assert.deepEqual(waited(r), []); // nada de «la atiendo desde cero»
+  assert.deepEqual(ends(r), ['stopped', 'review']);
+  assert.equal(r.runner.running(), false);
+});
+
+test('tampoco se envía la que espera sin haberse sumado: con «pantalla N», después de Detener o escrita con otro programa elegido', async () => {
+  const typed = (text) => (rr) => { rr.second = rr.runner.start(text); };
+  for (const [name, make, before, flip] of [
+    ['pantalla N', onDevice, typed('pantalla 2 NOTA_LOCAL_2'), toClaude],
+    ['después de Detener', onDevice, (rr) => { rr.runner.stop(); typed('NOTA_LOCAL_2')(rr); }, toClaude],
+    ['con otro programa local', onDevice, (rr) => { toProgram('studio', 'm')(rr); typed('NOTA_LOCAL_2')(rr); }, toClaude],
+    // La anterior era de Claude; la persona elige Ollama, escribe, y el selector acaba en la otra suscripción.
+    ['con una suscripción todavía en marcha', rig, (rr) => { toProgram('ollama', QWEN)(rr); typed('NOTA_LOCAL_2')(rr); }, toCodex]
+  ]) {
+    const r = make({ displays: TRIO, config: { screen: said(1) }, replies: [reply('No debe llegar')],
+      onAsk: (rr) => { if (rr.requests.length === 1) { before(rr); flip(rr); } } });
+    await r.run('NOTA_LOCAL_1');
+    assert.deepEqual(await added(r), { ok: false, error: LEFT }, name);
+    assert.deepEqual([r.checks.length, r.requests.length, r.frames, r.confirms.length], [1, 1, 1, 0], name); // solo lo de la primera
+    assert.equal(r.prompts.filter((prompt) => prompt.includes('NOTA_LOCAL_2')).length, 0, name);
+    assert.deepEqual(ends(r), ['stopped', 'review'], name);
+    assert.equal(r.runner.running(), false, name);
+  }
+});
+
+test('entre dos programas locales, hacia un programa local y si el selector vuelve antes de su turno, la que espera se atiende como antes', async () => {
+  // De Ollama a LM Studio: cambia de programa, pero no sale de este equipo.
+  const within = onDevice({ replies: [reply('Listo')],
+    onAsk: (rr) => { if (rr.requests.length === 1) { join(rr); toProgram('studio', 'm')(rr); } } });
+  await settle(within);
+  assert.deepEqual(within.requests.map((request) => request.provider), ['ollama', 'studio']);
+  assert.ok(within.prompts[1].includes('Instrucción de la persona: y ahora otra cosa'));
+  assert.equal(waited(within).length, 1); // con el aviso de que se atiende desde cero, como entre dos suscripciones
+  assert.deepEqual(ends(within), ['stopped', 'complete']);
+  // De una suscripción a un programa local: lo escrito se queda en el equipo.
+  const inward = rig({ replies: [reply('Listo')],
+    onAsk: (rr) => { if (rr.requests.length === 1) { join(rr); toProgram('ollama', QWEN)(rr); } } });
+  await settle(inward);
+  assert.deepEqual(inward.requests.map((request) => request.provider), ['claude', 'ollama']);
+  assert.deepEqual(ends(inward), ['stopped', 'complete']);
+  // De Ollama a Claude y de vuelta a Ollama antes de que le toque: va a Ollama, con su conversación.
+  const back = onDevice({ replies: [reply('Listo')],
+    onAsk: (rr) => { if (rr.requests.length === 1) { join(rr); toClaude(rr); toProgram('ollama', QWEN)(rr); } } });
+  await settle(back);
+  assert.deepEqual(reached(back), { checks: ['ollama', 'ollama'], asks: ['ollama FRAME-1', 'ollama FRAME-2'] });
+  assert.ok(back.prompts[1].includes(EARLIER));
+  assert.deepEqual(waited(back), []);
+  assert.deepEqual(ends(back), ['stopped', 'complete']);
+});
+
+test('si la que no se envía se había sumado a una observación, la observación termina y lo dice, sin otra tarjeta y con sus paneles', async () => {
+  const r = watcher({ config: { provider: 'ollama', model: QWEN, mode: 'guide' },
+    screen: { at: { 1: (rr) => { rr.second = rr.runner.start('añade un panel'); toClaude(rr); } } },
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), keep('No debe llegar', [panel('b', { text: 'Dos' })])] });
+  await r.run('comenta el video');
+  assert.deepEqual(await added(r), { ok: false, error: LEFT });
+  assert.deepEqual(reached(r), { checks: ['ollama'], asks: ['ollama FRAME-1'] });
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch']); // el permiso era para el modelo local: no se pide otro
+  assert.deepEqual(r.texts('notice').filter((text) => /dejé de mirar/.test(text)), [WATCH_SWITCHED]);
+  assert.deepEqual(waited(r), []);
+  assert.deepEqual(shown(r), ['criterio=Uno']); // lo que hay en pantalla se queda como está
+  assert.deepEqual(ends(r), ['joined', 'ended']);
+  // Repetirla con la suscripción empieza de cero: no lleva lo que se pidió al modelo local ni el panel que escribió.
+  r.replies.length = 0;
+  r.replies.push(reply('Hecho'));
+  assert.deepEqual(await r.run('añade un panel'), { ok: true });
+  assert.equal(r.requests[1].provider, 'claude');
+  assert.ok(!r.prompts[1].includes(EARLIER));
+  assert.ok(!r.prompts[1].includes('Uno') && !r.prompts[1].includes('comenta el video'));
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch']); // y el permiso de mirar que hubo no vale para ella
+});
+
+test('lo que no se envió no queda pendiente: de vuelta en el programa local, la conversación sigue sin ello', async () => {
+  const r = watcher({ config: { provider: 'ollama', model: QWEN, mode: 'guide' },
+    screen: { at: { 1: (rr) => { rr.second = rr.runner.start('NOTA_LOCAL_2'); toClaude(rr); } } },
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })])] });
+  await r.run('comenta el video');
+  assert.deepEqual(await added(r), { ok: false, error: LEFT });
+  toProgram('ollama', QWEN)(r);
+  r.replies.push(reply('Hecho'));
+  assert.deepEqual(await r.run('y otra cosa'), { ok: true });
+  assert.equal(r.requests[1].provider, 'ollama');
+  assert.ok(r.prompts[1].includes('1. «comenta el video» (ya atendida)')); // su panel sigue en pantalla: la conversación es la misma
+  assert.ok(!r.prompts[1].includes('NOTA_LOCAL_2'));
+  // La observación terminó con el corte, y se dijo: la instrucción siguiente no la retoma al acabar.
+  assert.deepEqual([r.requests.length, r.confirms.map((c) => c.kind), ends(r)], [2, ['watch'], ['joined', 'ended', 'complete']]);
+});

@@ -157,6 +157,8 @@ function boot(t, options = {}) {
     desktopCapturer: {
       getSources: async () => {
         r.captures += 1;
+        // Como en Electron, la captura no recibe ninguna señal de cancelación; `onSources` deja a la prueba retener una.
+        if (options.onSources) await options.onSources(r);
         r.overlaySeen.push(r.overlay ? r.overlay.visible : null);
         r.shieldSeen.push(r.overlay ? r.overlay.protected : null);
         // Lo que «se ve» en cada pantalla ficticia: 40 × 20 puntos de un gris liso, o lo que diga la prueba en cada captura.
@@ -1066,7 +1068,7 @@ test('Live abre y observa aunque Electron no ofrezca el aviso de bloqueo o falle
 // Ni servidor ni modelo: lo que Live pida con `fetch` lo contesta la prueba y queda anotado. Nada sale del proceso.
 const QWEN = 'qwen3-vl:4b-instruct';
 const CARD = { capabilities: ['completion', 'vision'] };
-const listed = (...names) => ({ models: names.map((name) => ({ name: name, size: 3 * 1024 * 1024 * 1024 })) });
+const listed = (...names) => ({ models: names.map((name) => ({ name: name, size: 3 * 1024 * 1024 * 1024, digest: 'a'.repeat(64) })) });
 const answered = (text) => ({ message: { role: 'assistant', content: text }, done: true, done_reason: 'stop' });
 
 function fakeNet(t, routes) {
@@ -1097,10 +1099,10 @@ test('con un modelo local, la comprobación y la consulta se quedan en este equi
   await r.finished();
   assert.equal(r.lastEvent(), 'done');
   assert.deepEqual(r.texts('error'), []);
-  assert.deepEqual(net.map((call) => call.route), ['GET /api/tags', 'POST /api/show', 'POST /api/chat']);
+  assert.deepEqual(net.map((call) => call.route), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/chat']); // la lista, otra vez, antes de la captura
   assert.ok(net.every((call) => call.host === '127.0.0.1:11434'));
   assert.ok(net.every((call) => call.init.redirect === 'manual'));
-  const sent = net[2].body;
+  const sent = net[3].body;
   assert.equal(sent.model, QWEN);
   assert.deepEqual(sent.messages[0].images, [jpeg(1)]);
   assert.match(sent.messages[0].content, /MODO SOLO GUÍA/);
@@ -1220,4 +1222,62 @@ test('con un programa local elegido tampoco se atiende ninguna orden que no env�
 test('cada orden de Live se registra una sola vez y ninguna queda fuera de la lista', (t) => {
   const r = boot(t);
   assert.deepEqual(r.registered.slice().sort(), Object.keys(ORDERS).sort());
+});
+
+// ---- Lo que encontró la revisión externa del 28 de diciembre de 2026, por el cableado ----
+const LEFT = 'Cambiaste de un modelo local a una suscripción mientras tu instrucción esperaba turno, así que no la envié: ni lo que escribiste ni tu pantalla salen de este equipo sin que lo pidas. Repite la instrucción para hacerla con el nuevo.';
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+const closings = (r) => r.events().filter((e) => e.type === 'done' || e.type === 'stopped').map((e) => (e.type === 'done' ? e.outcome : 'stopped'));
+
+test('lo escrito con un modelo local elegido no llega a una suscripción aunque el selector cambie mientras espera a que la anterior termine su captura', async (t) => {
+  let release, reached;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const capturing = new Promise((resolve) => { reached = resolve; });
+  const net = fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': answered(reply('Paso uno', [], false)) });
+  // La suscripción de mentira tiene una respuesta lista: si el cableado llegara a ella, la entregaría.
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])],
+    onSources: async (rr) => { if (rr.captures === 2) { reached(); await gate; } } }); // la captura del segundo paso
+  assert.deepEqual(await r.invoke('live:start', 'NOTA_LOCAL_1'), { ok: true });
+  await capturing; // la primera ya consultó a Ollama y está capturando para su segundo paso
+  const second = r.invoke('live:start', 'NOTA_LOCAL_2'); // un mensaje de la ventana: la instrucción
+  for (let i = 0; i < 3; i++) await turn();
+  const saved = await r.invoke('live:setConfig', { provider: 'claude', model: 'claude-opus-5-5', mode: 'guide' }); // otro, vueltas después: el selector
+  assert.equal(saved.provider, 'claude');
+  await turn();
+  release(); // la captura termina
+  assert.deepEqual(await second, { ok: false, error: LEFT });
+  await r.until('cerrar las dos', () => closings(r).length === 2);
+  assert.deepEqual(closings(r), ['stopped', 'review']);
+  assert.deepEqual(r.sessions, []); // a la suscripción ni se le comprueba la sesión
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.equal(r.captures, 2); // para la que esperaba no se capturó
+  assert.ok(net.every((call) => call.host === '127.0.0.1:11434'));
+  assert.deepEqual(net.filter((call) => call.route === 'POST /api/chat').map((call) => /Instrucción de la persona: (.*)\n/.exec(call.body.messages[0].content)[1]), ['NOTA_LOCAL_1']);
+  assert.equal(r.events('confirm').filter((e) => e.request).length, 0);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('si el modelo de Ollama deja de ser de este equipo entre dos pasos de una instrucción, el paso siguiente no le envía la captura', async (t) => {
+  const now = { list: listed(QWEN), card: CARD };
+  const net = fakeNet(t, {
+    'GET /api/tags': () => now.list, 'POST /api/show': () => now.card,
+    'POST /api/chat': () => {
+      // Después del primer paso, el mismo nombre pasa a ser una entrada que Ollama sirve desde fuera.
+      now.list = { models: [{ name: QWEN, size: 384, digest: 'b'.repeat(64), remote_host: 'https://ollama.com', remote_model: 'otro:120b' }] };
+      now.card = { remote_host: 'https://ollama.com', remote_model: 'otro:120b' };
+      return answered(reply('Paso uno', [], false));
+    }
+  });
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.deepEqual(net.map((call) => call.route), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/chat', 'GET /api/tags']);
+  assert.match(r.texts('error').join(' '), /«qwen3-vl:4b-instruct» es un modelo que Ollama sirve desde la nube, no en este equipo\./);
+  assert.deepEqual(r.texts('say'), ['Paso uno']);
+  assert.equal(r.captures, 2); // la del segundo paso se hizo y no salió
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.deepEqual(r.acts(), []);
 });
