@@ -246,6 +246,8 @@ function setup() {
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
     // «solo guía» escrita o dictada: se guarda como si se hubiera escogido en el selector, y la ventana lo refleja.
     setMode: (mode) => { saveConfig({ mode: mode }); send({ type: 'mode', mode: config.mode }); },
+    // La orden de detener, escrita o dictada, corta también el dictado que estuviera escuchando, como ■ y Esc.
+    silence: () => { if (hush) hush(); },
     place: placeOverlay,
     capture: capture,
     glance: glance,

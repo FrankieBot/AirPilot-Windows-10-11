@@ -346,6 +346,31 @@ Fallos provocados a propósito en las líneas de este cambio: 37 (8 en las regla
 - **La captura que no se envió por el plazo no tiene cuenta propia en la traza.** Figura entre las capturas tomadas y no entre las consultas.
 - La ✕ durante una instrucción que se sumó no la detiene: para eso están ■ y «detente».
 
+## AirPilot Live · la orden de detener con un dictado en curso y la pregunta de observar tras un bloqueo (28 de diciembre de 2026)
+
+Después de una segunda revisión independiente del código, este cambio añade dos reglas. La primera completa la regla 4 del apartado anterior; la segunda, la regla 9 del apartado «paneles, observación continua e instrucciones que se suman». No añade funciones.
+
+Reglas que fijan las pruebas:
+
+1. **La orden de detener corta también el dictado.** «detente» y las demás frases de detener, escritas o dictadas, solas o detrás de «pantalla N», cierran el programa que escucha en cuanto Live las reconoce, sin esperar a que la instrucción en marcha suelte el equipo. La frase que ese dictado alcance a entregar después no se escribe en la casilla ni se envía. Para eso, la ventana espera la respuesta a todo lo que se envió mientras se escuchaba y solo después usa la frase dictada. «borra las marcas», «solo guía» y «pantalla N» sin más no cortan el dictado, y lo que se escribe sin detener tampoco lo descarta: la frase se envía después, en su orden.
+2. **Un bloqueo con la pregunta de observar delante deja sin efecto esa respuesta.** Si el equipo se bloquea o se suspende mientras la tarjeta que pide permiso para observar está en pantalla, un sí a esa tarjeta no vale: Live lo avisa y pregunta otra vez antes de empezar a mirar, las veces que haga falta. Un no se respeta sin volver a preguntar.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **704 pruebas de JavaScript** (697 anteriores y 7 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Bucle de Live | 282 (antes 280) | La orden de detener avisa en el acto a quien aloja el bucle, con una instrucción en marcha y sin ella, con cortesía y detrás de «pantalla N»; las demás órdenes locales, una instrucción corriente y Detener no lo hacen. Un bloqueo con la pregunta de observar delante: sí y después no, sí dos veces, no desde el principio y sin bloqueo. Modelo, pantalla, reloj y ejecutor simulados. |
+| Cableado del proceso principal | 61 (antes 59) | La orden de detener escrita cierra el programa que escucha y descarta la frase que entregue después; «borra las marcas» y «solo guía» no lo cierran; con una instrucción en marcha lo cierra antes de que esta suelte el equipo. Electron y PowerShell de mentira. |
+| Contrato de páginas | 47 (antes 44) | Con un dictado y un bucle que contestan cuando la prueba lo decide: la frase que llega después de escribir la orden de detener no se escribe ni se envía, llegue antes o después que la respuesta del bucle, clara o dudosa; espera la respuesta a todo lo enviado mientras se escuchaba; lo escrito sin detener no la descarta. Sin navegador real. |
+
+Fallos provocados a propósito en las líneas de este cambio: 20 (10 en el bucle, 8 en la ventana y 2 en el proceso principal). Las pruebas detectan 19. El otro no cambia lo que hace el programa: repite una parada que el bucle ya hizo. Los 37 del apartado anterior se repitieron sobre este código y se detectan todos.
+
+**Lo que no cubre.**
+
+- **Nada de esto ha corrido en Windows ni dentro de Electron.** Tampoco se ha comprobado en un equipo en qué casos una tarjeta de Live sigue en pantalla después de un bloqueo o una suspensión: la regla 2 vale para cuando ocurra.
+- **Un dictado pedido después de enviar la orden de detener y antes de que Live la conteste se descarta con ella.** Se deja así: ante la duda, no se envía.
+- La frase dictada espera lo mismo que una instrucción escrita: a que lo anterior suelte el equipo y Live conteste lo último que se le envió.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
