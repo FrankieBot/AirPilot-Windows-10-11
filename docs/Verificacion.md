@@ -355,6 +355,60 @@ Fallos provocados a propósito, uno por uno: 54. En el módulo de las guardas, 1
 - **Solo Windows.** En macOS, quitar el menú por defecto quitaría también los atajos de copiar y pegar. Hoy el instalador solo se construye para Windows.
 - **El ensayo del navegador no se repite solo.** Se hizo a mano, con guiones que no están en el repositorio.
 
+## AirPilot Live · permiso de la observación y dictado al detener (28 de diciembre de 2026)
+
+Después de una revisión independiente del código, este cambio añade cuatro reglas. Las tres primeras precisan las reglas 5, 7, 8 y 9 del apartado «paneles, observación continua e instrucciones que se suman»; la cuarta es del dictado. No añade funciones.
+
+Reglas que fijan las pruebas:
+
+1. **El permiso de observar vale para lo que la persona aprobó.** Al sumar una instrucción, la observación se retoma sin otra tarjeta solo si los ajustes vigentes no piden más que los que se estaban usando: ni más consultas, ni más minutos, ni capturas más seguidas. Si piden más, Live lo dice y vuelve a preguntar con la tarjeta completa, y con ese permiso nuevo la cuenta y el plazo empiezan de cero. Unos ajustes iguales o más estrictos se aplican sin preguntar y la cuenta sigue.
+2. **El plazo se comprueba otra vez con la captura ya tomada.** Además de al empezar cada mirada, Live comprueba el plazo del permiso antes de que la captura salga del equipo. Si se cumplió entretanto, esa captura no se envía, no se enseña en la ventana y no gasta del tope: Live pregunta en ese momento y, si la persona renueva, toma una captura nueva enseguida. La mirada siguiente vuelve a esperar su intervalo.
+3. **La ✕ retira el permiso que quedaba en pie.** Mientras se atiende una instrucción que se sumó a una observación, la ✕ borra las marcas y los paneles, deja terminar esa instrucción y retira el permiso de mirar: al terminar no se retoma la observación, y Live lo avisa. Si el modelo pide entonces seguir mirando, Live pregunta con la tarjeta completa. Desde la ✕, el modelo deja de recibir el aviso de que seguirá observando.
+4. **Detener corta también el dictado.** ■, la tecla Esc con la ventana de Live delante o mientras Live la tiene reservada, enviar con la casilla vacía cuando hay algo en marcha y cerrar la ventana cierran el programa que escucha. La frase que ese dictado alcance a entregar después no se escribe en la casilla ni se envía, y no se anuncia como un fallo. Comprobar el micrófono no se corta, porque no escucha. Un dictado pedido después vale como siempre.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **719 pruebas de JavaScript** (697 anteriores y 22 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Bucle de Live | 280 (antes 270) | Ajustes que piden más consultas, más minutos o capturas más seguidas al sumar una instrucción; cuenta y plazo del permiso nuevo; ajustes iguales o más estrictos; vuelta a unos ajustes anteriores; captura que se termina de tomar con el plazo cumplido, con y sin renovación, y la pausa de la mirada siguiente; la ✕ mientras se atiende una instrucción que se sumó, con el modelo callado y con el modelo pidiendo seguir, y lo que se le dice al modelo. Modelo, pantalla, reloj y ejecutor simulados. |
+| Observación continua de Live | 17 (antes 15) | Cuándo unos ajustes caben en otros, dimensión por dimensión y ya acotados; sin saber qué se permitió, ninguno cabe. Lógica pura. |
+| Dictado | 25 (antes 24) | La respuesta de un dictado que la persona detuvo: sin frase y con su propio código. Lógica pura. |
+| Cableado del proceso principal | 64 (antes 60) | Detener, la tecla Esc reservada y cerrar la ventana cierran el programa que escucha y descartan lo que conteste después; un dictado posterior entrega su frase; un dictado terminado no queda apuntado; la comprobación del micrófono no se corta. Electron y PowerShell de mentira. |
+| Contrato de páginas | 49 (antes 44) | Ejecutando el script de la ventana con un DOM de mentira y un dictado que contesta cuando la prueba lo decide: una frase clara se envía y una dudosa espera; tras ■, Esc o enviar con la casilla vacía, la frase que llega no se escribe ni se envía, con frase clara y con frase dudosa; un dictado detenido desde fuera no deja línea de error y uno que falla sí; el dictado siguiente vale. Sin navegador real. |
+
+Fallos provocados a propósito en las líneas de este cambio: 37 (8 en las reglas de la observación, 14 en el bucle, 9 en la ventana, 5 en el proceso principal y 1 en el dictado). La primera pasada detectó 36. El otro señalaba una prueba que faltaba, la de la pausa que sigue a una mirada renovada; se añadió y lo detecta.
+
+**Lo que no cubre.**
+
+- **Nada de esto ha corrido en Windows ni dentro de Electron.** Que cerrar el programa que escucha suelte el micrófono en el acto se deduce de cómo termina un proceso: falta medirlo en un equipo.
+- **Lo permitido se compara con los ajustes en uso, no con la primera tarjeta.** Después de pasar por unos ajustes más estrictos, volver a los de antes pide permiso otra vez. Es a propósito: ante la duda, Live pregunta.
+- **La captura que no se envió por el plazo no tiene cuenta propia en la traza.** Figura entre las capturas tomadas y no entre las consultas.
+- La ✕ durante una instrucción que se sumó no la detiene: para eso están ■ y «detente».
+
+## AirPilot Live · abrir con todas las guardas o no abrir (28 de diciembre de 2026)
+
+Después de la misma revisión independiente, este cambio precisa la regla 1 del apartado «guardas de las ventanas». No añade funciones ni cambia lo que Live hace cuando abre.
+
+Reglas que fijan las pruebas:
+
+1. **Las dos ventanas tienen sus guardas antes de que se cargue la primera página.** Live crea la ventana y la capa, les pone las guardas de ventanas nuevas y de navegación y niega los permisos web, y solo entonces manda cargar `live.html` y `overlay.html`.
+2. **Con una guarda sin poner, Live no abre.** Si Electron no deja poner cualquiera de ellas, en la ventana o en la capa, no se carga ninguna página, las ventanas que se hubieran creado se destruyen, Live queda cerrado y sus diez canales contestan `null`. Quien pidió abrir recibe el error de la guarda, y es quien decide qué hace la aplicación.
+3. **La aplicación no se queda sin ventana.** Si Live no puede abrir, la aplicación lo avisa con un mensaje de error y termina, tanto si se abrió con `--live` como si Live se escogió en el selector.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **728 pruebas de JavaScript** (719 anteriores y 9 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Cableado del proceso principal | 70 (antes 64) | Las guardas que tiene cada ventana, y los permisos, en el momento en que se manda cargar cada página. Con un Electron de mentira que no deja poner una guarda, una prueba por cada una de las cinco (ventanas nuevas y navegación, en la ventana y en la capa, y permisos web): ninguna página cargada, ninguna ventana viva, Live cerrado, el error de la guarda entregado a quien pidió abrir, cada uno de los diez canales devuelve `null` aunque lo llame la ventana que iba a ser la de Live, y no hay consulta, captura, acción, programa lanzado, ajuste guardado, tecla reservada ni cierre de la aplicación desde Live. La ventana de mentira avisa ahora de que se cerró cuando se la destruye, como en Electron. |
+| Guardas de las ventanas | 15 (antes 12) | El arranque de `main.js` con un Live de mentira: con `--live` abre Live sin pasar por el selector; si Live no puede abrir, la aplicación avisa y termina, abierta con `--live` y al escogerlo en el selector. |
+
+Fallos provocados a propósito en las líneas de este cambio: 22 (17 en `live_main.js` y 5 en `main.js`). Las pruebas detectan los 22.
+
+**Lo que no cubre.**
+
+- **Nada de esto ha corrido dentro de Electron ni en Windows.** Que Electron no deje poner una guarda no se ha observado nunca: las pruebas lo fuerzan con un Electron de mentira. Tampoco se ha visto el mensaje de error en pantalla.
+- **El mensaje no dice la causa y está solo en español**, como los demás avisos de arranque de `main.js`.
+- **Solo cubre la apertura.** Que una página ya guardada no llegue a cargar, por ejemplo porque falte un archivo, no cambia con esto.
 ## AirPilot Live · modelos locales (23 de diciembre de 2026)
 
 Live solo sabía consultar a Claude o a ChatGPT con la suscripción de la persona. Este cambio añade la opción de consultar a un modelo de pesos abiertos que sirve un programa abierto en el mismo equipo. Es una implementación propia: no incorpora código de ningún otro producto. Los destinos, el envío sin credenciales y la lista de modelos siguen las reglas que AirPilot Clásico ya aplicaba a sus servicios locales en `desktop/brain.py`. La comprobación de visión, la separación completa de las suscripciones y el filtro de posiciones son nuevos de este cambio.
@@ -542,6 +596,21 @@ Alteraciones a propósito del código corregido, una por una: 27. Fallaron prueb
 - **Otras señales de respuesta sin terminar no se leen**: `done: false` de Ollama ni otros motivos de fin que no sean el tope de tokens. Una respuesta cuyo JSON llega cortado sigue sin usarse.
 - **Entre dos suscripciones** una instrucción que espera sigue yendo a la que esté elegida al llegarle el turno.
 - **Windows.** El commit anterior, `104a6d2`, pasó la corrida de Windows de GitHub el 28 de diciembre de 2026. Este cambio no la ha corrido.
+
+## AirPilot Live · modelos locales sobre las correcciones de la observación y las guardas (28 de diciembre de 2026)
+
+Une el apartado anterior con los dos de hoy de la observación, el dictado y las guardas (commit `972eb72`). Cada uno trae sus cifras sin el otro; las de este apartado son las de los tres juntos. No añade comportamiento ni pruebas. Chocaron `lib/live_loop.js`, `live_renderer.js`, tres archivos de pruebas y este documento. En la observación se conservan las comprobaciones de los dos lados: el proveedor elegido y lo que cubre el permiso en pie, y la captura se envía solo si las dos siguen valiendo justo antes.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **902 pruebas de JavaScript** (871 del apartado anterior y 31 de las correcciones de la observación, el dictado y las guardas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Bucle de Live | 348 (antes 338) | Los de los dos lados. |
+| Observación continua de Live | 20 (antes 18) | Los de los dos lados. |
+| Cableado del proceso principal | 79 (antes 69) | Los de los dos lados. |
+| Contrato de páginas | 70 (antes 65) | Los de los dos lados. |
+
+Los límites de cada apartado siguen en pie. Esta unión no ha corrido en Windows ni dentro de Electron.
 
 ## Diseño y límites de confianza
 

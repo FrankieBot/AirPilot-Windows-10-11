@@ -128,10 +128,17 @@ Module._load = function (request, parent, isMain) {
 };
 
 function start(t, options = {}) {
-  const s = { log: [], appEvents: {}, ready: null };
+  const s = { log: [], appEvents: {}, ready: null, windows: [], handlers: {} };
+  // Los argumentos con los que se abrió la aplicación, por ejemplo `--live`.
+  if (options.args) {
+    const argv = process.argv;
+    process.argv = [argv[0], entryPath, ...options.args];
+    t.after(() => { process.argv = argv; });
+  }
   class FakeWindow {
     constructor() {
       s.log.push('ventana');
+      s.windows.push(this);
       this.webContents = { setWindowOpenHandler: () => {}, on: () => {}, send: () => {}, mainFrame: {} };
     }
     loadFile() {}
@@ -147,18 +154,19 @@ function start(t, options = {}) {
     once: (name, listener) => { s.appEvents[name] = listener; },
     requestSingleInstanceLock: () => true,
     whenReady: () => new Promise((resolve) => { s.ready = resolve; }),
-    quit: () => {}
+    quit: () => { s.log.push('salir'); }
   };
   s.modules = {
     electron: {
       app: app,
       BrowserWindow: FakeWindow,
-      dialog: { showErrorBox: () => {} },
-      ipcMain: { handle: () => {} },
+      dialog: { showErrorBox: () => { s.log.push('aviso de error'); } },
+      ipcMain: { handle: (channel, handler) => { s.handlers[channel] = handler; } },
       Menu: { setApplicationMenu: (menu) => { if (options.menuThrows) throw new Error('sin menú'); s.log.push(['menú', menu]); } }
     },
     './lib/rtc': { info: () => ({ ok: false }) },
-    './live_main': { open: () => {}, close: () => {}, isOpen: () => false },
+    // `liveRefuses` es un Live que no pudo abrir con sus guardas: avisa con un error y no deja nada abierto.
+    './live_main': { open: () => { s.log.push('abrir Live'); if (options.liveRefuses) throw new Error('sin guardas'); }, close: () => {}, isOpen: () => false },
     './lib/updates': { createUpdater: () => ({ status: () => ({}), check: async () => ({}), setEnabled: () => ({}), onQuit: () => {} }), EVERY: 3600000 },
     './lib/subscriptions': { environment: () => ({}) },
     './lib/python': { pythonPath: () => 'python' },
@@ -189,4 +197,24 @@ test('si Electron no deja quitar el menú, la aplicación abre igual', async (t)
   const s = start(t, { packaged: true, menuThrows: true });
   await s.opened();
   assert.deepEqual(s.log, ['ventana']);
+});
+
+test('la aplicación abierta con --live abre Live sin pasar por el selector', async (t) => {
+  const s = start(t, { args: ['--live'] });
+  await s.opened();
+  assert.deepEqual(s.log, ['abrir Live']);
+});
+
+test('si Live no puede abrir, la aplicación abierta con --live avisa y termina: no se queda sin ventana', async (t) => {
+  const s = start(t, { args: ['--live'], liveRefuses: true });
+  await s.opened();
+  assert.deepEqual(s.log, ['abrir Live', 'aviso de error', 'salir']);
+});
+
+test('si Live no puede abrir al escogerlo en el selector, la aplicación avisa y termina', async (t) => {
+  const s = start(t, { liveRefuses: true });
+  await s.opened();
+  const launcher = s.windows[0];
+  s.handlers['launcher:choose']({ sender: launcher.webContents, senderFrame: launcher.webContents.mainFrame }, 'live');
+  assert.deepEqual(s.log, ['ventana', 'abrir Live', 'aviso de error', 'salir']);
 });

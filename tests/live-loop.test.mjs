@@ -4421,3 +4421,163 @@ test('lo que no se envió no queda pendiente: de vuelta en el programa local, la
   // La observación terminó con el corte, y se dijo: la instrucción siguiente no la retoma al acabar.
   assert.deepEqual([r.requests.length, r.confirms.map((c) => c.kind), ends(r)], [2, ['watch'], ['joined', 'ended', 'complete']]);
 });
+
+// --- El permiso de observar vale para lo que decía su tarjeta: cada cuánto, cuántas consultas y cuántos minutos. ---
+const PERMITTED = { everySec: 20, asks: 4, minutes: 5 };
+const USED_THREE = { hour: { used: 3, limit: 40 }, day: { used: 3, limit: 200 } }; // el paso, una mirada y la instrucción que se sumó
+// La persona cambia los ajustes de la observación y, en esa misma pausa, suma una instrucción.
+const resetting = (watch, options) => rig(Object.assign({
+  config: { watch: PERMITTED }, answers: ['allow', 'deny'], replies: [keep('Listo'), seen(), reply('Añadido'), seen()],
+  onDelay: meanwhile({ at: { 2: (rr) => { rr.config = Object.assign({}, rr.config, { watch: watch }); rr.second = rr.runner.start('añade otro panel'); } } })
+}, options));
+
+test('si al sumar una instrucción los ajustes piden más que lo permitido, AirPilot vuelve a preguntar antes de seguir mirando', async () => {
+  const cases = [
+    { everySec: 20, asks: 5, minutes: 5 }, // más consultas
+    { everySec: 20, asks: 4, minutes: 6 }, // más minutos
+    { everySec: 19, asks: 4, minutes: 5 }  // capturas más seguidas
+  ];
+  for (const wider of cases) {
+    const label = JSON.stringify(wider);
+    const r = resetting(wider);
+    await r.run();
+    assert.deepEqual(await added(r), { ok: true }, label);
+    assert.deepEqual(r.confirms.map((c) => c.kind), ['watch', 'watch'], label);
+    // La tarjeta es la de un permiso nuevo, con los ajustes de ahora.
+    assert.deepEqual(r.confirms[1], watchRules.consent({ provider: 'claude', screen: { number: 1, total: 1 }, settings: wider, usage: USED_THREE }), label);
+    assert.equal(r.prompts.length, 3, label); // sin ese permiso no hay más miradas
+    assert.equal(looks(r).length, 2, label);
+    assert.equal(r.texts('notice').filter((text) => /^Los ajustes de la observación ahora piden más de lo que permitiste/.test(text)).length, 1, label);
+    assert.ok(!r.texts('notice').includes('Sigo mirando la pantalla con el mismo permiso, ahora con lo que sumaste.'), label);
+    assert.deepEqual(ends(r), ['joined', 'complete'], label);
+  }
+});
+
+test('con ese permiso nuevo la cuenta y el plazo empiezan de cero, con los ajustes nuevos', async () => {
+  const wider = { everySec: 5, asks: 6, minutes: 9 };
+  const r = resetting(wider, { answers: ['allow', 'allow'], replies: [keep('Listo'), seen(), reply('Añadido'), over()] });
+  await r.run();
+  await added(r);
+  assert.equal(r.confirms.length, 2);
+  assert.deepEqual(r.panels.filter((view) => view.watch).map((view) => [view.watch.used, view.watch.asks]), [[0, 4], [1, 4], [0, 6], [1, 6]]);
+  assert.deepEqual(looks(r), [20000, 20000, 5000]);
+  assert.ok(r.texts('notice').includes(watchRules.started({ screen: { number: 1, total: 1 }, settings: wider })));
+  assert.deepEqual(ends(r), ['joined', 'ended']);
+});
+
+test('unos ajustes que piden lo mismo o menos se aplican al sumar la instrucción sin volver a preguntar, y la cuenta sigue', async () => {
+  const stricter = { everySec: 40, asks: 2, minutes: 5 };
+  const r = resetting(stricter);
+  await r.run();
+  await added(r);
+  // Iba una consulta de las cuatro permitidas; con el tope nuevo de dos queda una, y después se vuelve a preguntar.
+  assert.equal(r.prompts.length, 4);
+  assert.equal(r.confirms.length, 2);
+  assert.equal(r.confirms[1].reason, 'Ya hice las 2 consultas de esta observación. ¿Sigo, hasta otras 2 consultas o 5 minutos?');
+  assert.deepEqual(looks(r), [20000, 20000, 40000, 40000]);
+  assert.equal(r.texts('notice').filter((text) => /con el mismo permiso, ahora con lo que sumaste/.test(text)).length, 1);
+});
+
+test('lo permitido pasa a ser lo que está en uso: tras unos ajustes más estrictos, volver a los de antes pide permiso otra vez', async () => {
+  const stricter = { everySec: 40, asks: 3, minutes: 5 };
+  const change = (watch, text) => (rr) => { rr.config = Object.assign({}, rr.config, { watch: watch }); rr.second = rr.runner.start(text); };
+  const r = rig({
+    config: { watch: PERMITTED }, answers: ['allow', 'deny'], replies: [keep('Listo'), reply('Uno'), reply('Dos')],
+    onDelay: meanwhile({ at: { 1: change(stricter, 'añade un panel'), 2: change(PERMITTED, 'añade otro') } })
+  });
+  await r.run();
+  await added(r); // la primera que se sumó, con los ajustes más estrictos: sigue con el mismo permiso
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch']);
+  await added(r); // la segunda, de vuelta a los de la tarjeta
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch', 'watch']);
+  assert.match(r.confirms[1].detail, /^Hasta 4 consultas o 5 minutos/);
+  assert.equal(r.prompts.length, 3);
+  assert.deepEqual(ends(r), ['joined', 'joined', 'complete']);
+});
+
+test('una captura que se termina de tomar con el plazo del permiso ya vencido no se envía: antes se vuelve a preguntar', async () => {
+  const r = rig({
+    config: { watch: { everySec: 59, asks: 30, minutes: 1 } }, answers: ['allow', 'deny'], replies: [keep('Listo'), seen()],
+    onDelay: meanwhile({ clock: true }),
+    onCapture: (rr) => { if (rr.frames) rr.clock += 2000; } // la captura de cada mirada tarda dos segundos
+  });
+  await r.run();
+  assert.equal(r.prompts.length, 1); // la mirada empezó a los 59 s y su captura terminó a los 61, pasado el minuto
+  assert.equal(r.frames, 2);
+  assert.equal(r.events.filter((e) => e.type === 'frame').length, 1); // la ventana tampoco enseña una captura que no salió
+  assert.equal(r.budget.usage().hour.used, 1); // ni gasta del tope
+  assert.equal(r.confirms.length, 2);
+  assert.equal(r.confirms[1].reason, 'Ya pasó el minuto de esta observación. ¿Sigo, hasta otras 30 consultas o 1 minuto?');
+  assert.deepEqual(looks(r), [59000]); // pregunta en ese momento, sin esperar otro intervalo
+  assert.equal(r.texts('notice').at(-1), 'Llegué al tope de esta observación y no recibí tu permiso para seguir, así que dejé de mirar. Los paneles quedan como están.');
+  assert.deepEqual(ending(r), { type: 'done', outcome: 'ended' });
+});
+
+test('renovado ese permiso, mira otra vez enseguida y envía la captura nueva, no la que venció', async () => {
+  const r = rig({
+    config: { watch: { everySec: 59, asks: 30, minutes: 1 } }, answers: ['allow', 'allow'], replies: [keep('Listo'), over()],
+    onDelay: meanwhile({ clock: true }),
+    onCapture: (rr) => { if (rr.frames) rr.clock += 2000; }
+  });
+  await r.run();
+  assert.equal(r.confirms.length, 2);
+  assert.deepEqual(r.requests.map((request) => request.frame), ['FRAME-1', 'FRAME-3']);
+  assert.deepEqual(looks(r), [59000]);
+  assert.deepEqual(r.panels.filter((view) => view.watch).map((view) => view.watch.used), [0, 0, 1]);
+  assert.deepEqual(ending(r), { type: 'done', outcome: 'ended' });
+});
+
+test('después de la mirada que sigue a esa renovación, la siguiente vuelve a esperar su intervalo', async () => {
+  const r = rig({
+    config: { watch: { everySec: 59, asks: 30, minutes: 1 } }, answers: ['allow', 'allow', 'deny'], replies: [keep('Listo'), seen()],
+    onDelay: meanwhile({ clock: true }),
+    onCapture: (rr) => { if (rr.frames) rr.clock += 2000; }
+  });
+  await r.run();
+  assert.deepEqual(looks(r), [59000, 57000]); // el intervalo se cuenta de inicio a inicio, como siempre
+  assert.deepEqual(r.requests.map((request) => request.frame), ['FRAME-1', 'FRAME-3']);
+  assert.equal(r.confirms.length, 3); // la tercera, porque la mirada siguiente también se terminó de capturar pasado el minuto
+  assert.deepEqual(ending(r), { type: 'done', outcome: 'ended' });
+});
+
+// --- La ✕ mientras se atiende una instrucción que se sumó a una observación. ---
+const CLEARED_WATCH = 'Quité los paneles y las marcas, así que al terminar esta instrucción no sigo mirando la pantalla. Si quieres que siga, pídelo de nuevo.';
+const erasing = (options) => watcher(Object.assign({
+  screen: adding('añade un panel con los recursos'),
+  onAsk: (rr) => { if (rr.prompts.length === 2) rr.erased = rr.runner.clear(); }
+}, options));
+
+test('la ✕ mientras se atiende una instrucción que se sumó retira también el permiso de mirar: al terminar no se retoma la observación', async () => {
+  const r = erasing({ replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Añadí los recursos', [panel('recursos', { text: 'Fuentes' })]), seen()] });
+  await r.run('comenta el video');
+  assert.deepEqual(await added(r), { ok: true });
+  assert.equal(r.erased, true); // había un panel y se quitó
+  assert.equal(r.prompts.length, 2); // el paso de cada instrucción y ninguna mirada más
+  assert.equal(looks(r).length, 1);
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch']);
+  assert.deepEqual(shown(r), ['recursos=Fuentes']); // la instrucción sigue: lo que escribió después de la ✕ se queda
+  assert.equal(r.panels.at(-1).watch, null);
+  assert.equal(r.texts('notice').filter((text) => text === CLEARED_WATCH).length, 1);
+  assert.ok(!r.texts('notice').includes(FINISHED_WATCH)); // no hubo observación que terminar
+  assert.deepEqual(ends(r), ['joined', 'complete']);
+  assert.equal(r.texts('status').at(-1), 'Listo.');
+});
+
+test('después de esa ✕, si el modelo pide seguir mirando AirPilot pregunta de nuevo: el permiso de antes ya no vale', async () => {
+  const r = erasing({ answers: ['allow', 'deny'], replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), keep('Añadí los recursos', [panel('recursos', { text: 'Fuentes' })])] });
+  await r.run('comenta el video');
+  await added(r);
+  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch', 'watch']);
+  assert.equal(r.prompts.length, 2);
+  assert.ok(!r.texts('notice').includes('Sigo mirando la pantalla con el mismo permiso, ahora con lo que sumaste.'));
+  assert.deepEqual(ends(r), ['joined', 'complete']);
+});
+
+test('después de esa ✕ el modelo deja de oír que seguirá observando', async () => {
+  const r = erasing({ replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), reply('Sigo', [panel('recursos', { text: 'Fuentes' })], false), reply('Listo')] });
+  await r.run('comenta el video');
+  await added(r);
+  assert.equal(r.prompts.length, 3);
+  assert.match(r.prompts[1], /seguirás observando con el mismo permiso/);
+  assert.doesNotMatch(r.prompts[2], /seguirás observando/);
+});
