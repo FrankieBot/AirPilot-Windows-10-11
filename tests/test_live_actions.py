@@ -877,7 +877,31 @@ class LendTest(unittest.TestCase):
         straight = Hand(pointer=(40, 50))
         run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, straight)
         # one look before the action and one for the answer; the wait adds exactly one more
-        self.assertEqual((len(straight.did("foreground")), len(waited.did("foreground"))), (2, 3))
+        # one look before the action, one right before the click (the pointer is already there) and one for the
+        # answer; the wait for the button adds exactly one more
+        self.assertEqual((len(straight.did("foreground")), len(waited.did("foreground"))), (3, 4))
+
+    # Second independent review of PR 27: the rest with the pointer already on the target is also a wait.
+    def test_a_window_that_changes_during_the_rest_on_the_target_gets_nothing(self):
+        other = (FRONT[0] + 1, FRONT[1] + 1)
+        cases = (("front", other, "focus"), ("on", (5, 9), "own"), ("on", other, "focus"))
+        for action in (click(300, 400), {"t": "scroll", "dy": -2, "x": 300, "y": 400}):
+            for change, value, code in cases:
+                with self.subTest(action=action["t"], change=change, value=value):
+                    class Late(Hand):
+                        def sleep(self, seconds):
+                            super().sleep(seconds)
+                            # the button was never held: this is the rest after the pointer was placed
+                            if self.did("move") and seconds in (la.CLICK_REST, la.WHEEL_REST):
+                                setattr(self, change, value)
+
+                    desk = Late(pointer=(40, 50))
+                    with self.assertRaises(la.Refused) as stop:
+                        run({"actions": [action], "screen": SOLO, "lend": True, "own": 9}, desk)
+                    self.assertEqual((stop.exception.code, stop.exception.done), (code, 0))
+                    self.assertEqual(desk.did("mouse"), [])
+                    self.assertEqual(desk.pointer, (40, 50), "the pointer goes back to the person")
+                    self.assertEqual(desk.asked_held, 2, "no wait for the button: only the rest")
 
     def test_a_delicate_window_that_comes_under_the_point_during_the_wait_still_waits_for_review(self):
         bank = (901, 91)

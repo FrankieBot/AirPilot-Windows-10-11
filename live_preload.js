@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('liveApi', {
   voice: () => ipcRenderer.invoke('live:voice'),
   voiceCheck: () => ipcRenderer.invoke('live:voiceCheck'),
   listen: (on) => ipcRenderer.invoke('live:listen', on),
-  audio: (bytes) => ipcRenderer.invoke('live:audio', bytes),
+  audio: (bytes, session) => ipcRenderer.invoke('live:audio', bytes, session),
   confirm: (reply) => ipcRenderer.invoke('live:confirm', reply),
   usage: () => ipcRenderer.invoke('live:usage'),
   screens: () => ipcRenderer.invoke('live:screens'),

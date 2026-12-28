@@ -158,6 +158,17 @@ test('un nombre que parece un secreto, una dirección o un código no pasa', () 
     assert.equal(controls.cleanName(name), '', name);
   for (const name of ['Código postal', 'Cambiar PIN', 'Ver código', 'Paso 2', 'Windows 11', 'Página 12', 'Guardar (2)', '7', '100 %'])
     assert.ok(controls.cleanName(name), name);
+  // Segunda revisión: las mismas reglas con cifras y letras de ancho completo o de otra escritura.
+  for (const name of ['PIN: １２３４', 'ＰＩＮ 1234', 'PIN：１２３４', 'CVV １２３', 'Código ٤٨٢١', '１２３４', '٤٨٢١', 'ｓｋ-abc', 'ana＠correo.com', 'Tarjeta ４１１１ １１１１ １１１１'])
+    assert.equal(controls.cleanName(name), '', name);
+  for (const name of ['Paso ２', 'Página １２', 'Ｇｕａｒｄａｒ'])
+    assert.ok(controls.cleanName(name), name);
+});
+
+test('la ventana leída trae el nombre que le da el ejecutor solo si viene bien formado', () => {
+  const read = (front) => controls.snapshotData({ window: WINDOW, front: front, controls: [] });
+  assert.equal(read('6621:4120').front, '6621:4120');
+  for (const odd of [undefined, '', '6621', 'a:b', '6621:4120:1', ' 6621:4120', 6621, '-5:10']) assert.ok(!('front' in read(odd)), String(odd));
 });
 
 test('pasa de píxeles de pantalla a 0..1000 de la captura, también en una pantalla a la izquierda', () => {

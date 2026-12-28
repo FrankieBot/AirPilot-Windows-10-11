@@ -81,6 +81,8 @@ public sealed class ActiveWindow {
   struct Pixel { public int x, y; }
 
   public string window;
+  // The same window as the action executor names it ("handle:process"), so both readings can be compared.
+  public string front;
   public List<ControlInfo> controls = new List<ControlInfo>();
   public bool truncated;
   public bool pointerOnly;
@@ -115,6 +117,7 @@ public sealed class ActiveWindow {
     anchor = point;
     handle = point.HasValue ? GetAncestor(WindowFromPoint(point.Value), 2) : GetForegroundWindow();
     GetWindowThreadProcessId(handle, out owner);
+    front = handle.ToInt64() + ":" + owner;
     if (self <= 0 || owner == self || owner <= 0 || !Active()) throw new InvalidOperationException();
     root = AutomationElement.FromHandle(handle);
     if (root.Current.ProcessId == self || root.Current.IsPassword || root.Current.IsOffscreen)

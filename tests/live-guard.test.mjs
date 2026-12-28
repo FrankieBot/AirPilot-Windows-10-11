@@ -132,7 +132,6 @@ test('el micrófono es la única excepción, solo sin cámara y solo mientras qu
   assert.equal(request(live, 'media', audio), false, 'con la escucha apagada');
   on = true;
   assert.equal(request(live, 'media', audio), true);
-  assert.equal(request(live, 'media', { mediaTypes: ['audio'] }), true);
   assert.equal(session.check(live, 'media', 'file://', { mediaType: 'audio', isMainFrame: true }), true);
   const denied = [
     ['otra ventana', { name: 'capa' }, 'media', audio],
@@ -144,6 +143,8 @@ test('el micrófono es la única excepción, solo sin cámara y solo mientras qu
     ['sin lista', live, 'media', {}],
     ['sin detalles', live, 'media', undefined],
     ['un marco dentro de la página', live, 'media', { mediaTypes: ['audio'], isMainFrame: false }],
+    ['sin decir si es el marco principal', live, 'media', { mediaTypes: ['audio'] }],
+    ['un marco principal que no es un sí', live, 'media', { mediaTypes: ['audio'], isMainFrame: 1 }],
     ['capturar la pantalla', live, 'display-capture', audio],
     ['el portapapeles', live, 'clipboard-read', audio],
     ['abrir algo fuera', live, 'openExternal', audio]
@@ -155,6 +156,8 @@ test('el micrófono es la única excepción, solo sin cámara y solo mientras qu
     ['sin saber qué', live, 'media', { mediaType: 'unknown' }],
     ['sin detalles', live, 'media', undefined],
     ['un marco', live, 'media', { mediaType: 'audio', isMainFrame: false }],
+    ['sin decir si es el marco principal', live, 'media', { mediaType: 'audio' }],
+    ['un marco principal que no es un sí', live, 'media', { mediaType: 'audio', isMainFrame: 'true' }],
     ['otro permiso', live, 'geolocation', { mediaType: 'audio' }]
   ]) assert.equal(session.check(contents, permission, 'file://', details), false, what);
   // Lo que no es exactamente `true`, o una pregunta que falla, es un no.

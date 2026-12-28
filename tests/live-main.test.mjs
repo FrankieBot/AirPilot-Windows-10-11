@@ -1198,19 +1198,21 @@ function fakeEar(t, text, seen = []) {
   return { dir: dir, request: request };
 }
 const micAllowed = (r, win, details) => { let answer; r.session.request(win.webContents, 'media', (granted) => { answer = granted; }, details || AUDIO); return answer; };
+// Un bloque de sonido con el número de la sesión de escucha encendida, como lo manda la ventana.
+const hear = async (r, bytes) => r.invoke('live:audio', bytes, (await r.invoke('live:listen')).session);
 const say = async (r, loud, quiet) => {
-  for (let i = 0; i < loud; i += 1) await r.invoke('live:audio', loudBlock());
-  for (let i = 0; i < quiet; i += 1) await r.invoke('live:audio', quietBlock());
+  for (let i = 0; i < loud; i += 1) await hear(r, loudBlock());
+  for (let i = 0; i < quiet; i += 1) await hear(r, quietBlock());
 };
 
 test('de fábrica la escucha de corrido está apagada: no se enciende, no lanza nada y el micrófono sigue negado', async (t) => {
   const r = boot(t, { ear: fakeEar(t, 'hola') });
-  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: false, available: false, on: false });
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: false, available: false, on: false, session: 0 });
   const answer = await r.invoke('live:listen', true);
   assert.equal(answer.ok, false);
   assert.match(answer.error, /apagada en los ajustes/);
   assert.equal(answer.on, false);
-  assert.equal(await r.invoke('live:audio', loudBlock()), false);
+  assert.equal(await hear(r, loudBlock()), false);
   await say(r, 20, 60);
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(micAllowed(r, r.panel), false);
@@ -1222,7 +1224,7 @@ test('con el ajuste puesto pero sin el programa de voz, la escucha dice que no e
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'airpilot-sin-voz-'));
   t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
   const r = boot(t, { stored: { listen: true }, ear: { dir: empty } });
-  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: true, available: false, on: false });
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: true, available: false, on: false, session: 0 });
   const answer = await r.invoke('live:listen', true);
   assert.equal(answer.ok, false);
   assert.match(answer.error, /no trae el reconocedor de voz local/);
@@ -1232,17 +1234,19 @@ test('con el ajuste puesto pero sin el programa de voz, la escucha dice que no e
 
 test('el micrófono solo se permite a la ventana de Live, sin cámara, y mientras la escucha está encendida', async (t) => {
   const r = boot(t, { stored: { listen: true }, ear: fakeEar(t, 'hola') });
-  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: true, available: true, on: false });
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: true, available: true, on: false, session: 0 });
   assert.equal(micAllowed(r, r.panel), false, 'antes de encenderla');
-  assert.deepEqual(await r.invoke('live:listen', true), { ok: true, enabled: true, available: true, on: true });
+  assert.deepEqual(await r.invoke('live:listen', true), { ok: true, enabled: true, available: true, on: true, session: 1 });
   assert.equal(micAllowed(r, r.panel), true);
-  assert.equal(r.session.check(r.panel.webContents, 'media', 'file://', { mediaType: 'audio' }), true);
+  assert.equal(r.session.check(r.panel.webContents, 'media', 'file://', { mediaType: 'audio', isMainFrame: true }), true);
+  assert.equal(r.session.check(r.panel.webContents, 'media', 'file://', { mediaType: 'audio' }), false, 'sin constar el marco principal');
+  assert.equal(micAllowed(r, r.panel, { mediaTypes: ['audio'] }), false, 'sin constar el marco principal');
   assert.equal(micAllowed(r, r.overlay), false, 'la capa');
   assert.equal(micAllowed(r, r.panel, { mediaTypes: ['video'] }), false, 'la cámara');
   assert.equal(micAllowed(r, r.panel, { mediaTypes: ['audio', 'video'] }), false, 'micrófono con cámara');
   assert.equal(r.session.check(r.panel.webContents, 'display-capture', 'file://', {}), false);
   assert.equal(r.foreign.length, 0, 'encenderla no lanza el programa: arranca con la primera frase');
-  assert.deepEqual(await r.invoke('live:listen', false), { ok: true, enabled: true, available: true, on: false });
+  assert.deepEqual(await r.invoke('live:listen', false), { ok: true, enabled: true, available: true, on: false, session: 0 });
   assert.equal(micAllowed(r, r.panel), false, 'después de apagarla');
   assert.deepEqual(r.events('heard').map((e) => e.stage), ['off']);
 });
@@ -1253,8 +1257,8 @@ test('Detener apaga también la escucha de corrido y retira el permiso del micr�
   assert.equal(micAllowed(r, r.panel), true);
   await r.invoke('live:stop');
   assert.equal(micAllowed(r, r.panel), false);
-  assert.deepEqual(r.events('heard'), [{ type: 'heard', stage: 'off', text: 'Detuviste: la escucha se apagó.' }]);
-  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: true, available: true, on: false });
+  assert.deepEqual(r.events('heard'), [{ type: 'heard', stage: 'off', text: 'Detuviste: la escucha se apagó.', session: 1 }]);
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: true, available: true, on: false, session: 0 });
   // Sin la escucha encendida, Detener no anuncia nada.
   await r.invoke('live:stop');
   assert.equal(r.events('heard').length, 1);
@@ -1264,12 +1268,12 @@ test('una frase dicha llega a la ventana como texto; Live no la ejecuta por su c
   const seen = [];
   const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, ' Abre la calculadora. ', seen) });
   await r.invoke('live:listen', true);
-  assert.equal(await r.invoke('live:audio', new Uint8Array(641)), false, 'un bloque de otro tamaño');
-  assert.equal(await r.invoke('live:audio', Array.from(loudBlock())), false, 'algo que no son bytes');
-  assert.equal(await r.invoke('live:audio', loudBlock()), true);
+  assert.equal(await hear(r, new Uint8Array(641)), false, 'un bloque de otro tamaño');
+  assert.equal(await hear(r, Array.from(loudBlock())), false, 'algo que no son bytes');
+  assert.equal(await hear(r, loudBlock()), true);
   await say(r, 19, 60);
   await r.until('la frase', () => r.events('heard').some((e) => e.stage === 'final'));
-  assert.deepEqual(r.events('heard').filter((e) => e.stage === 'final'), [{ type: 'heard', stage: 'final', text: 'Abre la calculadora.' }]);
+  assert.deepEqual(r.events('heard').filter((e) => e.stage === 'final'), [{ type: 'heard', stage: 'final', text: 'Abre la calculadora.', session: 1, phrase: 1 }]);
   // El programa de voz: un solo arranque, con la lista corta de variables y solo en este equipo.
   assert.equal(r.foreign.length, 1);
   assert.equal(path.basename(r.foreign[0].command), process.platform === 'win32' ? 'whisper-server.exe' : 'whisper-server');
@@ -1294,7 +1298,7 @@ for (const signal of ['lock-screen', 'suspend']) {
     r.power[signal]();
     assert.equal((await r.invoke('live:listen')).on, false);
     assert.equal(micAllowed(r, r.panel), false);
-    assert.equal(await r.invoke('live:audio', loudBlock()), false);
+    assert.equal(await hear(r, loudBlock()), false);
     const off = r.events('heard');
     assert.equal(off.length, 1);
     assert.equal(off[0].stage, 'off');
@@ -1312,7 +1316,7 @@ test('cambiar el idioma de voz o quitar el ajuste apaga la escucha; otro ajuste 
   assert.match(r.events('heard')[0].text, /ajustes de voz/);
   await r.invoke('live:listen', true);
   await r.invoke('live:setConfig', { listen: false });
-  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: false, available: false, on: false });
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: false, available: false, on: false, session: 0 });
   assert.equal(micAllowed(r, r.panel), false);
   assert.equal((await r.invoke('live:listen', true)).ok, false);
 });
@@ -1325,4 +1329,44 @@ test('con la ventana de Live cerrada no queda permiso de micrófono', async (t) 
   let answer;
   r.session.request(contents, 'media', (granted) => { answer = granted; }, AUDIO);
   assert.equal(answer, false);
+});
+
+// --- Segunda revisión independiente del PR 27 (28 dic 2026) ---
+test('un bloque de sonido de otra sesión de escucha se descarta, y cada encendido y cada frase llevan su número', async (t) => {
+  const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, 'hola') });
+  assert.equal((await r.invoke('live:listen', true)).session, 1);
+  assert.equal(await r.invoke('live:audio', loudBlock(), 1), true);
+  assert.equal(await r.invoke('live:audio', loudBlock(), 0), false);
+  assert.equal(await r.invoke('live:audio', loudBlock(), 2), false);
+  assert.equal(await r.invoke('live:audio', loudBlock()), false, 'sin número');
+  await r.invoke('live:listen', false);
+  assert.equal((await r.invoke('live:listen', true)).session, 2);
+  assert.equal(await r.invoke('live:audio', loudBlock(), 1), false, 'un bloque que venía de camino de la sesión anterior');
+  await say(r, 20, 60);
+  await r.until('la primera frase', () => r.events('heard').some((e) => e.stage === 'final'));
+  await say(r, 20, 60);
+  await r.until('la segunda frase', () => r.events('heard').filter((e) => e.stage === 'final').length === 2);
+  assert.deepEqual(r.events('heard').filter((e) => e.stage === 'final').map((e) => [e.session, e.phrase]), [[2, 1], [2, 2]]);
+  r.live.close();
+});
+
+test('si cambia el proveedor o el modelo a media frase, esa frase no llega; la siguiente sí', async (t) => {
+  for (const patch of [{ provider: 'codex' }, { model: 'otro-modelo' }]) {
+    const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, 'borra todo') });
+    await r.invoke('live:listen', true);
+    await say(r, 20, 0); // la persona está hablando
+    await r.invoke('live:setConfig', patch);
+    await say(r, 0, 60); // y calla: la frase habría terminado aquí
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(r.events('heard').filter((e) => e.stage === 'final'), [], JSON.stringify(patch));
+    assert.equal((await r.invoke('live:listen')).on, true, 'la escucha sigue encendida');
+    await say(r, 20, 60);
+    await r.until('la frase siguiente', () => r.events('heard').some((e) => e.stage === 'final'));
+    // Un ajuste que no cambia a quién se le pregunta no descarta nada.
+    await say(r, 20, 0);
+    await r.invoke('live:setConfig', { paceMs: 500 });
+    await say(r, 0, 60);
+    await r.until('la frase tras otro ajuste', () => r.events('heard').filter((e) => e.stage === 'final').length === 2);
+    r.live.close();
+  }
 });

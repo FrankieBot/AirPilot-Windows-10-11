@@ -769,6 +769,38 @@ El motor de la escucha (sección anterior) queda conectado a la ventana de Live.
 
 Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1020 pruebas de JavaScript** (998 anteriores y 22 nuevas) y **229 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. 45 fallos provocados en la conexión: 43 detectados a la primera y 2 tras añadir pruebas. **No se abrió ningún micrófono, no se descargó ningún modelo y nada de esto corrió dentro de Electron ni en Windows**: el micrófono, el hilo de sonido y el reconocedor son dobles. Falta por decidir y probar con permiso: el guion que descargue whisper.cpp y su modelo, y una prueba con voz real.
 
+## AirPilot Live · segunda revisión independiente del PR 27 (28 de diciembre de 2026)
+
+La segunda revisión externa (comentario del 28 de diciembre en el PR 27, sobre `117f545`) confirmó los seis arreglos anteriores y señaló fallos nuevos. Todos se comprobaron contra el código antes de tocarlo. Lo que cambió:
+
+1. **Detener mientras la escucha arranca.** Encender la escucha espera al permiso del micrófono y a la carga del hilo de sonido. Si en esa espera llegaba Detener, Esc o un segundo clic, el arranque terminaba después y dejaba el micrófono abierto con el botón apagado. Ahora cada arranque lleva un número de turno: Detener, Esc y el apagado lo cambian, y lo que llega tarde se suelta (micrófono y contexto de sonido) sin encender nada. Un segundo clic durante el arranque lo cancela.
+2. **Sesiones y frases numeradas.** Cada encendido tiene un número de sesión que viaja con el estado, con cada bloque de sonido y con cada aviso. El proceso principal descarta bloques de otra sesión; la ventana descarta avisos de otra sesión, frases finales sin número y frases repetidas o anteriores a la última tomada. Una frase final que ya iba de camino cuando se pulsó Detener no se envía.
+3. **Cambio de proveedor o modelo a mitad de frase.** Al guardar otro proveedor u otro modelo con la escucha encendida, la frase en curso se olvida. La frase ya terminada y en vuelo queda cubierta por el punto 2 solo si hubo Detener. Atar cada frase al proveedor que había al empezarla es trabajo del PR 26 (`runner.addressee()`), y se conecta al unir las dos ramas.
+4. **Micrófono solo con marco principal declarado.** El permiso exige que Electron diga de forma expresa que lo pide el marco principal (`isMainFrame === true`). Antes bastaba con que no dijera lo contrario.
+5. **Pulsar por nombre dos veces.** La duda sobre una pulsación se anota por punto y también por control. Repetir la misma pulsación, o un clic en el mismo punto, sin que la pantalla haya cambiado pide revisión aunque sea dentro de la misma respuesta del modelo. **Esto cambia el comportamiento de base**: dos clics iguales seguidos en una misma respuesta ya no se envían juntos.
+6. **Lista de controles y ventana activa.** El lector de controles devuelve ahora el identificador de la ventana que leyó, con el mismo formato que usa el ejecutor (`ventana:proceso`). La lista solo vale para actuar si la lectura anterior a la captura, la posterior y la ventana activa del ejecutor nombran la misma. En modo guía se comparan solo las dos lecturas.
+7. **Nombres que parecen claves.** El filtro de nombres normaliza el texto (NFKC) y trata como cifra cualquier dígito de Unicode, de modo que cifras de ancho completo o de otros alfabetos no pasan como letras.
+8. **Puntero prestado.** El ejecutor vuelve a comprobar ventana activa, ventana bajo el punto y lugares delicados **justo antes** del clic o la rueda, con el puntero ya colocado y después de la pausa, y se niega si la ventana bajo el punto ya no es la de la primera comprobación. Antes solo repetía la comprobación si había esperado al botón.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Contrato de páginas | 71 (antes 58) | Detener o Esc mientras se espera el micrófono o el hilo de sonido, con y sin aviso del proceso principal: lo que llega después se suelta. Doble clic. Frases finales repetidas, de otra sesión o sin número. Cada bloque lleva su sesión. |
+| Cableado del proceso principal | 82 (antes 80) | Bloques de una sesión vieja no llegan al motor; las frases salen numeradas; cambiar de proveedor o modelo olvida la frase en curso; el micrófono pide marco principal expreso. |
+| Guardas de las ventanas | 16 | Sin `isMainFrame`, o con un valor que no sea verdadero, el micrófono se niega. |
+| Bucle de Live | 395 (antes 391) | Pulsación repetida por control y por punto, también dentro de una misma respuesta; lista de controles descartada si cualquiera de las dos lecturas o la ventana activa nombra otra ventana. |
+| Controles por nombre | 34 (antes 33) | Cifras de ancho completo y de otros alfabetos; el identificador de ventana solo se acepta con su formato. |
+| Ejecutor de acciones | 95 (antes 94) | La ventana activa o la ventana bajo el punto cambian durante la pausa con el puntero ya colocado: cero clics, cero ruedas y el puntero vuelve a su sitio. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1040 pruebas de JavaScript** (1020 anteriores y 20 nuevas) y **230 de Python** (229 anteriores y 1 nueva; 1 omitida a propósito fuera de Windows). Pasaron todas. 25 fallos provocados en copias fuera del repositorio: 23 detectados a la primera y 2 tras añadir pruebas.
+
+**Límites que quedan escritos.**
+
+- Nada de esto corrió en Windows ni dentro de Electron. El micrófono, el hilo de sonido, el reconocedor, el lector de controles y el escritorio son dobles.
+- El cambio del auxiliar en C# (`native/controls/windows-helper.cs`, campo `front`) no se pudo compilar aquí. Si su formato no coincide con el del ejecutor, el efecto es que la lista de controles nunca llega al actuar, no que llegue una equivocada.
+- En modo guía no hay ejecutor que confirme la ventana activa: si la persona cambia de ventana y vuelve entre las dos lecturas, la lista se acepta.
+- Entre la última comprobación del ejecutor y el clic queda un instante que ninguna comprobación desde fuera puede cerrar.
+- Los tres hallazgos sobre la unión con el PR 26 (orden de `chosen()`, comprobación antes de pulsar y el nombre `same` frente a `valid` en `observe()`) pertenecen a esa unión y no cambian esta rama.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.

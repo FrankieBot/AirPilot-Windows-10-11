@@ -449,8 +449,8 @@ def _borrow(desk, rect, x, y, act, rest, again=None):
     """Toma el puntero, hace `act` en el punto (una sola vez, justo tras la última comprobación) y lo devuelve.
 
     Nunca actúa en mitad de un arrastre de la persona. Al devolverlo le suma lo que la mano lo movió mientras tanto.
-    Si hubo que esperar a que soltara el botón, `again` vuelve a comprobar la ventana activa y la que hay bajo el
-    punto antes de tocar nada: mientras esperaba, la persona pudo cambiar de ventana.
+    `again` vuelve a comprobar la ventana activa y la que hay bajo el punto. Se llama si hubo que esperar a que la
+    persona soltara el botón (antes de tomar el puntero) y siempre justo antes de `act`, después de la pausa.
     """
     waited = False
     for _ in range(HELD_TRIES):
@@ -474,6 +474,10 @@ def _borrow(desk, rect, x, y, act, rest, again=None):
             _place(desk, rect, x, y)
             if _held(desk):
                 raise ValueError(HAND)
+        # Lo último antes de tocar: el puntero ya está en su sitio y pasó la pausa. En ese rato pudo cambiar la ventana
+        # activa o ponerse otra bajo el punto, así que se comprueba otra vez y, si ya no vale, no se hace nada.
+        if again:
+            again()
         act()
         desk.sleep(AFTER)
     finally:
@@ -598,15 +602,24 @@ def run(data, desk):
         hit = reach(desk, a, own, done)
         if not reviewed:
             review(desk, a, active, hit, done)
+        return hit
+
+    def recheck(a, done, first):
+        # La ventana bajo el punto tiene que ser la misma que se comprobó al empezar esta acción, no solo una que valga.
+        if vet(a, done) != first:
+            raise Refused("focus", CHANGED, done)
 
     for done, a in enumerate(plan):
         if a["t"] != "wait":
             if acted:
                 desk.sleep(SETTLE)  # la acción anterior pudo abrir o cerrar una ventana
-            vet(a, done)
+            first = vet(a, done)
             acted = True
-        # Con el puntero prestado puede haber una espera a que la persona suelte el botón: tras ella se comprueba otra vez.
-        perform(desk, a, rect, lend, lambda a=a, done=done: vet(a, done))
+        else:
+            first = None
+        # Con el puntero prestado hay esperas (a que la persona suelte el botón, y la pausa con el puntero ya colocado):
+        # tras ellas se comprueba otra vez, y la ventana bajo el punto tiene que seguir siendo la del principio.
+        perform(desk, a, rect, lend, lambda a=a, done=done, first=first: recheck(a, done, first))
     if not touches:
         return {"count": len(plan), "focus": None}
     desk.sleep(SETTLE)

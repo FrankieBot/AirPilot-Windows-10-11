@@ -116,6 +116,11 @@ window.liveApi.onEvent((ev) => {
 /** Detener desde esta ventana. La frase de un dictado que aún estuviera escuchando llega tarde y no se usa. */
 function halt() {
   halts += 1;
+  // Detener apaga también la escucha, aquí mismo y sin esperar al proceso principal: el micrófono se suelta ya, un
+  // encendido a medias queda anulado y una frase que viniera de camino no arranca nada.
+  earTurn += 1;
+  dropEar();
+  $('#listen').classList.toggle('primary', false);
   window.liveApi.stop();
 }
 
@@ -138,7 +143,9 @@ async function send() {
 }
 
 // ---- Escucha de corrido: el micrófono queda abierto y cada frase llega como texto desde el proceso principal.
-let ear = null; // lo que hay que soltar al apagarla: { stream, audio }
+let ear = null; // lo que hay que soltar al apagarla: { stream, audio, session }
+let earTurn = 0; // sube con cada encendido, apagado o Detener: un encendido que esperaba y ya no es el último se deshace
+let earPhrase = 0; // el número de la última frase que se usó: la misma frase no entra dos veces
 
 function showListen(state) {
   const button = $('#listen');
@@ -146,38 +153,49 @@ function showListen(state) {
   button.classList.toggle('primary', Boolean(ear));
 }
 
+function release(stream, audio) {
+  try { if (stream) for (const track of stream.getTracks()) track.stop(); } catch { /* ya estaba suelto */ }
+  try { if (audio) audio.close(); } catch { /* ya estaba cerrado */ }
+}
+
 function dropEar() {
   if (!ear) return;
   const held = ear;
   ear = null;
-  try { for (const track of held.stream.getTracks()) track.stop(); } catch { /* ya estaba suelto */ }
-  try { held.audio.close(); } catch { /* ya estaba cerrado */ }
+  release(held.stream, held.audio);
 }
 
 async function stopEar() {
+  earTurn += 1;
   dropEar();
   showListen(await window.liveApi.listen(false));
 }
 
 async function startEar() {
+  earTurn += 1;
+  const turn = earTurn;
   const state = await window.liveApi.listen(true);
+  if (turn !== earTurn) return; // mientras contestaba, la persona la apagó, detuvo o volvió a pulsar
   if (!state || !state.ok) { addLine('error', (state && state.error) || 'No se pudo encender la escucha.'); showListen(state); return; }
   let stream = null;
   let audio = null;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
+    if (turn !== earTurn) { release(stream, audio); return; }
     audio = new AudioContext({ sampleRate: 16000 });
     if (audio.sampleRate !== 16000) throw new Error('El equipo no entrega el sonido a 16 kHz.');
     await audio.audioWorklet.addModule('live_audio.js');
+    if (turn !== earTurn) { release(stream, audio); return; }
+    const mine = { stream: stream, audio: audio, session: state.session };
     const blocks = new AudioWorkletNode(audio, 'airpilot-blocks');
-    blocks.port.onmessage = (event) => { if (ear) window.liveApi.audio(new Uint8Array(event.data)); };
+    blocks.port.onmessage = (event) => { if (ear === mine) window.liveApi.audio(new Uint8Array(event.data), mine.session); };
     audio.createMediaStreamSource(stream).connect(blocks);
-    ear = { stream: stream, audio: audio };
+    ear = mine;
     showListen(state);
     addLine('info', 'Escucha encendida: habla y haz una pausa. Pulsa 👂 para apagarla.');
   } catch (error) {
-    try { if (stream) for (const track of stream.getTracks()) track.stop(); } catch { /* ya estaba suelto */ }
-    try { if (audio) audio.close(); } catch { /* ya estaba cerrado */ }
+    release(stream, audio);
+    if (turn !== earTurn) return; // ya se había apagado o detenido: no hay nada que decir ni que apagar otra vez
     showListen(await window.liveApi.listen(false));
     addLine('error', 'No se pudo abrir el micrófono (' + String((error && error.message) || error).slice(0, 120) + ').');
   }
@@ -185,14 +203,19 @@ async function startEar() {
 
 function onHeard(ev) {
   if (ev.stage === 'off') {
+    // El apagado de una sesión anterior no apaga la que la persona encendió después.
+    if (ear && typeof ev.session === 'number' && ev.session !== ear.session) return;
+    earTurn += 1;
     dropEar();
     $('#listen').classList.toggle('primary', false);
     if (ev.text) addLine('info', ev.text);
-  } else if (!ear) {
-    return; // llegó tarde, con la escucha ya apagada
+  } else if (!ear || ev.session !== ear.session) {
+    return; // llegó tarde: la escucha ya está apagada, o es de un encendido anterior
   } else if (ev.stage === 'partial') {
     if (!busy) statusEl.textContent = 'Oigo: ' + ev.text;
   } else if (ev.stage === 'final' && ev.text) {
+    if (typeof ev.phrase !== 'number' || ev.phrase <= earPhrase) return; // sin número, o una frase que ya entró
+    earPhrase = ev.phrase;
     input.value = ev.text;
     send();
   } else if (ev.stage === 'missed') {
@@ -224,7 +247,13 @@ $('#clear').addEventListener('click', () => window.liveApi.clear());
 $('#allow').addEventListener('click', () => answer(true));
 $('#deny').addEventListener('click', () => answer(false));
 $('#screen').addEventListener('change', pickScreen);
-$('#listen').addEventListener('click', () => (ear ? stopEar() : startEar()));
+// Con un encendido a medias, otro clic es apagar: nunca hay dos encendidos a la vez.
+let earStarting = false;
+$('#listen').addEventListener('click', async () => {
+  if (ear || earStarting) { earStarting = false; await stopEar(); return; }
+  earStarting = true;
+  try { await startEar(); } finally { earStarting = false; }
+});
 $('#voice').addEventListener('click', async () => {
   const button = $('#voice');
   const asked = halts;

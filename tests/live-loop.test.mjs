@@ -31,6 +31,9 @@ function paint(look, nx, ny, half = 6, shade = 220) {
   }
 }
 
+// El lector de mentira ve delante la misma ventana que el ejecutor de mentira, salvo que la prueba diga otra con `front`.
+const seenBy = (r, read) => (read && typeof read === 'object' && !('front' in read) && typeof r.front === 'string' ? Object.assign({ front: r.front }, read) : read);
+
 function rig(options = {}) {
   const r = {
     events: [], acts: [], prompts: [], frames: 0, confirms: [], shapes: [], panels: [], delays: [], armed: 0, disarmed: 0,
@@ -109,7 +112,7 @@ function rig(options = {}) {
     armStop: () => { r.armed += 1; return options.stopKey !== false; },
     disarmStop: () => { r.disarmed += 1; },
     // Los controles por nombre (lib/live_controls.js), de mentira: lo que diga la prueba, o no hay lector.
-    controls: options.controls ? async (target, signal, wants) => { r.order.push('controls'); r.named.push(target.number); r.wants.push(wants); return options.controls(r, target, signal); } : undefined,
+    controls: options.controls ? async (target, signal, wants) => { r.order.push('controls'); r.named.push(target.number); r.wants.push(wants); return seenBy(r, await options.controls(r, target, signal)); } : undefined,
     // Pulsar un botón por su nombre, de mentira: anota la referencia y contesta lo que diga la prueba (por defecto, que se pulsó).
     press: options.press === undefined ? undefined : async (ref, signal) => { r.order.push('press'); r.pressed.push(ref); return typeof options.press === 'function' ? options.press(r, ref, signal) : options.press; }
   });
@@ -4258,3 +4261,78 @@ for (const mode of ['act', 'guide']) {
     assert.doesNotMatch(blind.prompts[0], /FICHA_B/);
   });
 }
+
+// --- Segunda revisión independiente del PR 27 (28 dic 2026) ---
+test('una pulsación sin confirmar se recuerda por su botón: aunque su centro se mueva un píxel, repetirla pregunta', async () => {
+  for (const answer of ['deny', 'allow']) {
+    let n = 0;
+    const r = rig({
+      still: true, answers: [answer],
+      replies: [reply('Guardo', [press()], false), reply('Otra vez', [press()], false), reply('listo')],
+      // El mismo botón en las cuatro lecturas; en el segundo paso su centro está un píxel más allá.
+      controls: () => { n += 1; return { text: 'CONTROLES', window: 'V1', refs: { [REF]: { x: n > 2 ? 301 : 300, y: 400, name: 'Guardar' } } }; },
+      press: false
+    });
+    await r.run();
+    assert.deepEqual(r.confirms.map((c) => c.kind), ['action'], answer);
+    assert.match(r.confirms[0].reason, /en un paso anterior sin confirmar/);
+    assert.equal(r.pressed.length, answer === 'allow' ? 2 : 1, answer);
+  }
+});
+
+test('en un mismo paso, un botón pulsado sin que se vea cambio no se repite con un clic en el mismo punto sin preguntar', async () => {
+  for (const answer of ['deny', 'allow']) {
+    const r = rig({
+      still: true, answers: [answer], controls: listed(), press: true,
+      replies: [reply('Guardo dos veces', [press(), click(300, 400)])]
+    });
+    await r.run();
+    assert.deepEqual(r.confirms.map((c) => c.kind), ['action'], answer);
+    assert.match(r.confirms[0].reason, /Acabo de enviar un clic aquí y no se vio que cambiara nada/);
+    assert.equal(r.pressed.length, 1);
+    assert.equal(r.acts.filter((batch) => batch[0].t === 'click' && !batch[0].dry).length, answer === 'allow' ? 1 : 0, answer);
+  }
+  // Dos clics corrientes en el mismo punto y el mismo paso, sin cambio a la vista: lo mismo.
+  const twice = rig({ still: true, answers: ['deny'], replies: [reply('dos clics', [click(100, 200), click(100, 200)])] });
+  await twice.run();
+  assert.equal(twice.acts.length, 1);
+  assert.equal(twice.confirms.length, 1);
+});
+
+test('la lista de una ventana que el ejecutor no vio delante no se envía, aunque las dos lecturas coincidan', async () => {
+  // Controles de B, imagen de A, controles de B; el ejecutor dice A las dos veces.
+  const r = rig({
+    front: 'A', replies: [reply('pulso', [press()])], press: true,
+    controls: () => ({ text: 'BOTONES DE B', window: 'VB', front: 'B', refs: { [REF]: { x: 300, y: 400, name: 'Borrar' } } })
+  });
+  await r.run();
+  assert.equal(r.prompts.length, 1);
+  assert.ok(!r.prompts[0].includes('BOTONES DE B'));
+  assert.deepEqual(r.pressed, []);
+  assert.deepEqual(r.acts, []);
+  // Con el mismo nombre que da el ejecutor, la lista llega y el botón se pulsa.
+  const ok = rig({ front: 'A', replies: [reply('pulso', [press()])], press: true, controls: () => ({ text: 'BOTONES DE A', window: 'VA', front: 'A', refs: { [REF]: { x: 300, y: 400, name: 'Guardar' } } }) });
+  await ok.run();
+  assert.ok(ok.prompts[0].includes('BOTONES DE A'));
+  assert.deepEqual(ok.pressed, [REF]);
+  // Solo una de las dos lecturas nombra la del ejecutor: tampoco.
+  for (const wrong of [1, 2]) {
+    let n = 0;
+    const half = rig({ front: 'A', replies: [reply('pulso', [press()])], press: true, controls: () => { n += 1; return { text: 'BOTONES', window: 'VA', front: n === wrong ? 'B' : 'A', refs: { [REF]: { x: 300, y: 400, name: 'Guardar' } } }; } });
+    await half.run();
+    assert.ok(!half.prompts[0].includes('BOTONES'), 'lectura ' + wrong);
+    assert.deepEqual(half.pressed, [], 'lectura ' + wrong);
+  }
+});
+
+test('un lector que no dice qué ventana tenía delante no deja lista al actuar; en «solo guía» bastan las dos lecturas', async () => {
+  for (const front of ['', undefined, 7, null]) {
+    const r = rig({ replies: [reply('pulso', [press()])], press: true, controls: () => ({ text: 'CONTROLES', window: 'V1', front: front, refs: { [REF]: { x: 300, y: 400, name: 'Guardar' } } }) });
+    await r.run();
+    assert.ok(!r.prompts[0].includes('CONTROLES'), String(front));
+    assert.deepEqual(r.pressed, [], String(front));
+  }
+  const guide = rig({ config: { mode: 'guide' }, replies: [reply('mira')], controls: () => ({ text: 'CONTROLES', window: 'V1', front: '' }) });
+  await guide.run();
+  assert.ok(guide.prompts[0].includes('CONTROLES'));
+});
