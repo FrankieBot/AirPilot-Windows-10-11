@@ -514,6 +514,58 @@ test('si PowerShell no arranca, lo dice', async (t) => {
   assert.match(result.error, /No se pudo iniciar el dictado/);
 });
 
+test('Detener durante un dictado suelta el micrófono y la frase que llegue después no se entrega', async (t) => {
+  const r = boot(t);
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  assert.deepEqual(await r.invoke('live:stop'), { ok: true });
+  // El reconocedor aún alcanza a contestar con una frase clara: ya no cuenta.
+  r.ps[0].finish(JSON.stringify({ ok: true, text: 'PRUEBA', confidence: 0.99, language: 'es-ES' }) + '\n');
+  assert.deepEqual(await heard, { ok: false, code: 'stopped', error: 'Detuviste el dictado.' });
+  assert.equal(r.ps[0].child.killed, true);
+  // Después se puede dictar otra vez, y ese dictado sí entrega su frase.
+  const again = r.invoke('live:voice');
+  await r.until('el segundo dictado', () => r.ps.length === 2);
+  r.ps[1].finish(JSON.stringify({ ok: true, text: 'abre el bloc de notas', confidence: 0.93, language: 'es-ES' }) + '\n');
+  assert.deepEqual(await again, { ok: true, text: 'abre el bloc de notas', language: 'es-ES', review: false });
+  // Un dictado que ya terminó no queda apuntado: detener después no toca su programa.
+  await r.invoke('live:stop');
+  assert.notEqual(r.ps[1].child.killed, true);
+});
+
+test('la tecla Esc que detiene a AirPilot también corta el dictado que estuviera escuchando', async (t) => {
+  const r = boot(t, { replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])] });
+  assert.deepEqual(await r.invoke('live:start', 'abre ejecutar'), { ok: true });
+  await r.asked(); // con la pregunta delante, Esc está reservada
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  r.shortcuts.get('Escape')();
+  assert.equal((await heard).code, 'stopped');
+  assert.equal(r.ps[0].child.killed, true);
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+});
+
+test('cerrar la ventana de Live corta también el dictado que estuviera escuchando', async (t) => {
+  const r = boot(t);
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  r.panel.destroyed = true;
+  r.panel.listeners.closed();
+  assert.equal((await heard).code, 'stopped');
+  assert.equal(r.ps[0].child.killed, true);
+});
+
+test('comprobar el micrófono no se corta al detener: no escucha nada', async (t) => {
+  const r = boot(t);
+  const check = r.invoke('live:voiceCheck');
+  await r.until('la comprobación', () => r.ps.length === 1);
+  await r.invoke('live:stop');
+  assert.notEqual(r.ps[0].child.killed, true);
+  r.ps[0].finish(JSON.stringify({ ok: true, check: true, found: true, device: 'Mic de prueba', muted: false, volume: 80, recognizers: ['es-ES'], language: 'es-ES' }) + '\n');
+  assert.deepEqual(await check, { ok: true, warning: '' });
+});
+
 test('la comprobación del micrófono no dicta y devuelve el aviso', async (t) => {
   const check = { ok: true, check: true, found: true, device: 'Mic de prueba', muted: true, volume: 100, recognizers: ['en-US'], language: null, helper: null };
   const r = boot(t, { voice: (ps) => ps.finish(JSON.stringify(check) + '\n') });
