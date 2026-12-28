@@ -3712,10 +3712,10 @@ test('un bloqueo del equipo mientras se atiende la instrucción que se sumó inv
 
 // Controles por nombre: la lista que Windows da de la ventana activa viaja con la consulta y no cambia nada más.
 test('la lista de controles se pide en cada paso, de la pantalla capturada, y llega a la consulta', async () => {
-  const r = rig({ replies: [reply('miro', [click(100, 200)], false), reply('listo')], controls: (rr) => 'CONTROLES-' + (rr.named.length) });
+  const r = rig({ replies: [reply('miro', [click(100, 200)], false), reply('listo')], controls: (rr) => ({ text: 'CONTROLES-' + (rr.named.length), window: 'V1' }) });
   await r.run();
-  assert.deepEqual(r.named, [1, 1]);
-  assert.ok(r.prompts[0].includes('CONTROLES-1') && r.prompts[1].includes('CONTROLES-2'));
+  assert.deepEqual(r.named, [1, 1, 1, 1], 'dos lecturas por paso: antes y después de capturar');
+  assert.ok(r.prompts[0].includes('CONTROLES-2') && r.prompts[1].includes('CONTROLES-4'), 'se envía la lectura posterior a la captura');
   assert.ok(r.order.indexOf('look') < r.order.indexOf('controls'), 'después de leer la ventana activa');
   assert.deepEqual(r.acts, [[{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }]]);
 });
@@ -3752,12 +3752,10 @@ test('en «solo guía» también llega la lista, y en la observación no se pide
 });
 
 test('si la instrucción se detiene mientras se leen los controles, no se consulta al modelo', async () => {
-  // El lector contesta después de que la captura terminó, y en ese rato la persona detiene.
+  // La segunda lectura llega después de la captura, y en ese rato la persona detiene.
   const r = rig({ replies: [reply('listo')], deaf: true, controls: async (rr) => {
-    while (!rr.frames) await new Promise((next) => setImmediate(next));
-    await new Promise((next) => setImmediate(next));
-    rr.runner.stop();
-    return 'CONTROLES';
+    if (rr.frames) { await new Promise((next) => setImmediate(next)); rr.runner.stop(); }
+    return { text: 'CONTROLES', window: 'V1' };
   } });
   await r.run();
   assert.equal(r.frames, 1);
@@ -3773,15 +3771,15 @@ for (const mode of ['act', 'guide']) {
     const r = rig({
       front: 'A', config: { mode }, replies: [reply('ok')],
       controls: async (rr) => {
-        await new Promise((resolve) => setImmediate(resolve));
-        rr.front = 'B';
-        return 'Botón de prueba B';
+        // Antes de capturar manda A; después, B: la lista que llegaría es de B y la imagen pudo ser de A.
+        if (rr.frames) rr.front = 'B';
+        return { text: 'Botón de prueba ' + rr.front, window: rr.front };
       }
     });
     await r.run('describe la pantalla');
     assert.equal(r.frames, 1);
     assert.equal(r.prompts.length, 1, 'la imagen sí se consulta, sin la lista');
-    assert.ok(!r.prompts.some((p) => p.includes('Botón de prueba B')));
+    assert.ok(!r.prompts.some((p) => p.includes('Botón de prueba')));
     assert.equal(r.last(), 'done');
   });
 }
@@ -3789,7 +3787,7 @@ for (const mode of ['act', 'guide']) {
 test('al actuar, una lista de otra ventana tampoco deja referencias para pulsar', async () => {
   const r = rig({
     front: 'A', replies: [reply('pulso', [press()])], press: true,
-    controls: (rr) => { rr.front = 'B'; return listed()(); }
+    controls: (rr) => { if (rr.frames) rr.front = 'B'; return Object.assign(listed()(), { window: rr.front }); }
   });
   await r.run();
   assert.ok(!r.prompts[0].includes('CONTROLES'));
@@ -3800,7 +3798,7 @@ test('al actuar, una lista de otra ventana tampoco deja referencias para pulsar'
 test('al actuar, si no se puede saber la ventana activa al comprobar la lista, la lista no se envía', async () => {
   let looks = 0;
   const r = rig({
-    replies: [reply('ok')], controls: () => 'CONTROLES',
+    replies: [reply('ok')], controls: () => ({ text: 'CONTROLES', window: 'V1' }),
     onFocus: () => { looks += 1; if (looks > 1) throw new Error('sin ejecutor'); }
   });
   await r.run();
@@ -3863,14 +3861,14 @@ test('mover el ratón mientras llega el primer paso también pausa una pulsació
 // Pulsar un botón por su nombre: para los frenos es un clic en su centro; lo único distinto es que no mueve el ratón.
 const REF = 'c0123456789ab-1';
 // En las pantallas ficticias de 1000 × 1000 el botón «Guardar» tiene su centro en (300, 400).
-const listed = (ref) => () => ({ text: 'CONTROLES', refs: { [ref || REF]: { x: 300, y: 400, name: 'Guardar' } } });
+const listed = (ref) => () => ({ text: 'CONTROLES', window: 'V1', refs: { [ref || REF]: { x: 300, y: 400, name: 'Guardar' } } });
 const press = (ref, extra) => Object.assign({ t: 'press', ref: ref || REF }, extra);
 const DRY = [{ t: 'click', x: 300, y: 400, button: 'left', count: 1, dry: true }];
 
 test('pulsar pasa primero por el ejecutor, que comprueba el punto sin tocar nada, y solo después se pulsa', async () => {
   const r = rig({ replies: [reply('Guardo', [press()])], controls: listed(), press: true });
   await r.run();
-  assert.deepEqual(r.wants, [{ press: true }]);
+  assert.deepEqual(r.wants, [{ press: false }, { press: true }], 'las referencias que se pulsan son las de la lectura posterior a la captura');
   assert.deepEqual(r.acts, [DRY]);
   assert.deepEqual(r.pressed, [REF]);
   assert.ok(r.order.indexOf('act') < r.order.indexOf('press'));
@@ -3949,7 +3947,7 @@ test('una referencia de otro paso, inventada o sin lector que pulse no vale', as
   assert.match(fresh2.texts('notice').join(' '), /Omití 1 acción no válida/);
   const none = rig({ replies: [reply('Guardo', [press()])], controls: listed() });
   await none.run();
-  assert.deepEqual(none.wants, [{ press: false }]);
+  assert.deepEqual(none.wants, [{ press: false }, { press: false }]);
   assert.deepEqual(none.acts, []);
   const text = rig({ replies: [reply('Guardo', [press()])], controls: () => 'CONTROLES', press: true });
   await text.run();
@@ -3962,7 +3960,7 @@ test('una referencia de otro paso, inventada o sin lector que pulse no vale', as
 test('en «solo guía» no se piden referencias ni se pulsa', async () => {
   const r = rig({ replies: [reply('mira', [press()])], config: { mode: 'guide' }, controls: listed(), press: true });
   await r.run();
-  assert.deepEqual(r.wants, [{ press: false }]);
+  assert.deepEqual(r.wants, [{ press: false }, { press: false }]);
   assert.deepEqual([r.acts, r.pressed], [[], []]);
 });
 
@@ -4180,3 +4178,83 @@ test('después de esa ✕ el modelo deja de oír que seguirá observando', async
   assert.match(r.prompts[1], /seguirás observando con el mismo permiso/);
   assert.doesNotMatch(r.prompts[2], /seguirás observando/);
 });
+
+// --- Revisión independiente del PR 27 (28 dic 2026): cada prueba fallaba sobre ff5ea8f. ---
+test('si se detiene mientras el ejecutor comprueba el punto, el botón no se pulsa', async () => {
+  const r = rig({ replies: [reply('Guardo', [press()])], controls: listed(), press: true, onAct: (rr) => { rr.runner.stop(); return null; } });
+  await r.run();
+  assert.deepEqual(r.acts, [DRY]);
+  assert.deepEqual(r.pressed, []);
+});
+
+test('si se pasa a «Solo guía» mientras el ejecutor comprueba el punto, el botón no se pulsa y la instrucción termina', async () => {
+  const r = rig({
+    replies: [reply('Guardo', [press()], false), reply('NO DEBE LLEGAR')], controls: listed(), press: true,
+    onAct: (rr) => { rr.config = Object.assign({}, rr.config, { mode: 'guide' }); return null; }
+  });
+  await r.run();
+  assert.deepEqual(r.acts, [DRY]);
+  assert.deepEqual(r.pressed, []);
+  assert.equal(r.prompts.length, 1, 'no hay otra consulta');
+  assert.match(r.texts('notice').join(' '), /Pasaste a «Solo guía» antes de que pulsara «Pulsar el botón «Guardar»», así que no lo pulsé/);
+});
+
+test('una pulsación sin confirmar no se repite sobre el mismo punto sin preguntar', async () => {
+  for (const answer of ['deny', 'allow']) {
+    let n = 0;
+    const r = rig({
+      still: true, answers: [answer],
+      replies: [reply('Guardo', [press('c0123456789ab-2')], false), reply('Otra vez', [press('c0123456789ab-4')], false), reply('listo')],
+      controls: () => { n += 1; return { text: 'CONTROLES', window: 'V1', refs: { ['c0123456789ab-' + n]: { x: 300, y: 400, name: 'Guardar' } } }; },
+      press: false
+    });
+    await r.run();
+    assert.deepEqual(r.confirms.map((c) => c.kind), ['action'], answer);
+    assert.equal(r.pressed.length, answer === 'allow' ? 2 : 1, answer);
+  }
+  // Cuando consta que no se pulsó nada, repetirla no pregunta.
+  let n = 0;
+  const sure = rig({
+    still: true, replies: [reply('Guardo', [press('c0123456789ab-2')], false), reply('Otra vez', [press('c0123456789ab-4')], false), reply('listo')],
+    controls: () => { n += 1; return { text: 'CONTROLES', window: 'V1', refs: { ['c0123456789ab-' + n]: { x: 300, y: 400, name: 'Guardar' } } }; },
+    press: 'late'
+  });
+  await sure.run();
+  assert.deepEqual([sure.pressed.length, sure.confirms.length], [2, 0]);
+});
+
+test('el punto de un clic no acompaña a la rueda si la ventana activa ya es otra', async () => {
+  const lone = (r) => { const wheels = r.acts.flat().filter((a) => a.t === 'scroll'); assert.equal(wheels.length, 1); return Object.keys(wheels[0]).sort(); };
+  // El propio clic trajo otra ventana al frente.
+  const after = rig({ replies: [reply('clic', [click(100, 200)], false), reply('rueda', [wheel(-2)])], answers: ['allow', 'allow', 'allow'], onAct: (rr, actions) => { if (actions[0].t === 'click') rr.front = 'W2'; } });
+  await after.run();
+  assert.deepEqual(lone(after), ['dy', 't']);
+  // La ventana cambió entre un paso y el siguiente.
+  const between = rig({ replies: [reply('clic', [click(100, 200)], false), reply('rueda', [wheel(-2)])], answers: ['allow', 'allow', 'allow'], onFocus: (rr) => { if (rr.acts.length >= 1) rr.front = 'W2'; } });
+  await between.run();
+  assert.deepEqual(lone(between), ['dy', 't']);
+  // En la misma ventana sí lo lleva.
+  const same = rig({ replies: [reply('clic', [click(100, 200)], false), reply('rueda', [wheel(-2)])], answers: ['allow', 'allow', 'allow'] });
+  await same.run();
+  assert.deepEqual(lone(same), ['dy', 't', 'x', 'y']);
+});
+
+for (const mode of ['act', 'guide']) {
+  test('la lista se lee antes y después de capturar, y solo vale si las dos lecturas son de la misma ventana, en ' + mode, async () => {
+    const when = [];
+    const r = rig({ config: { mode }, replies: [reply('mira')], controls: (rr) => { when.push(rr.frames); return { text: 'FICHA', window: 'V1' }; } });
+    await r.run();
+    assert.deepEqual(when, [0, 1], 'una lectura antes de la captura y otra después');
+    assert.match(r.prompts[0], /FICHA/);
+    // La ventana activa para el ejecutor es la misma antes y después, pero el lector vio otra ventana tras la captura.
+    const other = rig({ config: { mode }, replies: [reply('mira')], controls: (rr) => ({ text: 'FICHA_B', window: rr.frames ? 'b'.repeat(64) : 'a'.repeat(64) }) });
+    await other.run();
+    assert.equal(other.prompts.length, 1);
+    assert.doesNotMatch(other.prompts[0], /FICHA_B/);
+    // Sin lectura anterior a la captura no hay con qué comparar: no se lee otra vez y no hay lista.
+    const blind = rig({ config: { mode }, replies: [reply('mira')], controls: (rr) => (rr.named.length === 1 ? '' : { text: 'FICHA_B', window: 'V1' }) });
+    await blind.run();
+    assert.equal(blind.named.length, 1);
+    assert.doesNotMatch(blind.prompts[0], /FICHA_B/);
+  });
+}

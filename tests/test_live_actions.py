@@ -850,6 +850,51 @@ class LendTest(unittest.TestCase):
         self.assertEqual(desk.did("mouse"), [])
         self.assertEqual(desk.pointer, (40, 50))
 
+    # Independent review of PR 27: the wait for the button is long enough for the person to change windows.
+    def test_a_window_that_changes_while_waiting_for_the_button_gets_nothing(self):
+        other = (FRONT[0] + 1, FRONT[1] + 1)
+        for action in (click(300, 400), {"t": "scroll", "dy": -2, "x": 300, "y": 400}):
+            for change in ("front", "on"):
+                with self.subTest(action=action["t"], change=change):
+                    class Late(Hand):
+                        def sleep(self, seconds):
+                            super().sleep(seconds)
+                            if seconds == 0.05 and not self.held:
+                                setattr(self, change, other if change == "front" else (5, 9))
+
+                    desk = Late(held=[True, True], pointer=(40, 50))
+                    with self.assertRaises(la.Refused) as stop:
+                        run({"actions": [action], "screen": SOLO, "lend": True, "own": 9}, desk)
+                    # the wheel does not ask what is under its point unless it could be AirPilot's own window
+                    self.assertEqual((stop.exception.code, stop.exception.done), ("focus" if change == "front" else "own", 0))
+                    self.assertEqual(desk.did("mouse", "move"), [])
+                    self.assertEqual(desk.pointer, (40, 50))
+
+    def test_after_a_wait_with_the_same_window_the_click_is_made_and_without_a_wait_nothing_is_asked_twice(self):
+        waited = Hand(held=[True], pointer=(40, 50))
+        run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, waited)
+        self.assertEqual(len(waited.did("mouse")), 2)
+        straight = Hand(pointer=(40, 50))
+        run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, straight)
+        # one look before the action and one for the answer; the wait adds exactly one more
+        self.assertEqual((len(straight.did("foreground")), len(waited.did("foreground"))), (2, 3))
+
+    def test_a_delicate_window_that_comes_under_the_point_during_the_wait_still_waits_for_review(self):
+        bank = (901, 91)
+
+        class Late(Hand):
+            def sleep(self, seconds):
+                super().sleep(seconds)
+                if seconds == 0.05 and not self.held:
+                    self.on = bank
+
+        desk = Late(held=[True], pointer=(40, 50))
+        desk.apps[bank] = ("KeePassXC.exe", "Passwords")
+        with self.assertRaises(la.Refused) as stop:
+            run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)
+        self.assertEqual(stop.exception.code, "review")
+        self.assertEqual(desk.did("mouse", "move"), [])
+
     def test_a_hand_that_moved_before_the_click_is_put_back_on_the_point_first(self):
         desk = Hand(drift=(la.CLICK_REST, 7, -3), pointer=(40, 50))
         run({"actions": [click(300, 400)], "screen": SOLO, "lend": True}, desk)

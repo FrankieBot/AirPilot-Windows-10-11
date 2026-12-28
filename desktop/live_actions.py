@@ -445,17 +445,23 @@ def _held(desk):
     return bool(pressing()) if pressing else False
 
 
-def _borrow(desk, rect, x, y, act, rest):
+def _borrow(desk, rect, x, y, act, rest, again=None):
     """Toma el puntero, hace `act` en el punto (una sola vez, justo tras la última comprobación) y lo devuelve.
 
     Nunca actúa en mitad de un arrastre de la persona. Al devolverlo le suma lo que la mano lo movió mientras tanto.
+    Si hubo que esperar a que soltara el botón, `again` vuelve a comprobar la ventana activa y la que hay bajo el
+    punto antes de tocar nada: mientras esperaba, la persona pudo cambiar de ventana.
     """
+    waited = False
     for _ in range(HELD_TRIES):
         if not _held(desk):
             break
+        waited = True
         desk.sleep(0.05)
     else:
         raise ValueError(HAND)
+    if waited and again:
+        again()
     home = desk.cursor()
     _place(desk, rect, x, y)
     try:
@@ -525,7 +531,7 @@ def _clicks(desk, a):
         desk.sleep(0.06)
 
 
-def perform(desk, a, rect, lend=False):
+def perform(desk, a, rect, lend=False, again=None):
     t = a["t"]
     if t == "move":
         _place(desk, rect, a["x"], a["y"])
@@ -533,13 +539,13 @@ def perform(desk, a, rect, lend=False):
         if a["dry"]:
             return
         if lend:
-            _borrow(desk, rect, a["x"], a["y"], lambda: _clicks(desk, a), CLICK_REST)
+            _borrow(desk, rect, a["x"], a["y"], lambda: _clicks(desk, a), CLICK_REST, again)
             return
         _place(desk, rect, a["x"], a["y"])
         desk.sleep(0.05)
         _clicks(desk, a)
     elif t == "scroll" and lend and "x" in a:
-        _borrow(desk, rect, a["x"], a["y"], lambda: _mouse(desk, WHEEL, a["dy"] * WHEEL_DELTA), WHEEL_REST)
+        _borrow(desk, rect, a["x"], a["y"], lambda: _mouse(desk, WHEEL, a["dy"] * WHEEL_DELTA), WHEEL_REST, again)
     elif t == "type":
         _type_text(desk, a["text"])
     elif t == "key":
@@ -586,16 +592,21 @@ def run(data, desk):
         if any("x" in a and not inside(rect, a["x"], a["y"]) for a in plan):
             raise ValueError(OUTSIDE)
     acted = False
+
+    def vet(a, done):
+        active = guard(desk, a, expect, own, done)
+        hit = reach(desk, a, own, done)
+        if not reviewed:
+            review(desk, a, active, hit, done)
+
     for done, a in enumerate(plan):
         if a["t"] != "wait":
             if acted:
                 desk.sleep(SETTLE)  # la acción anterior pudo abrir o cerrar una ventana
-            active = guard(desk, a, expect, own, done)
-            hit = reach(desk, a, own, done)
-            if not reviewed:
-                review(desk, a, active, hit, done)
+            vet(a, done)
             acted = True
-        perform(desk, a, rect, lend)
+        # Con el puntero prestado puede haber una espera a que la persona suelte el botón: tras ella se comprueba otra vez.
+        perform(desk, a, rect, lend, lambda a=a, done=done: vet(a, done))
     if not touches:
         return {"count": len(plan), "focus": None}
     desk.sleep(SETTLE)

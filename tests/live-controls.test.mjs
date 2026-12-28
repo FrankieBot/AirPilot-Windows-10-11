@@ -153,6 +153,11 @@ test('un nombre que parece un secreto, una dirección o un código no pasa', () 
   assert.equal(controls.cleanName('  Dos   espacios  '), 'Dos espacios');
   for (const name of ['ana@correo.com', 'https://sitio.pr/x', 'www.sitio.pr', 'Copy password', 'Mostrar contraseña', 'API key', 'sk-abc', 'ghp_abcdef', 'Bearer abc', 'Código 123 456', 'abcdefghijklmnopqrstuvwxyz0123', 'con\u0000control', 'con\u200boculto', 'x'.repeat(97), '', '   ', 42, null])
     assert.equal(controls.cleanName(name), '', String(name));
+  // Revisión del PR 27: un código corto tampoco pasa, venga con su palabra o solo.
+  for (const name of ['PIN=1234', 'PIN 1234', 'Tu PIN es 4821', 'Código 4821', 'codigo: 48-21', 'CVV 123', 'CVC: 987', 'Code 5521', '1234', '48 21', '#4821', '12.345'])
+    assert.equal(controls.cleanName(name), '', name);
+  for (const name of ['Código postal', 'Cambiar PIN', 'Ver código', 'Paso 2', 'Windows 11', 'Página 12', 'Guardar (2)', '7', '100 %'])
+    assert.ok(controls.cleanName(name), name);
 });
 
 test('pasa de píxeles de pantalla a 0..1000 de la captura, también en una pantalla a la izquierda', () => {
