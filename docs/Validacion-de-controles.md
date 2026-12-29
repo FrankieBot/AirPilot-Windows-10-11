@@ -71,3 +71,24 @@ Este último caso no requiere volver a A. Se reprodujo en cinco repeticiones por
 3. En `summary`, reducir `readyWithoutGoal` sin ocultar `reviewDespiteGoal`. No se acepta una mejora basada en mandar todo a revisión. Conservar la prueba sin cambio visual y estado positivo.
 4. Comparar en Windows 10 y 11 con ventanas de prueba, permisos y escalas equivalentes. Registrar aciertos, errores, acciones repetidas, intervenciones, consultas y tiempos p50/p95. Separar simulación, control real y proveedor real. Un resultado ausente queda sin verificar.
 5. Para tareas de varios pasos, medir el resultado final por un dato observable. Ejemplo de aceptación con una cotización ficticia tras interrumpir y reanudar la tarea. Debe quedar una sola visita guardada en el borrador y cero envíos.
+
+## Ensayo de cotización con reordenamiento e interrupción
+
+[Opensky v0.9.20](https://github.com/saadkamal/opensky/releases/tag/v0.9.20) describe el caso de botones idénticos en una lista que cambia. [Freefall v0.4.0](https://github.com/walidboulanouar/freefall/releases/tag/v0.4.0) comprueba el estado de la tarea después de actuar. Su [prueba de lista](https://github.com/walidboulanouar/freefall/blob/e2644207c196d70f737a4a4260e30a34baefe470/tests/test_task_list.py) cubre la omisión de elementos ya marcados. Esas referencias motivan dos pruebas propias con un borrador de cotización ficticio.
+
+Desde la raíz, con Node 20 o superior y con la red desconectada:
+
+```sh
+node --test scripts/control-outcomes/quote-resume.test.cjs
+```
+
+Se usó el bucle de Live en Linux con dobles para la pantalla, el proveedor y la entrada. El borrador ficticio registra sus líneas y sus envíos de forma independiente. Se repitieron los cuatro casos en la base de este PR y en [6b93e00 del #27](https://github.com/FrankieBot/AirPilot-Windows-10-11/commit/6b93e00450c8b5fbd9a7370ef632074928ec1e44), con el mismo resultado.
+
+| Caso | Resultado simulado | Criterio |
+| --- | --- | --- |
+| Fila estable | Quedó una visita con un solo clic. | Conservar este caso. |
+| Las filas se intercambian durante la consulta | La zona de «Añadir» quedó igual. Se registró un clic en la fila de material y ninguna visita. | Cero clics mientras la fila sea incierta. Volver a identificar el destino o pedir revisión. |
+| Interrupción después del clic, con un plan que lee el borrador | Quedó una visita con un solo clic. | Conservar este caso. |
+| Misma interrupción, con un plan que propone el clic otra vez | Quedaron dos visitas. | Si la visita ya consta en el borrador, admitir cero clics adicionales. Si su estado es incierto, pedir revisión. |
+
+Los cuatro casos mantuvieron la misma ventana y registraron cero envíos. Los escenarios de reanudación tuvieron una intervención simulada y dos consultas cada uno. Las dos comprobaciones pendientes están rotuladas `TODO` para que el resultado de la prueba muestre en qué falla el producto. Las dos pruebas de control pasaron. El ensayo usa planes prefijados y no mide latencia, calidad del proveedor ni comportamiento nativo de Windows.
