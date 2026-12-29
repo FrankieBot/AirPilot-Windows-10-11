@@ -728,6 +728,59 @@ Fallos provocados a propósito en las líneas de este cambio: 92 (85 en `lib/liv
 - **Hay más tarjetas.** Cada acción que forma o continúa un dato oculto pregunta: un PIN tecla a tecla da una tarjeta por tecla. Una palabra escrita detrás de una etiqueta pregunta sin enseñarse aunque no sea su valor, también si la etiqueta se escribió mucho antes o ya se envió con su Enter.
 - **Con una respuesta que no se entiende, la instrucción termina.** No consta que el ejecutor de Windows dé ninguna: las pruebas la fuerzan con un ejecutor de mentira.
 
+## AirPilot Live · la orden de detener con un dictado en curso y la pregunta de observar tras un bloqueo (28 de diciembre de 2026)
+
+Después de una segunda revisión independiente del código, este cambio añade dos reglas. La primera completa la regla 4 del apartado «permiso de la observación y dictado al detener»; la segunda, la regla 9 del apartado «paneles, observación continua e instrucciones que se suman». No añade funciones.
+
+Reglas que fijan las pruebas:
+
+1. **La orden de detener corta también el dictado.** «detente» y las demás frases de detener, escritas o dictadas, solas o detrás de «pantalla N», cierran el programa que escucha en cuanto Live las reconoce, sin esperar a que la instrucción en marcha suelte el equipo. La frase que ese dictado alcance a entregar después no se escribe en la casilla ni se envía. Para eso, la ventana espera la respuesta a todo lo que se envió mientras se escuchaba y solo después usa la frase dictada. «borra las marcas», «solo guía» y «pantalla N» sin más no cortan el dictado, y lo que se escribe sin detener tampoco lo descarta: la frase se envía después, en su orden.
+2. **Un bloqueo con la pregunta de observar delante deja sin efecto esa respuesta.** Si el equipo se bloquea o se suspende mientras la tarjeta que pide permiso para observar está en pantalla, un sí a esa tarjeta no vale: Live lo avisa y pregunta otra vez antes de empezar a mirar, las veces que haga falta. Un no se respeta sin volver a preguntar.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **896 pruebas de JavaScript** (889 anteriores y 7 nuevas) y **207 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Bucle de Live | 361 (antes 359) | La orden de detener avisa en el acto a quien aloja el bucle, con una instrucción en marcha y sin ella, con cortesía y detrás de «pantalla N»; las demás órdenes locales, una instrucción corriente y Detener no lo hacen. Un bloqueo con la pregunta de observar delante: sí y después no, sí dos veces, no desde el principio y sin bloqueo. Modelo, pantalla, reloj y ejecutor simulados. |
+| Cableado del proceso principal | 72 (antes 70) | La orden de detener escrita cierra el programa que escucha y descarta la frase que entregue después; «borra las marcas» y «solo guía» no lo cierran; con una instrucción en marcha lo cierra antes de que esta suelte el equipo. Electron y PowerShell de mentira. |
+| Contrato de páginas | 52 (antes 49) | Con un dictado y un bucle que contestan cuando la prueba lo decide: la frase que llega después de escribir la orden de detener no se escribe ni se envía, llegue antes o después que la respuesta del bucle, clara o dudosa; espera la respuesta a todo lo enviado mientras se escuchaba; lo escrito sin detener no la descarta. Sin navegador real. |
+
+Fallos provocados a propósito en las líneas de este cambio: 20 (10 en el bucle, 8 en la ventana y 2 en el proceso principal). Las pruebas detectan 19. El otro no cambia lo que hace el programa: repite una parada que el bucle ya hizo. Los 37 del apartado anterior se repitieron sobre este código y se detectan todos.
+
+**Lo que no cubre.**
+
+- **Nada de esto ha corrido en Windows ni dentro de Electron.** Tampoco se ha comprobado en un equipo en qué casos una tarjeta de Live sigue en pantalla después de un bloqueo o una suspensión: la regla 2 vale para cuando ocurra.
+- **Un dictado pedido después de enviar la orden de detener y antes de que Live la conteste se descarta con ella.** Se deja así: ante la duda, no se envía.
+- La frase dictada espera lo mismo que una instrucción escrita: a que lo anterior suelte el equipo y Live conteste lo último que se le envió.
+
+## AirPilot Live · Enter con otras teclas y el valor junto a su etiqueta (28 de diciembre de 2026)
+
+Después de la misma segunda revisión independiente, este cambio precisa las reglas 1, 2, 4 y 6 del apartado «lo pendiente por ventana, datos que llegan por partes y respuesta del ejecutor». Cambia `lib/live_policy.js`. El bucle y el ejecutor no cambian: el nombre con el que una acción sale en la tarjeta, en la actividad y en lo que se le cuenta al modelo lo dan estas reglas. No añade funciones.
+
+Reglas que fijan las pruebas:
+
+1. **Solo el Enter sin otra tecla da lo pendiente por enviado.** Enter con Shift, Ctrl, Alt o la tecla Windows pide permiso como un Enter, con lo pendiente en la tarjeta. Cuando llega no borra lo pendiente de su ventana, porque según el programa puede enviar, insertar un salto de línea o hacer otra cosa: el Enter siguiente vuelve a preguntar. Para revisar lo que se escriba después sigue contando como un salto de línea, igual que un Enter: da por terminado un dato oculto, y la etiqueta que quedó delante sigue anunciando su valor. Lo borran, como hasta ahora, el Enter sin más y los Enter de un texto de varias líneas. Ctrl+M y Ctrl+J siguen sin borrarlo.
+2. **Un valor junto a su etiqueta cuenta desde su primer carácter.** Detrás de una etiqueta con dos puntos o signo igual, como «pin=» o «clave:», lo primero que se escribe ya es parte del dato, llegue en la misma acción o en otra, en la misma línea o en la siguiente: pide permiso, no se enseña y lo que sigue pegado lo continúa.
+3. **Sin dos puntos ni signo igual, cuenta una palabra con alguna cifra.** Una etiqueta seguida de un espacio o de un salto de línea y de una palabra que lleva al menos una cifra forma un dato que se trata igual, desde la etiqueta: pide permiso y no se enseña, llegue con la etiqueta, en otra acción o tecla a tecla. Una etiqueta seguida de palabras sin cifras, como «contraseña incorrecta» o «token de acceso», sigue siendo texto corriente.
+4. **Un Tab justo detrás de una etiqueta cuenta como un espacio.** Cuando un Tab llega con una de esas etiquetas como lo último escrito en la ventana, la separa de lo que se escriba después. Así, la etiqueta en una casilla y, en la siguiente, una palabra con alguna cifra forman el mismo dato: esa palabra pide permiso y no se enseña, llegue de una vez o tecla a tecla. Una palabra sin cifras sigue siendo texto corriente. En cualquier otro sitio un Tab no cambia lo que se revisa junto: lo escrito antes y después se sigue revisando seguido, como hasta ahora, y así se reconoce al completarse, por ejemplo, un número de tarjeta repartido en cuatro casillas.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **910 pruebas de JavaScript** (896 anteriores y 14 nuevas) y **207 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Reglas de Live | 130 (antes 121) | Lógica pura. Seis combinaciones de Enter con Shift, Ctrl, Alt y la tecla Windows: piden permiso con lo pendiente y, al llegar, no lo borran; entre una etiqueta y su valor cuentan como un salto de línea, terminan un dato oculto y no cambian el texto corriente. El valor de uno y dos caracteres junto a su etiqueta, en la misma acción, en otra y en la línea siguiente. La etiqueta y, tras un espacio o un salto de línea, una palabra con cifras: de una vez, en trozos y tecla a tecla, también con cifras de ancho completo. Las etiquetas seguidas de palabras sin cifras siguen pasando sin tarjeta, de una vez o en trozos. Tab justo detrás de una etiqueta, también con Shift y dos veces seguidas: la palabra con cifras de la casilla siguiente pide permiso y no se enseña, de una vez o tecla a tecla, y una palabra sin cifras pasa sin tarjeta; un número de tarjeta en cuatro casillas y una clave larga en dos se siguen ocultando enteros al completarse. |
+| Bucle de Live | 366 (antes 361) | Con un ejecutor de mentira: Shift+Enter y un atajo con la tecla Windows que lleva Enter, permitidos, y el Enter de después, que vuelve a preguntar con el mismo texto; el valor que empieza junto a su etiqueta y sigue en otra acción, el que llega tras un espacio, aparte, tecla a tecla o con su etiqueta, el que llega en la línea siguiente tras Shift+Enter y el que llega en la casilla siguiente tras un Tab: no aparecen en la tarjeta, en la actividad ni en la consulta siguiente. Modelo, pantalla, reloj y ventanas simulados. |
+
+Fallos provocados a propósito en las líneas de este cambio: 38, todos en `lib/live_policy.js`: 25 en las tres primeras reglas y 13 en la del Tab. Las pruebas detectan 37. El otro cambia por un salto de línea el espacio que deja el Tab, y las reglas tratan igual cualquier espacio en blanco: no cambia lo que hace el programa. De los 92 del apartado «lo pendiente por ventana, datos que llegan por partes y respuesta del ejecutor», 75 se repitieron tal cual sobre este código y se detectan todos. Los otros 17 alteraban líneas que este cambio retira o reescribe: 3 se rehicieron sobre las líneas nuevas y están entre los 38, y los otros 14 no tienen equivalente en el código nuevo. De los 132 del apartado «lo escrito y pendiente de Enter», 127 se repitieron tal cual y 5 se expresaron de nuevo sobre las líneas que cambiaron: se detectan los 132.
+
+**Lo que no cubre.**
+
+- **Simulado.** Nada de esto ha corrido en Windows, dentro de Electron ni con un modelo real.
+- **Tras una combinación con Enter, lo escrito sigue pendiente.** Si esa combinación sí envió el texto, Live no lo sabe: el Enter siguiente en esa ventana pregunta y enseña un texto que quizá ya se envió. Lo pendiente se borra con el siguiente Enter sin más que llegue a esa ventana.
+- **La forma de un dato sigue siendo una heurística.** Sin dos puntos ni signo igual, cuenta como valor solo una palabra con alguna cifra; lo demás pasa como texto.
+- **La revisión sigue actuando desde la acción en la que lo escrito toma forma de dato.** Con dos puntos o signo igual, esa acción es ahora la primera del valor; sin ellos, la que completa esa forma.
+- **Hay más tarjetas.** Detrás de una etiqueta con dos puntos o signo igual pregunta también una palabra de una o dos letras, aunque no sea su valor. Una frase corriente con una etiqueta seguida de una palabra con cifras pregunta sin enseñarse, y también una tabla con una de esas etiquetas en una casilla y un número en la siguiente.
+
 ## AirPilot Live · seis fallos de la revisión independiente del PR 27 (28 de diciembre de 2026)
 
 Una revisión independiente del commit `ff5ea8f` señaló seis fallos en los portes de Opensky. Cada uno se reprodujo primero con una prueba que fallaba y después se corrigió. Antes se trajo a la rama la base corregida (`23c0bf1`: lo pendiente por ventana y la respuesta estricta del ejecutor), conservando lo de las dos ramas.
@@ -800,6 +853,21 @@ Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1040 
 - En modo guía no hay ejecutor que confirme la ventana activa: si la persona cambia de ventana y vuelve entre las dos lecturas, la lista se acepta.
 - Entre la última comprobación del ejecutor y el clic queda un instante que ninguna comprobación desde fuera puede cerrar.
 - Los tres hallazgos sobre la unión con el PR 26 (orden de `chosen()`, comprobación antes de pulsar y el nombre `same` frente a `valid` en `observe()`) pertenecen a esa unión y no cambian esta rama.
+
+## AirPilot Live · el PR 27 al día con su base corregida (29 de diciembre de 2026)
+
+La rama de los controles por nombre y la escucha recibe la base corregida (`c797265`: la orden de detener con un dictado en curso, la pregunta de observar tras un bloqueo, los datos que se escriben por partes y el Tab detrás de una etiqueta). El único choque fue este documento. Un cambio propio de la juntura:
+
+1. **La orden de detener apaga también la escucha de corrido.** «detente» y las demás frases de detener, escritas o dictadas, apagan la escucha y retiran el permiso del micrófono, igual que ■ y Esc. Antes solo callaban el dictado de una frase.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Reglas de Live | 131 (130 de la base y 1 de esta rama) | Las de las dos ramas, sin cambios. |
+| Bucle de Live | 402 (395 de esta rama y 7 de la base) | Las de las dos ramas, sin cambios. |
+| Cableado del proceso principal | 85 (82 de esta rama, 2 de la base y 1 nueva) | La orden de detener escrita, sola o detrás de «pantalla N», apaga la escucha, retira el permiso del micrófono y los bloques de sonido posteriores no llegan al motor. |
+| Contrato de páginas | 74 (71 de esta rama y 3 de la base) | Las de las dos ramas, sin cambios. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1062 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. La prueba nueva fallaba antes del cambio. Nada de esto corrió en Windows ni dentro de Electron.
 
 ## Diseño y límites de confianza
 
