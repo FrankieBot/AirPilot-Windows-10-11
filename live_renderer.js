@@ -9,6 +9,7 @@ let question = null; // pregunta de permiso que está en pantalla
 let countdown = null;
 let stored = null; // los últimos ajustes que el proceso principal confirmó
 let halts = 0; // veces que la persona detuvo desde esta ventana: un dictado pedido antes ya no escribe ni envía nada
+let asking = Promise.resolve(); // la respuesta del bucle a lo último que se le envió desde esta ventana
 
 function addLine(kind, text) {
   const div = document.createElement('div');
@@ -133,6 +134,15 @@ window.liveApi.onEvent((ev) => {
   else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; refreshUsage(); }
 });
 
+/**
+ * Anota la respuesta que se espera del bucle a lo que se le envía. La orden de detener escrita cuenta como ■ para un
+ * dictado pedido antes: su frase espera esa respuesta, llega tarde y no se usa.
+ */
+function track(reply) {
+  asking = reply.then((res) => { if (res && res.order === 'stop') halts += 1; }, () => {});
+  return reply;
+}
+
 /** Detener desde esta ventana. La frase de un dictado que aún estuviera escuchando llega tarde y no se usa. */
 function halt() {
   halts += 1;
@@ -146,7 +156,7 @@ async function send(from) {
   input.value = '';
   setBusy(true);
   addLine('you', text);
-  const res = await window.liveApi.start(text, from);
+  const res = await track(window.liveApi.start(text, from));
   if (res && !res.ok) {
     addLine('error', res.error || 'No se pudo iniciar.');
     setBusy(Boolean(res.running)); // una frase dictada que no se envió no detiene lo que estuviera en marcha
@@ -190,6 +200,8 @@ $('#voice').addEventListener('click', async () => {
   button.disabled = true;
   try {
     const res = await window.liveApi.voice();
+    // Lo que se envió mientras escuchaba se contesta antes de usar la frase: pudo ser la orden de detener.
+    for (let last = null; last !== asking;) { last = asking; await last; }
     // Detenido mientras escuchaba, desde esta ventana o con la tecla Esc de cualquier otra: no es un fallo que anunciar.
     if (asked !== halts || (res && res.code === 'stopped')) {
       if (!busy) statusEl.textContent = 'Detenido';

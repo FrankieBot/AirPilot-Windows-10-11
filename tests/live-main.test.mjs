@@ -610,6 +610,40 @@ test('la tecla Esc que detiene a AirPilot también corta el dictado que estuvier
   assert.equal(r.lastEvent(), 'stopped');
 });
 
+test('la orden de detener escrita corta también el dictado que estuviera escuchando; las demás órdenes locales no', async (t) => {
+  const r = boot(t);
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  assert.deepEqual(await r.invoke('live:start', 'detente'), { ok: true, handled: true, order: 'stop' });
+  // El reconocedor aún alcanza a contestar con una frase clara: ya no cuenta.
+  r.ps[0].finish(JSON.stringify({ ok: true, text: 'PRUEBA', confidence: 0.99, language: 'es-ES' }) + '\n');
+  assert.deepEqual(await heard, { ok: false, code: 'stopped', error: 'Detuviste el dictado.' });
+  assert.equal(r.ps[0].child.killed, true);
+  // Borrar las marcas o pasar a «solo guía» no detienen nada: el dictado sigue escuchando y entrega su frase.
+  const again = r.invoke('live:voice');
+  await r.until('el segundo dictado', () => r.ps.length === 2);
+  for (const said of ['borra las marcas', 'solo guía']) assert.equal((await r.invoke('live:start', said)).handled, true, said);
+  assert.notEqual(r.ps[1].child.killed, true);
+  r.ps[1].finish(JSON.stringify({ ok: true, text: 'abre el bloc de notas', confidence: 0.93, language: 'es-ES' }) + '\n');
+  const said = await again;
+  assert.equal(typeof said.from, 'string'); // a quién iba al empezar a dictar
+  assert.deepEqual(said, { ok: true, text: 'abre el bloc de notas', language: 'es-ES', review: false, from: said.from });
+});
+
+test('con una instrucción en marcha, la orden de detener corta el dictado sin esperar a que lo anterior suelte el equipo', async (t) => {
+  const r = boot(t, { replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])] });
+  assert.deepEqual(await r.invoke('live:start', 'abre ejecutar'), { ok: true });
+  await r.asked();
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  const order = r.invoke('live:start', 'detente');
+  assert.equal(r.ps[0].child.killed, true); // al reconocer la orden, antes de que tenga respuesta
+  assert.equal((await heard).code, 'stopped');
+  assert.equal((await order).order, 'stop'); // la orden contesta cuando la instrucción ya soltó el equipo
+  assert.equal(r.events('stopped').length, 1);
+  assert.equal(r.acts().length, 0);
+});
+
 test('cerrar la ventana de Live corta también el dictado que estuviera escuchando', async (t) => {
   const r = boot(t);
   const heard = r.invoke('live:voice');

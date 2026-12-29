@@ -65,6 +65,7 @@ function rig(options = {}) {
     screens: () => screens.list(r.displays, r.displays.length ? r.displays[0].id : 0),
     pickScreen: (claim) => { r.picked.push(claim); r.config = Object.assign({}, r.config, { screen: claim }); },
     setMode: (mode) => { r.modes.push(mode); r.config = Object.assign({}, r.config, { mode: mode }); },
+    silence: () => { r.silenced = (r.silenced || 0) + 1; },
     place: (target) => { r.placed.push(target.number); return options.place === undefined ? undefined : options.place; },
     capture: async (target) => {
       if (options.onCapture) await options.onCapture(r, target);
@@ -1727,6 +1728,31 @@ test('«detente» corta la instrucción en marcha y no abre otra consulta', asyn
   assert.equal(r.last(), 'notice'); // el aviso llega después de que la instrucción soltó el equipo
 });
 
+const silenced = (r) => r.silenced || 0; // veces que el bucle le pidió a quien lo aloja que calle lo suyo
+
+test('la orden de detener se lo dice en el acto a quien aloja el bucle, para que calle lo suyo; nada más lo hace', async () => {
+  const gate = pending();
+  const r = rig({ replies: [reply('Tarde', [click(1, 1)]), reply('x')], onAsk: gate.onAsk });
+  await r.runner.start('haz algo');
+  await gate.reached();
+  assert.equal(silenced(r), 0);
+  const order = r.runner.start('detente');
+  assert.equal(silenced(r), 1); // sin esperar a que la instrucción en marcha suelte el equipo
+  gate.release();
+  await order;
+  await r.runner.idle();
+  assert.equal(silenced(r), 1);
+
+  const idle = rig({ displays: TRIO, config: { screen: said(3) }, replies: [reply('x')] });
+  await idle.run('Detente, por favor'); // sin nada en marcha también
+  await idle.run('pantalla 2, detente');
+  assert.equal(silenced(idle), 2);
+  for (const other of ['borra las marcas', 'solo guía', 'pantalla 1', 'haz algo']) await idle.run(other);
+  idle.runner.stop(); // a Detener lo llama quien aloja el bucle, que ya calla lo suyo
+  assert.equal(silenced(idle), 2);
+  assert.equal(idle.prompts.length, 1); // la instrucción corriente sí llegó al modelo
+});
+
 test('«borra las marcas» quita lo que AirPilot dibujó sin capturar ni consultar', async () => {
   const r = rig({ config: { mode: 'guide' }, replies: [reply('Aquí', [{ t: 'annotate', shape: 'circle', x: 10, y: 10 }])] });
   await r.run('señala el botón');
@@ -2545,6 +2571,48 @@ test('bloquear el equipo no cambia nada en una instrucción que no está observa
   assert.equal(answer, false);
   assert.equal(r.acts.length, 1);
   assert.deepEqual(ending(r), { type: 'done', outcome: 'complete' });
+});
+
+// El equipo se bloquea o se suspende con la tarjeta número `which` delante; después llega la respuesta que toque.
+const lockedAt = (which, answers) => {
+  let cards = 0;
+  return (rr) => { cards += 1; if (cards === which) rr.runner.freeze(); return answers[cards - 1] || 'deny'; };
+};
+const asksAgain = (r) => r.texts('notice').filter((text) => /^El equipo se bloqueó o se suspendió con la pregunta/.test(text)).length;
+
+test('un bloqueo del equipo con la pregunta de observar delante deja sin efecto ese sí: se pregunta otra vez', async () => {
+  // El sí llega después del bloqueo y la tarjeta era de antes. Sin un segundo sí no se mira nada.
+  const denied = watcher({ replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })])], onConfirm: lockedAt(1, ['allow', 'deny']) });
+  await denied.run('comenta el video');
+  assert.deepEqual(denied.confirms.map((c) => c.kind), ['watch', 'watch']);
+  assert.deepEqual([denied.frames, denied.prompts.length], [1, 1]);
+  assert.equal(denied.panels.every((view) => view.watch === null), true);
+  assert.equal(asksAgain(denied), 1);
+  assert.deepEqual(shown(denied), ['criterio=Uno']); // lo que ya hizo la instrucción se queda
+  // Con un sí que llega ya sin bloqueo de por medio, observa como siempre.
+  const allowed = watcher({ replies: [keep('Listo'), over()], onConfirm: lockedAt(1, ['allow', 'allow']) });
+  await allowed.run('comenta el video');
+  assert.deepEqual(allowed.confirms.map((c) => c.kind), ['watch', 'watch']);
+  assert.deepEqual([allowed.frames, allowed.prompts.length], [2, 2]);
+  assert.equal(asksAgain(allowed), 1);
+  // Un no se respeta sin más, haya habido bloqueo o no; y sin bloqueo, el primer sí basta.
+  const refused = watcher({ replies: [keep('Listo')], onConfirm: lockedAt(1, ['deny']) });
+  await refused.run('comenta el video');
+  assert.equal(refused.confirms.length, 1);
+  assert.deepEqual([refused.frames, refused.prompts.length, asksAgain(refused)], [1, 1, 0]);
+  const calm = watcher({ replies: [keep('Listo'), over()], onConfirm: lockedAt(0, ['allow']) });
+  await calm.run('comenta el video');
+  assert.deepEqual([calm.confirms.length, calm.frames, calm.prompts.length, asksAgain(calm)], [1, 2, 2, 0]);
+});
+
+test('si con esa pregunta delante también se cambió de proveedor o de modelo, no se pregunta otra vez: se dice que no se observa', async () => {
+  for (const change of [{ provider: 'ollama' }, { model: 'otro' }]) {
+    const once = lockedAt(1, ['allow', 'allow']);
+    const r = watcher({ replies: [keep('Listo')], onConfirm: (rr) => { const said = once(rr); rr.config = Object.assign({}, rr.config, change); return said; } });
+    await r.run('comenta el video');
+    assert.deepEqual([r.confirms.length, r.frames, r.prompts.length, asksAgain(r)], [1, 1, 1, 0], JSON.stringify(change));
+    assert.equal(r.texts('notice').filter((text) => /no me quedo mirando/.test(text)).length, 1);
+  }
 });
 
 test('no observa si los pasos no terminaron bien', async () => {

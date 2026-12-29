@@ -1267,6 +1267,80 @@ test('entre Claude y ChatGPT el modelo escrito se conserva, como antes', async (
   assert.equal(r.part('model').value, STORED.model);
 });
 
+/** Deja sin contestar lo próximo que se envíe, hasta que la prueba dé la respuesta del bucle. */
+function replying(r) {
+  let answer;
+  r.answer = new Promise((resolve) => { answer = resolve; });
+  return (reply) => { r.answer = undefined; answer(reply); };
+}
+const typing = (r, text) => { r.part('instruction').value = text; r.part('send').fire('click'); };
+const STOPPED = { ok: true, handled: true, order: 'stop' }; // lo que el bucle contesta a la orden de detener
+
+test('una frase dictada que llega después de escribir la orden de detener tampoco arranca nada', async () => {
+  for (const late of [false, true]) { // la respuesta del bucle a la orden llega antes que la frase, o después
+    for (const review of [false, true]) {
+      const label = (late ? 'la frase llega antes que la respuesta a la orden' : 'la frase llega después de la respuesta') + (review ? ', frase dudosa' : ', frase clara');
+      const heard = hearing();
+      const r = await stageWindow({ voice: heard.voice });
+      r.part('voice').fire('click');
+      await settle();
+      const reply = replying(r);
+      typing(r, 'detente');
+      await settle();
+      if (!late) { reply(STOPPED); await settle(); }
+      heard.answer(Object.assign({}, CLEAR_PHRASE, { review: review }));
+      await settle();
+      if (late) { reply(STOPPED); await settle(); }
+      assert.deepEqual(r.calls, ['start:detente'], label);
+      assert.equal(r.part('instruction').value, '', label);
+      assert.deepEqual(failures(r), [], label);
+      assert.equal(r.part('status').textContent, 'Detenido', label);
+      assert.equal(r.part('voice').disabled, false, label);
+    }
+  }
+});
+
+test('la frase dictada espera la respuesta a todo lo que se envió mientras se escuchaba, no solo a lo primero', async () => {
+  const heard = hearing();
+  const r = await stageWindow({ voice: heard.voice });
+  r.part('voice').fire('click');
+  await settle();
+  const first = replying(r);
+  typing(r, 'abre el bloc de notas');
+  await settle();
+  heard.answer(CLEAR_PHRASE); // la frase llega con esa instrucción aún sin contestar
+  await settle();
+  const second = replying(r);
+  typing(r, 'detente');
+  await settle();
+  first({ ok: true });
+  await settle();
+  assert.deepEqual(r.calls, ['start:abre el bloc de notas', 'start:detente']); // la orden sigue sin respuesta: la frase espera
+  second(STOPPED);
+  await settle();
+  assert.deepEqual(r.calls, ['start:abre el bloc de notas', 'start:detente']);
+  assert.equal(r.part('instruction').value, '');
+  assert.equal(r.part('status').textContent, 'Detenido');
+  assert.equal(r.part('voice').disabled, false);
+});
+
+test('lo que se escribe sin detener no descarta la frase que se estaba dictando: se envía después, en su orden', async () => {
+  for (const [said, answer] of [['abre el bloc de notas', { ok: true }], ['borra las marcas', { ok: true, handled: true, order: 'clear' }]]) {
+    const heard = hearing();
+    const r = await stageWindow({ voice: heard.voice });
+    r.part('voice').fire('click');
+    await settle();
+    const reply = replying(r);
+    typing(r, said);
+    await settle();
+    heard.answer(CLEAR_PHRASE);
+    await settle();
+    reply(answer);
+    await settle();
+    assert.deepEqual(r.calls, ['start:' + said, 'start:PRUEBA'], said);
+  }
+});
+
 test('con una instrucción en marcha, enviar con la casilla vacía detiene, y el dictado que escuchaba tampoco arranca nada', async () => {
   const heard = hearing();
   const r = await stageWindow({ voice: heard.voice });
@@ -1340,6 +1414,21 @@ test('la ventana envía lo dictado con el proveedor de cuando se dictó, y lo es
   await settle();
   assert.deepEqual([other.calls, other.from], [['start:PRUEBA'], undefined]);
   assert.match(bridge, /start: \(instruction, from\) => ipcRenderer\.invoke\('live:start', instruction, from\)/);
+});
+
+test('la frase que esperó la respuesta a lo enviado mientras se escuchaba sale con el proveedor de cuando se dictó', async () => {
+  const heard = hearing();
+  const r = await stageWindow({ voice: heard.voice });
+  r.part('voice').fire('click');
+  const reply = replying(r);
+  typing(r, 'abre el bloc de notas');
+  await settle();
+  heard.answer(Object.assign({}, CLEAR_PHRASE, { from: 'ollama\nm' }));
+  await settle();
+  assert.deepEqual([r.calls, r.from], [['start:abre el bloc de notas'], undefined]);
+  reply({ ok: true });
+  await settle();
+  assert.deepEqual([r.calls.at(-1), r.from], ['start:PRUEBA', 'ollama\nm']);
 });
 
 test('una frase dictada que no se envió vuelve a la casilla, sin pisar lo que se haya escrito, y la ventana sigue ocupada si algo corre', async () => {
