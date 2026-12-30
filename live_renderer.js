@@ -8,7 +8,7 @@ let busy = false;
 let question = null; // pregunta de permiso que está en pantalla
 let countdown = null;
 let halts = 0; // veces que la persona detuvo desde esta ventana: un dictado pedido antes ya no escribe ni envía nada
-let asking = Promise.resolve(); // la respuesta del bucle a lo último que se le envió desde esta ventana
+let heard = null; // la frase dictada que espera revisión en la casilla, con el turno de su dictado
 
 function addLine(kind, text) {
   const div = document.createElement('div');
@@ -114,18 +114,22 @@ window.liveApi.onEvent((ev) => {
   else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; }
 });
 
-/**
- * Anota la respuesta que se espera del bucle a lo que se le envía. La orden de detener escrita cuenta como ■ para un
- * dictado pedido antes: su frase espera esa respuesta, llega tarde y no se usa.
- */
-function track(reply) {
-  asking = reply.then((res) => { if (res && res.order === 'stop') halts += 1; }, () => {});
-  return reply;
+/** La casilla guarda, sin que nadie la haya cambiado, la frase dictada que espera revisión. */
+function waits() {
+  return Boolean(heard && input.value.trim() === heard.text.trim());
 }
 
-/** Detener desde esta ventana. La frase de un dictado que aún estuviera escuchando llega tarde y no se usa. */
+/**
+ * Detener desde esta ventana. La frase de un dictado que aún estuviera escuchando llega tarde y no se usa, y la que
+ * esperaba revisión en la casilla sin tocar se retira, diciendo cuál era.
+ */
 function halt() {
   halts += 1;
+  if (waits()) {
+    addLine('info', 'Retiré de la casilla la frase dictada «' + heard.text + '»: detuviste antes de enviarla.');
+    input.value = '';
+  }
+  heard = null;
   // Detener apaga también la escucha, aquí mismo y sin esperar al proceso principal: el micrófono se suelta ya, un
   // encendido a medias queda anulado y una frase que viniera de camino no arranca nada.
   earTurn += 1;
@@ -134,24 +138,41 @@ function halt() {
   window.liveApi.stop();
 }
 
-/** Envía lo que hay en la casilla. `heard` solo acompaña a una frase de la escucha de corrido: su sesión y su número. */
-async function send(heard) {
-  const from = heard && typeof heard.session === 'number' ? { session: heard.session, phrase: heard.phrase } : undefined; // un clic trae su evento: no cuenta
-  const text = input.value.trim();
-  if (!text) { if (busy) halt(); return; }
-  input.value = '';
+/**
+ * Envía una instrucción a Live. `turn` es el turno del dictado del que salió la frase: con él, Live no la arranca si
+ * después de pedir aquel dictado hubo una parada, la viera o no esta ventana. Lo que escribe la persona no lleva turno.
+ * `phrase` solo acompaña a una frase de la escucha de corrido: su sesión y su número.
+ */
+async function submit(text, turn, phrase) {
   setBusy(true);
   addLine('you', text);
-  const res = await track(window.liveApi.start(text, undefined, from));
-  if (res && !res.ok) {
-    addLine(res.code === 'late' ? 'info' : 'error', res.error || 'No se pudo iniciar.');
-    setBusy(res.code === 'late' ? Boolean(res.running) : false); // una frase oída que no se admitió no detiene lo que estuviera en marcha
+  const res = await window.liveApi.start(text, undefined, phrase, turn);
+  if (res && res.code === 'stopped') {
+    addLine('info', 'No la envié: detuviste después de dictarla.'); // no es un fallo que anunciar
+    setBusy(Boolean(res.running));
+    if (!busy) statusEl.textContent = 'Detenido';
+  } else if (res && res.code === 'late') {
+    addLine('info', res.error || 'No la envié.'); // una frase oída que no se admitió no detiene lo que estuviera en marcha
+    setBusy(Boolean(res.running));
+  } else if (res && !res.ok) {
+    addLine('error', res.error || 'No se pudo iniciar.');
+    setBusy(false);
   } else if (res && res.handled && !res.running) {
     setBusy(false); // una orden que Live resolvió sin el modelo: no quedó ninguna instrucción en marcha
     statusEl.textContent = res.order === 'stop' ? 'Detenido' : 'Listo';
   } else {
     setBusy(true); // sigue algo en marcha: esta instrucción, o la observación que la orden no interrumpió
   }
+}
+
+function send() {
+  const text = input.value.trim();
+  if (!text) { if (busy) halt(); return; }
+  // La frase dictada que se revisó sin cambiarla sigue con su turno; cambiada, es de quien la escribió.
+  const turn = waits() ? heard.turn : undefined;
+  heard = null;
+  input.value = '';
+  submit(text, turn);
 }
 
 // ---- Escucha de corrido: el micrófono queda abierto y cada frase llega como texto desde el proceso principal.
@@ -237,8 +258,7 @@ function onHeard(ev) {
   } else if (ev.stage === 'final' && ev.text) {
     if (typeof ev.phrase !== 'number' || ev.phrase <= earPhrase) return; // sin número, o una frase que ya entró
     earPhrase = ev.phrase;
-    input.value = ev.text;
-    send({ session: ev.session, phrase: ev.phrase });
+    submit(ev.text, undefined, { session: ev.session, phrase: ev.phrase }); // no pasa por la casilla: no pisa un borrador
   } else if (ev.stage === 'missed') {
     if (!busy) statusEl.textContent = 'No entendí la frase';
   } else if (ev.stage === 'error') {
@@ -281,23 +301,28 @@ $('#voice').addEventListener('click', async () => {
   button.disabled = true;
   try {
     const res = await window.liveApi.voice();
-    // Lo que se envió mientras escuchaba se contesta antes de usar la frase: pudo ser la orden de detener.
-    for (let last = null; last !== asking;) { last = asking; await last; }
     // Detenido mientras escuchaba, desde esta ventana o con la tecla Esc de cualquier otra: no es un fallo que anunciar.
     if (asked !== halts || (res && res.code === 'stopped')) {
       if (!busy) statusEl.textContent = 'Detenido';
       return;
     }
-    if (res && res.ok) {
-      input.value = res.text;
-      if (res.review) {
-        statusEl.textContent = 'Revisa la frase y pulsa Enter';
-        input.focus();
-      } else {
-        send();
-      }
-    } else {
+    if (!res || !res.ok) {
       addLine('error', (res && res.error) || 'No se entendió el dictado.');
+      if (!busy) statusEl.textContent = 'Listo';
+      return;
+    }
+    // La casilla es de quien escribe: la frase solo ocupa el sitio de la frase dictada anterior, si seguía sin tocar.
+    const free = !input.value.trim() || waits();
+    if (free) { input.value = ''; heard = null; }
+    if (!res.review) {
+      submit(res.text, res.turn); // clara: se envía al llegar, sin pasar por la casilla
+    } else if (free) {
+      heard = { text: res.text, turn: res.turn };
+      input.value = res.text;
+      statusEl.textContent = 'Revisa la frase y pulsa Enter';
+      input.focus();
+    } else {
+      addLine('info', 'Oí «' + res.text + '». No la puse en la casilla porque tiene texto tuyo.');
       if (!busy) statusEl.textContent = 'Listo';
     }
   } finally {

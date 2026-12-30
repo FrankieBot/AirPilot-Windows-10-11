@@ -42,6 +42,7 @@ let earAdmitted = 0; // el número de la última frase que volvió como orden y 
 let reader = null; // el lector de controles de la ventana activa (lib/live_controls.js); se crea con la primera lectura
 let pressable = new Map(); // los botones que el modelo puede pulsar por su referencia: solo los de la última lectura
 let hush = null; // corta el dictado que está escuchando; null si no hay ninguno
+let cuts = 0; // paradas reconocidas: la frase de un dictado pedido antes de la última ya no arranca nada
 let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
 let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
@@ -236,13 +237,36 @@ function runPython(moduleName, input) {
 }
 
 /**
+ * Una parada, llegue por donde llegue: corta el dictado que esté escuchando y deja sin efecto la frase del que ya
+ * terminó de escuchar y todavía no arrancó.
+ */
+function quiet() {
+  cuts += 1;
+  if (hush) hush();
+}
+
+/**
  * Lo que detiene la persona con ■, con Esc o al cerrar: el dictado que estuviera escuchando, la escucha de corrido
  * (Detener apaga el micrófono; se vuelve a encender a mano) y lo que haga el bucle.
  */
 function stopLoop() {
-  if (hush) hush();
+  quiet();
   stopListening('Detuviste: la escucha se apagó.');
   if (runner) runner.stop();
+}
+
+/**
+ * El equipo se bloqueó o se suspendió: nadie está delante. La observación termina y el dictado que estuviera escuchando
+ * se corta, con un aviso que la persona lee al volver. No es una parada suya: lo que ya había dictado sigue valiendo.
+ */
+function away() {
+  if (hush) {
+    const cut = hush;
+    hush = null; // el segundo aviso seguido (bloqueo y suspensión) no repite nada
+    cut();
+    send({ type: 'notice', text: 'El equipo se bloqueó o se suspendió, así que dejé de escuchar.' });
+  }
+  runner.freeze();
 }
 
 /** Crea una sola vez el contador de consumo, el permiso con F8 y el bucle, con sus conexiones reales. */
@@ -267,9 +291,9 @@ function setup() {
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
     // «solo guía» escrita o dictada: se guarda como si se hubiera escogido en el selector, y la ventana lo refleja.
     setMode: (mode) => { saveConfig({ mode: mode }); send({ type: 'mode', mode: config.mode }); },
-    // La orden de detener, escrita o dictada, corta también el dictado que estuviera escuchando, como ■ y Esc.
-    // La orden de detener escrita o dictada calla el dictado y apaga la escucha de corrido, igual que ■ y Esc.
-    silence: () => { if (hush) hush(); stopListening('Detuviste: la escucha se apagó.'); },
+    // La orden de detener, escrita o dictada, cuenta para el dictado como ■ y Esc: corta el que esté escuchando, y
+    // apaga también la escucha de corrido.
+    silence: () => { quiet(); stopListening('Detuviste: la escucha se apagó.'); },
     place: placeOverlay,
     capture: capture,
     glance: glance,
@@ -354,9 +378,11 @@ function runListen(options, timeoutMs, onCut) {
 async function dictate() {
   if (listening) return { ok: false, code: 'busy', error: 'Ya estoy escuchando. Espera a que termine.' };
   listening = true;
+  const turn = cuts; // la frase sale con el turno en que se pidió: `live:start` lo compara con el que esté en vigor
   try {
     send({ type: 'status', text: voice.listeningText(config.voiceLanguage) });
-    return await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS, (cut) => { hush = cut; });
+    const heard = await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS, (cut) => { hush = cut; });
+    return heard.ok ? Object.assign({}, heard, { turn: turn }) : heard;
   } finally { listening = false; hush = null; }
 }
 
@@ -451,8 +477,12 @@ function registerIpc() {
   }));
   // `heard` solo acompaña a una frase de la escucha de corrido: de qué encendido y qué frase es. Se admite si ese
   // encendido sigue en pie y es la última frase enviada, una sola vez: lo que se cruzó con un apagado no arranca nada.
-  // El segundo argumento queda libre para el proveedor de origen de lo dictado, que llega con los modelos locales.
-  ipcMain.handle('live:start', own((_e, instruction, _from, heard) => {
+  // `turn` solo acompaña a la frase de un dictado. El segundo argumento queda libre para el proveedor de origen de lo
+  // dictado, que llega con los modelos locales.
+  ipcMain.handle('live:start', own((_e, instruction, _from, heard, turn) => {
+    // La frase de un dictado llega con su turno. Si después hubo una parada, por la vía que sea, no arranca, y eso
+    // se decide aquí, que es donde se reconocen todas. Lo que escribe la persona no trae turno.
+    if (turn !== undefined && turn !== null && turn !== cuts) return Object.assign(voice.stopped(), { running: runner.running() });
     if (heard !== undefined) {
       const fits = Boolean(ear) && heard !== null && typeof heard === 'object' && heard.session === earSession &&
         Number.isInteger(heard.phrase) && heard.phrase === earPhrase && heard.phrase > earAdmitted;
@@ -474,10 +504,11 @@ function registerIpc() {
   if (typeof screen.on === 'function') {
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
   }
-  // Con el equipo bloqueado o suspendido nadie mira la pantalla: una observación termina ahí y no gasta más consultas.
-  // Si Electron no ofrece el aviso, la observación sigue acotada por su tope de consultas y de minutos.
+  // Con el equipo bloqueado o suspendido nadie mira la pantalla ni habla con Live: una observación termina ahí y no
+  // gasta más consultas, y un dictado deja de escuchar. Si Electron no ofrece el aviso, la observación sigue acotada
+  // por su tope de consultas y de minutos, y el dictado por su tiempo máximo de escucha.
   try {
-    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => { runner.freeze(); stopListening('El equipo se bloqueó o se suspendió: la escucha se apagó.'); });
+    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => { away(); stopListening('El equipo se bloqueó o se suspendió: la escucha se apagó.'); });
   } catch { /* sin avisos del equipo */ }
 }
 
