@@ -149,17 +149,25 @@ function halt() {
   window.liveApi.stop();
 }
 
-/** Envía lo que hay en la casilla. `from` solo acompaña a una frase dictada: a quién iba cuando se empezó a dictar. */
+/** El proveedor y el modelo que la ventana enseña ahora, en la forma en que el bucle nombra a quién va una instrucción. */
+function aimed() {
+  return $('#provider').value + '\n' + $('#model').value.trim();
+}
+
+/**
+ * Envía lo que hay en la casilla, con lo que la persona tenía elegido a la vista: ahora, o al empezar a dictar (`from`).
+ * Si eso no llegó a guardarse, el bucle no la envía al que siga en uso.
+ */
 async function send(from) {
   const text = input.value.trim();
   if (!text) { if (busy) halt(); return; }
   input.value = '';
   setBusy(true);
   addLine('you', text);
-  const res = await track(window.liveApi.start(text, from));
+  const res = await track(window.liveApi.start(text, from || aimed()));
   if (res && !res.ok) {
     addLine('error', res.error || 'No se pudo iniciar.');
-    setBusy(Boolean(res.running)); // una frase dictada que no se envió no detiene lo que estuviera en marcha
+    setBusy(Boolean(res.running)); // una instrucción que no se envió no detiene lo que estuviera en marcha
     if (res.code === 'moved' && !input.value) {
       input.value = text;
       input.focus();
@@ -197,6 +205,7 @@ $('#screen').addEventListener('change', pickScreen);
 $('#voice').addEventListener('click', async () => {
   const button = $('#voice');
   const asked = halts;
+  const target = aimed();
   button.disabled = true;
   try {
     const res = await window.liveApi.voice();
@@ -213,7 +222,7 @@ $('#voice').addEventListener('click', async () => {
         statusEl.textContent = 'Revisa la frase y pulsa Enter';
         input.focus();
       } else {
-        send(res.from);
+        send(target);
       }
     } else {
       addLine('error', (res && res.error) || 'No se entendió el dictado.');

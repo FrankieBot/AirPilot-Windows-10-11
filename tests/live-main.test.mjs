@@ -1370,7 +1370,7 @@ test('cada orden de Live se registra una sola vez y ninguna queda fuera de la li
 });
 
 // ---- Lo que encontró la revisión externa del 28 de diciembre de 2026, por el cableado ----
-const LEFT = 'Cambiaste de un modelo local a una suscripción mientras tu instrucción esperaba turno, así que no la envié: ni lo que escribiste ni tu pantalla salen de este equipo sin que lo pidas. Repite la instrucción para hacerla con el nuevo.';
+const LEFT = 'Cambiaste de proveedor o de modelo mientras tu instrucción esperaba turno, así que no la envié: ni lo que escribiste ni tu pantalla van a otro sin que lo pidas. Repite la instrucción para hacerla con el nuevo.';
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 const closings = (r) => r.events().filter((e) => e.type === 'done' || e.type === 'stopped').map((e) => (e.type === 'done' ? e.outcome : 'stopped'));
 
@@ -1428,7 +1428,7 @@ test('si el modelo de Ollama deja de ser de este equipo entre dos pasos de una i
 });
 
 // ---- Segunda revisión externa: una frase dictada va a quien estaba elegido cuando se empezó a dictar, o no va ----
-const MOVED = 'Cambiaste de proveedor o de modelo mientras dictabas, así que no envié la frase ni tu pantalla. Quedó escrita en la casilla: revísala y pulsa Enter para enviarla al que está elegido ahora.';
+const MOVED = 'El proveedor o el modelo elegido ya no es el que tenías a la vista para esta instrucción, así que no la envié, ni tu pantalla. Quedó escrita en la casilla: revísala y pulsa Enter para enviarla al que está elegido ahora.';
 
 test('lo dictado con un programa local elegido no llega a una suscripción aunque el selector cambie antes de que la ventana lo envíe', async (t) => {
   for (const [provider, model] of [['ollama', QWEN], ['studio', 'm'], ['local', 'm']]) {

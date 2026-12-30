@@ -3090,26 +3090,22 @@ test('una instrucción que llega justo cuando la anterior termina no queda anota
   assert.ok(r.prompts[2].includes('1. «abre un panel con el resumen» (ya atendida)\n2. «añade las fuentes» (no se pudo completar)'));
 });
 
-test('si el proveedor o el modelo cambian mientras la instrucción que se sumó espera su turno, empieza de cero y vuelve a pedir permiso', async () => {
+test('si el proveedor o el modelo cambian mientras la instrucción que se sumó espera su turno, no se atiende y la observación termina', async () => {
   const r = watcher({
-    answers: ['allow', 'deny'],
     screen: { at: { 1: (rr) => { rr.second = rr.runner.start('añade un panel'); rr.config = Object.assign({}, rr.config, { model: 'otro' }); } } },
-    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), keep('Añadido', [panel('b', { text: 'Dos' })])]
+    replies: [keep('Abrí el panel', [panel('criterio', { text: 'Uno' })]), keep('No debe llegar', [panel('b', { text: 'Dos' })])]
   });
   await r.run('comenta el video');
-  assert.deepEqual(await added(r), { ok: true });
+  assert.deepEqual(await added(r), { ok: false, error: LEFT });
+  assert.deepEqual([r.prompts.length, r.confirms.map((c) => c.kind), shown(r)], [1, ['watch'], ['criterio=Uno']]);
+  assert.deepEqual(ends(r), ['joined', 'ended']);
+  // Repetirla con el modelo nuevo empieza de cero: lo que escribió un modelo no viaja a otro.
+  r.replies.length = 0;
+  r.replies.push(reply('Añadido', [panel('b', { text: 'Dos' })]));
+  assert.deepEqual(await r.run('añade un panel'), { ok: true });
   assert.equal(r.requests[1].model, 'otro');
-  assert.ok(!r.prompts[1].includes(EARLIER));
-  assert.ok(!r.prompts[1].includes('Uno')); // lo que escribió un modelo no viaja a otro
-  assert.deepEqual(r.confirms.map((c) => c.kind), ['watch', 'watch']); // el permiso de mirar era para el de antes
-  assert.equal(r.prompts.length, 2);
+  assert.ok(!r.prompts[1].includes(EARLIER) && !r.prompts[1].includes('Uno'));
   assert.deepEqual(shown(r), ['b=Dos']);
-  assert.equal(r.texts('notice').filter((text) => /^Cambiaste de proveedor o de modelo mientras tu instrucción esperaba/.test(text)).length, 1);
-  // La conversación que sigue es la del modelo nuevo, sin lo de antes.
-  r.replies.push(reply('ok'));
-  await r.run('y otra cosa');
-  assert.ok(r.prompts[2].includes('1. «añade un panel» (ya atendida)'));
-  assert.ok(!r.prompts[2].includes('comenta el video'));
 });
 
 test('un bloqueo del equipo mientras se atiende la instrucción que se sumó invalida el permiso en pie: vuelve a preguntar antes de mirar', async () => {
@@ -4316,7 +4312,7 @@ test('el paso al que se le sumó una instrucción no añade nada más: ni el avi
     await settle(r);
     assert.deepEqual(told(r).filter((line) => !/mientras tu instrucción esperaba/.test(line)), [bare], name);
     assert.deepEqual([r.acts.length, r.confirms.length, r.glances], [1, 0, 1], name);
-    assert.deepEqual(ends(r), ['stopped', 'complete'], name);
+    assert.deepEqual(ends(r), ['stopped', flip === toGuide ? 'complete' : 'review'], name);
   }
   // Tampoco en el segundo envío, el que sale después del sí a una ventana delicada.
   for (const [flip, name] of [[toGuide, 'guía'], [toCodex, 'proveedor'], [toModel, 'modelo']]) {
@@ -4325,7 +4321,7 @@ test('el paso al que se le sumó una instrucción no añade nada más: ni el avi
     await settle(r);
     assert.deepEqual(told(r).filter((line) => !/mientras tu instrucción esperaba/.test(line)), [bare], 'segundo envío, ' + name);
     assert.deepEqual([r.reviewed, r.confirms.length], [[false, true], 1], 'segundo envío, ' + name);
-    assert.deepEqual(ends(r), ['stopped', 'complete'], 'segundo envío, ' + name);
+    assert.deepEqual(ends(r), ['stopped', flip === toGuide ? 'complete' : 'review'], 'segundo envío, ' + name);
   }
   // En el segundo paso seguido sin actuar: el primero promete volver a mirar, el interrumpido solo dice qué pasó.
   for (const [code, first, second] of [
@@ -4386,7 +4382,7 @@ test('detener en la pausa entre dos pasos no empieza el paso siguiente: ni lee l
 
 // Lo que se aceptó con un programa local elegido no pasa a una suscripción porque el selector cambiara mientras
 // esperaba turno: termina con su motivo, sin comprobar la sesión de nadie, sin capturar y sin consultar.
-const LEFT = 'Cambiaste de un modelo local a una suscripción mientras tu instrucción esperaba turno, así que no la envié: ni lo que escribiste ni tu pantalla salen de este equipo sin que lo pidas. Repite la instrucción para hacerla con el nuevo.';
+const LEFT = 'Cambiaste de proveedor o de modelo mientras tu instrucción esperaba turno, así que no la envié: ni lo que escribiste ni tu pantalla van a otro sin que lo pidas. Repite la instrucción para hacerla con el nuevo.';
 const WATCH_SWITCHED = 'Cambiaste de proveedor o de modelo, así que dejé de mirar: no envío capturas a otro sin que lo pidas. Repite la instrucción para seguir con el nuevo.';
 const toClaude = (rr) => { rr.config = Object.assign({}, rr.config, { provider: 'claude', model: 'claude-opus-5-5', mode: 'act' }); };
 const toProgram = (provider, model) => (rr) => { rr.config = Object.assign({}, rr.config, { provider: provider, model: model, mode: 'guide' }); };
@@ -4427,21 +4423,21 @@ test('tampoco se envía la que espera sin haberse sumado: con «pantalla N», de
   }
 });
 
-test('entre dos programas locales, hacia un programa local y si el selector vuelve antes de su turno, la que espera se atiende como antes', async () => {
-  // De Ollama a LM Studio: cambia de programa, pero no sale de este equipo.
-  const within = onDevice({ replies: [reply('Listo')],
-    onAsk: (rr) => { if (rr.requests.length === 1) { join(rr); toProgram('studio', 'm')(rr); } } });
-  await settle(within);
-  assert.deepEqual(within.requests.map((request) => request.provider), ['ollama', 'studio']);
-  assert.ok(within.prompts[1].includes('Instrucción de la persona: y ahora otra cosa'));
-  assert.equal(waited(within).length, 1); // con el aviso de que se atiende desde cero, como entre dos suscripciones
-  assert.deepEqual(ends(within), ['stopped', 'complete']);
-  // De una suscripción a un programa local: lo escrito se queda en el equipo.
-  const inward = rig({ replies: [reply('Listo')],
-    onAsk: (rr) => { if (rr.requests.length === 1) { join(rr); toProgram('ollama', QWEN)(rr); } } });
-  await settle(inward);
-  assert.deepEqual(inward.requests.map((request) => request.provider), ['claude', 'ollama']);
-  assert.deepEqual(ends(inward), ['stopped', 'complete']);
+test('vale entre dos proveedores o modelos cualesquiera; si el selector vuelve antes de su turno, la que espera se atiende', async () => {
+  for (const [name, make, flip, first] of [
+    ['de un programa local a otro', onDevice, toProgram('studio', 'm'), 'ollama'],
+    ['de un modelo local a otro', onDevice, toProgram('ollama', 'otro'), 'ollama'],
+    ['de una suscripción a un programa local', rig, toProgram('ollama', QWEN), 'claude'],
+    ['de Claude a ChatGPT', rig, toCodex, 'claude'],
+    ['de un modelo de Claude a otro', rig, toModel, 'claude']
+  ]) {
+    const r = make({ replies: [reply('No debe llegar')],
+      onAsk: (rr) => { if (rr.requests.length === 1) { rr.second = rr.runner.start('NOTA_2'); flip(rr); } } });
+    await r.run('NOTA_1');
+    assert.deepEqual(await added(r), { ok: false, error: LEFT }, name);
+    assert.deepEqual(reached(r), { checks: [first], asks: [first + ' FRAME-1'] }, name);
+    assert.deepEqual([r.frames, ends(r)], [1, ['stopped', 'review']], name);
+  }
   // De Ollama a Claude y de vuelta a Ollama antes de que le toque: va a Ollama, con su conversación.
   const back = onDevice({ replies: [reply('Listo')],
     onAsk: (rr) => { if (rr.requests.length === 1) { join(rr); toClaude(rr); toProgram('ollama', QWEN)(rr); } } });
@@ -4651,7 +4647,7 @@ test('después de esa ✕ el modelo deja de oír que seguirá observando', async
 });
 
 // --- Segunda revisión externa: lo dictado lleva a quién iba. ---
-const MOVED = 'Cambiaste de proveedor o de modelo mientras dictabas, así que no envié la frase ni tu pantalla. Quedó escrita en la casilla: revísala y pulsa Enter para enviarla al que está elegido ahora.';
+const MOVED = 'El proveedor o el modelo elegido ya no es el que tenías a la vista para esta instrucción, así que no la envié, ni tu pantalla. Quedó escrita en la casilla: revísala y pulsa Enter para enviarla al que está elegido ahora.';
 
 test('una frase dictada para otro proveedor u otro modelo no arranca ni interrumpe nada; para el mismo, se atiende', async () => {
   for (const [name, make, flip] of [

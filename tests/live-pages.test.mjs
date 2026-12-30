@@ -1393,26 +1393,29 @@ test('un dictado pedido después de detener vuelve a valer', async () => {
   assert.deepEqual(r.calls, ['stop', 'start:OTRA']);
 });
 
-test('la ventana envía lo dictado con el proveedor de cuando se dictó, y lo escrito sin ninguno', async () => {
+const VIEW = STORED.provider + '\n' + STORED.model; // lo que la ventana enseña al abrirse
+
+test('la ventana envía lo dictado con lo que enseñaba al empezar a dictar, y lo escrito con lo que enseña al enviarlo', async () => {
   const heard = hearing();
   const r = await stageWindow({ voice: heard.voice });
   r.part('voice').fire('click');
-  heard.answer(Object.assign({}, CLEAR_PHRASE, { from: 'ollama\nm' }));
+  heard.answer(Object.assign({}, CLEAR_PHRASE, { from: VIEW }));
   await settle();
-  assert.deepEqual([r.calls, r.from], [['start:PRUEBA'], 'ollama\nm']);
+  assert.deepEqual([r.calls, r.from], [['start:PRUEBA'], VIEW]);
+  r.part('model').value = ' otro ';
   r.part('instruction').value = 'OTRA';
   r.part('send').fire('click');
   await settle();
-  assert.deepEqual([r.calls.at(-1), r.from], ['start:OTRA', undefined]);
+  assert.deepEqual([r.calls.at(-1), r.from], ['start:OTRA', STORED.provider + '\notro']);
   // Una frase dudosa la envía la persona, con el selector a la vista: cuenta como escrita.
   const doubtful = hearing();
   const other = await stageWindow({ voice: doubtful.voice });
   other.part('voice').fire('click');
-  doubtful.answer(Object.assign({}, CLEAR_PHRASE, { from: 'ollama\nm', review: true }));
+  doubtful.answer(Object.assign({}, CLEAR_PHRASE, { from: VIEW, review: true }));
   await settle();
   other.part('send').fire('click');
   await settle();
-  assert.deepEqual([other.calls, other.from], [['start:PRUEBA'], undefined]);
+  assert.deepEqual([other.calls, other.from], [['start:PRUEBA'], VIEW]);
   assert.match(bridge, /start: \(instruction, from\) => ipcRenderer\.invoke\('live:start', instruction, from\)/);
 });
 
@@ -1423,12 +1426,39 @@ test('la frase que esperó la respuesta a lo enviado mientras se escuchaba sale 
   const reply = replying(r);
   typing(r, 'abre el bloc de notas');
   await settle();
-  heard.answer(Object.assign({}, CLEAR_PHRASE, { from: 'ollama\nm' }));
+  heard.answer(Object.assign({}, CLEAR_PHRASE, { from: VIEW }));
   await settle();
-  assert.deepEqual([r.calls, r.from], [['start:abre el bloc de notas'], undefined]);
+  assert.deepEqual([r.calls, r.from], [['start:abre el bloc de notas'], VIEW]);
+  r.part('model').value = 'otro'; // cambia con la frase ya oída y en espera
   reply({ ok: true });
   await settle();
-  assert.deepEqual([r.calls.at(-1), r.from], ['start:PRUEBA', 'ollama\nm']);
+  assert.deepEqual([r.calls.at(-1), r.from], ['start:PRUEBA', VIEW]);
+});
+
+test('si el cambio de proveedor no se guardó, lo escrito o dictado lleva lo que la persona tenía a la vista, no lo que sigue en uso', async () => {
+  // Claude sigue en uso: elegir Ollama falló, pero la ventana todavía enseña Ollama.
+  const choose = (r) => {
+    r.slow = []; r.unsaved = 1;
+    r.part('provider').value = 'ollama';
+    r.part('provider').fire('change');
+    r.part('model').value = 'm';
+  };
+  const typed = await stageWindow();
+  choose(typed);
+  typing(typed, 'NOTA_LOCAL');
+  await settle();
+  assert.deepEqual([typed.calls, typed.from, typed.config.provider], [['start:NOTA_LOCAL'], 'ollama\nm', 'claude']);
+  // Al dictar cuenta lo que se veía al pulsar el botón, aunque el proceso principal diga que en uso estaba otro.
+  const heard = hearing();
+  const spoken = await stageWindow({ voice: heard.voice });
+  choose(spoken);
+  spoken.part('voice').fire('click');
+  spoken.slow[0](); // el fallo llega: la ventana vuelve a enseñar Claude
+  await settle();
+  assert.equal(spoken.part('provider').value, 'claude');
+  heard.answer(Object.assign({}, CLEAR_PHRASE, { from: 'claude\n' + STORED.model }));
+  await settle();
+  assert.deepEqual([spoken.calls, spoken.from], [['start:PRUEBA'], 'ollama\nm']);
 });
 
 test('una frase dictada que no se envió vuelve a la casilla, sin pisar lo que se haya escrito, y la ventana sigue ocupada si algo corre', async () => {
@@ -1439,7 +1469,7 @@ test('una frase dictada que no se envió vuelve a la casilla, sin pisar lo que s
       let release;
       r.answer = new Promise((resolve) => { release = resolve; });
       r.part('voice').fire('click');
-      heard.answer(Object.assign({}, CLEAR_PHRASE, { from: 'ollama\nm' }));
+      heard.answer(Object.assign({}, CLEAR_PHRASE, { from: VIEW }));
       await settle();
       r.part('instruction').value = typed;
       release({ ok: false, code: 'moved', error: 'NO_ENVIADA', running: running });

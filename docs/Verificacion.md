@@ -571,6 +571,8 @@ Una comprobación más corta leyó después esos retoques: dos revisores (uno pa
 
 ## AirPilot Live · modelos locales tras una revisión externa (28 de diciembre de 2026)
 
+_El límite de la regla 1 se quitó después: ver el apartado de la tercera revisión._
+
 Una revisión externa del commit `104a6d2`, hecha con simulaciones, dejó tres observaciones. Las tres se reprodujeron con pruebas simuladas que fallaban antes de corregir. Las reglas 2, 4, 5 y 11 del apartado de los modelos locales quedan así:
 
 1. **Lo que se escribió para un modelo local no pasa a una suscripción por un cambio del selector durante la espera.** Antes, una instrucción que esperaba turno iba al proveedor que hubiera al llegarle. Ahora termina con su motivo, sin comprobar la sesión, capturar ni consultar. Vale también para la que esperaba sin haberse sumado: con «pantalla N», después de Detener o escrita mientras terminaba la de otro proveedor. Si se había sumado a una observación, la observación termina y lo dice. Entre dos programas locales, y de una suscripción a un programa local, no cambia nada. Límite: entre Claude y ChatGPT tampoco. Una instrucción que espera turno va a la suscripción que esté elegida cuando le toca; si no se había sumado a la conversación, sin ningún aviso del cambio.
@@ -594,7 +596,7 @@ Alteraciones a propósito del código corregido, una por una: 27. Fallaron prueb
 - **Entre leer la lista y enviar la captura pasa un instante** en el que el programa podría cambiar de modelo.
 - **Con Ollama hay una consulta local más por captura.** Si la lista no contesta en su plazo, la instrucción termina ahí.
 - **Otras señales de respuesta sin terminar no se leen**: `done: false` de Ollama ni otros motivos de fin que no sean el tope de tokens. Una respuesta cuyo JSON llega cortado sigue sin usarse. _`done: false` ya se rechaza: ver el apartado de la segunda revisión._
-- **Entre dos suscripciones** una instrucción que espera sigue yendo a la que esté elegida al llegarle el turno.
+- **Entre dos suscripciones** una instrucción que espera sigue yendo a la que esté elegida al llegarle el turno. _Ya no: ver el apartado de la tercera revisión._
 - **Windows.** El commit anterior, `104a6d2`, pasó la corrida de Windows de GitHub el 28 de diciembre de 2026. Este cambio no la ha corrido.
 
 ## AirPilot Live · modelos locales sobre las correcciones de la observación y las guardas (28 de diciembre de 2026)
@@ -675,6 +677,24 @@ Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **919 p
 Alteraciones a propósito de las líneas unidas: 6. Cinco hacen fallar pruebas; con la otra, que deja sin efecto el corte del dictado en el proceso principal, las pruebas no terminan en su plazo.
 
 Los límites de cada apartado siguen en pie. Esta unión no ha corrido en Windows ni dentro de Electron.
+
+## AirPilot Live · a quién va cada instrucción, tras una tercera revisión externa (30 de diciembre de 2026)
+
+Reglas que fijan las pruebas. La segunda cambia lo que decían la regla 11 de los modelos locales y la regla 1 de la primera revisión externa:
+
+1. **Cada instrucción lleva el proveedor y el modelo que la persona tenía a la vista.** Es lo que la ventana mostraba al enviarla o, si es una frase dictada, al pulsar el botón de dictar. Si no coincide con lo que está en uso, Live no comprueba la sesión, no captura y no consulta: lo escrito vuelve a la casilla y lo que estuviera en marcha sigue. Antes solo lo llevaba la frase dictada, y con lo que estaba en uso, no con lo que se veía. Las órdenes que Live resuelve solo se obedecen igual.
+2. **Lo que espera turno no pasa a otro proveedor ni a otro modelo.** Antes eso solo valía de un modelo local a una suscripción; en los demás casos la instrucción se atendía desde cero con el nuevo. Ahora termina con su motivo entre dos cualesquiera, y si se había sumado a una observación, la observación termina también. Si el selector vuelve a lo de antes a tiempo, se atiende.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **920 pruebas de JavaScript** (919 anteriores y 1 nueva; otras se ajustaron a las dos reglas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Bucle de Live | 354 (sin cambio) | La espera entre dos programas locales, dos modelos y dos suscripciones, y de una suscripción a un programa local. |
+| Contrato de páginas | 77 (antes 76) | Lo escrito y lo dictado llevan lo que se veía, también si el ajuste no llegó a guardarse. |
+
+Alteraciones a propósito del código corregido, una por una: 7. Las pruebas las detectan todas.
+
+**Lo que no cubre.** Nada de esto ha corrido en Windows ni dentro de Electron, y no tuvo otra revisión independiente. Si la persona cambia el nombre del modelo y envía antes de que el cambio quede guardado, y al guardarlo se recorta por largo, la instrucción no se envía y hay que repetirla.
 
 ## Diseño y límites de confianza
 
