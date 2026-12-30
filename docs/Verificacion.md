@@ -953,6 +953,12 @@ La rama de los controles por nombre y la escucha recibe la base corregida (`1d6d
 
 Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1090 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Nada de esto corrió en Windows ni dentro de Electron.
 
+## AirPilot Live · la fila del clic junto al turno del dictado (30 de diciembre de 2026)
+
+La rama de la fila del clic y del clic de una instrucción detenida tomó la del PR 27 en `88b71df`, sin conflictos y sin cambios en `lib/live_loop.js` ni `lib/live_fresh.js`. Las suites de las dos ramas suman sin tocarse: las 1090 de la base y las 10 de esta rama.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1100 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Nada de esto corrió en Windows ni dentro de Electron.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
