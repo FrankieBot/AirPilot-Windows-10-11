@@ -782,6 +782,30 @@ test('cerrar la ventana de Live corta también el dictado que estuviera escuchan
   assert.equal(r.ps[0].child.killed, true);
 });
 
+test('que el equipo se bloquee o se suspenda corta también el dictado que estuviera escuchando, y AirPilot lo dice', async (t) => {
+  for (const signals of [['lock-screen'], ['suspend'], ['lock-screen', 'suspend']]) { // el último: un aviso detrás del otro
+    const r = boot(t);
+    const heard = r.invoke('live:voice');
+    await r.until('el dictado', () => r.ps.length === 1);
+    for (const signal of signals) r.power[signal]();
+    assert.equal(r.ps[0].child.killed, true, signals.join());
+    r.ps[0].finish(PHRASE); // el reconocedor aún alcanza a contestar con una frase clara: ya no cuenta
+    assert.deepEqual(await heard, UNSENT, signals.join());
+    assert.deepEqual(r.texts('notice'), ['El equipo se bloqueó o se suspendió, así que dejé de escuchar.'], signals.join());
+    assert.equal(r.asks.length, 0, signals.join());
+  }
+});
+
+test('que el equipo se bloquee o se suspenda no deja sin efecto la frase de un dictado que ya había terminado', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
+  const phrase = await dictated(r);
+  for (const signal of ['lock-screen', 'suspend']) r.power[signal]();
+  assert.deepEqual(r.texts('notice'), []); // no había nada escuchando que cortar
+  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  await r.finished();
+  assert.equal(r.asks.length, 1);
+});
+
 test('comprobar el micrófono no se corta al detener: no escucha nada', async (t) => {
   const r = boot(t);
   const check = r.invoke('live:voiceCheck');
