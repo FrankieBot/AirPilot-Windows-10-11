@@ -118,7 +118,7 @@ async function stageWindow(options = {}) {
       voice: options.voice || (async () => ({ ok: false })),
       listen: async (on) => { r.listens.push(on); if (on !== undefined) r.ear.on = on === true && r.ear.ok !== false; return Object.assign({ ok: true }, r.ear); },
       audio: async (bytes, session) => { r.blocks.push(bytes); r.sessions.push(session); return true; },
-      start: async (text) => { r.calls.push('start:' + text); r.starts.push(text); return r.answer || { ok: true }; }, // `r.answer`: lo que el bucle contesta a la instrucción siguiente
+      start: async (text, from, heard) => { r.calls.push('start:' + text); r.starts.push(text); r.heard = heard; r.args = [from, heard]; return r.answer || { ok: true }; }, // `r.answer`: lo que el bucle contesta a la instrucción siguiente
       stop: async () => { r.calls.push('stop'); return { ok: true }; },
       clear: async () => ({ ok: true }),
       confirm: async () => ({ ok: true })
@@ -1017,4 +1017,57 @@ test('si el proceso principal no deja encenderla, la ventana no toca el micrófo
   await settle();
   assert.equal(sound.asked.length, 0);
   assert.ok(r.lines().includes('La escucha de corrido está apagada en los ajustes.'));
+});
+
+// --- Tercera revisión independiente del PR 27 (30 dic 2026): el micrófono se suelta al cancelar, no cuando termine la espera. ---
+for (const how of ['stop', 'Escape', 'click', 'off']) {
+  test('si se cancela (' + how + ') con el micrófono ya abierto y el hilo de bloques aún cargando, la pista y el contexto se sueltan en ese momento', async () => {
+    const sound = fakeSound({ holdModule: true });
+    const r = await stageWindow({ ear: READY, globals: sound.globals });
+    r.part('listen').fire('click');
+    await settle();
+    assert.equal(typeof sound.release, 'function', 'la carga está esperando');
+    assert.deepEqual([sound.tracks.length, sound.tracks[0].stopped, sound.contexts.length], [1, false, 1]);
+    if (how === 'stop') r.part('stop').fire('click');
+    else if (how === 'Escape') r.key('Escape');
+    else if (how === 'click') r.part('listen').fire('click');
+    else r.event({ type: 'heard', stage: 'off', text: 'Bloqueaste el equipo: la escucha se apagó.', session: 1 });
+    await settle();
+    // La carga sigue sin terminar: nada puede depender de que termine.
+    assert.ok(sound.tracks.every((track) => track.stopped), 'la pista sigue abierta mientras la carga espera');
+    assert.ok(sound.contexts.every((context) => context.closed), 'el contexto sigue abierto mientras la carga espera');
+    sound.release();
+    await settle();
+    assert.equal(sound.nodes.length, 0);
+    assert.equal(r.part('listen').classList.contains('primary'), false);
+  });
+}
+
+test('la frase oída viaja con su sesión y su número; lo escrito y los botones, sin nada; una frase que no se admite no detiene lo que hay en marcha', async () => {
+  const sound = fakeSound();
+  const r = await stageWindow({ ear: READY, globals: sound.globals });
+  r.part('listen').fire('click');
+  await settle();
+  const said = final('abre la calculadora');
+  r.event(said);
+  await settle();
+  assert.deepEqual([r.args[0], JSON.stringify(r.args[1])], [undefined, JSON.stringify({ session: 1, phrase: said.phrase })]);
+  // Escrito con Enter o con el botón: sin procedencia.
+  r.part('instruction').value = 'OTRA';
+  r.part('send').fire('click');
+  await settle();
+  assert.deepEqual([r.starts.at(-1), r.args], ['OTRA', [undefined, undefined]]);
+  // El proceso principal no la admite: se dice sin alarma y lo que estaba en marcha sigue.
+  r.answer = { ok: false, code: 'late', error: 'TARDE', running: true };
+  r.event(final('borra todo'));
+  await settle();
+  const late = r.part('log').children.filter((line) => line.textContent === 'TARDE');
+  assert.deepEqual(late.map((line) => line.className), ['msg info']);
+  assert.equal(r.part('send').classList.contains('run'), true, 'lo que estaba en marcha sigue en marcha a la vista');
+  r.answer = { ok: false, code: 'late', error: 'TARDE', running: false };
+  r.event(final('otra más'));
+  await settle();
+  assert.equal(r.part('send').classList.contains('run'), false);
+  // El puente pasa los tres argumentos tal cual.
+  assert.match(bridge, /start: \(instruction, from, heard\) => ipcRenderer\.invoke\('live:start', instruction, from, heard\)/);
 });

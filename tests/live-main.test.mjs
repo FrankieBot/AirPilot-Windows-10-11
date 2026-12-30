@@ -1418,3 +1418,46 @@ test('la orden de detener escrita apaga la escucha de corrido y retira el permis
     r.live.close();
   }
 });
+
+// ---- Tercera revisión independiente del PR 27 (30 dic 2026): el proceso principal comprueba de qué sesión y qué frase viene la orden.
+test('una frase oída solo se admite si viene de la sesión encendida y es la última frase enviada, una sola vez', async (t) => {
+  const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, 'Abre la calculadora.'), replies: [reply('Listo'), reply('NO DEBE LLEGAR')] });
+  await r.invoke('live:listen', true);
+  await say(r, 19, 60);
+  await r.until('la frase', () => r.events('heard').some((e) => e.stage === 'final'));
+  const phrase = r.events('heard').find((e) => e.stage === 'final');
+  const heard = { session: phrase.session, phrase: phrase.phrase };
+  const LATE = { ok: false, code: 'late', error: 'La escucha ya no estaba encendida para esa frase, así que no la envié.', running: false };
+  // Lo que no dice bien de dónde viene no entra.
+  for (const odd of [null, 7, 'x', [], {}, { session: 1 }, { session: '1', phrase: 1 }, { session: 1, phrase: 1.5 }, { session: 2, phrase: 1 }, { session: 1, phrase: 2 }, { session: 1, phrase: 0 }]) {
+    assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, odd), LATE, JSON.stringify(odd));
+  }
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, heard), { ok: true });
+  await r.finished();
+  assert.equal(r.asks.length, 1);
+  // La misma frase no entra dos veces.
+  assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, heard), LATE);
+  assert.equal(r.asks.length, 1);
+  r.live.close();
+});
+
+test('una frase oída que llega después de apagar la escucha no arranca nada; una instrucción escrita sí', async (t) => {
+  for (const off of ['live:stop', 'listen-off', 'lock']) {
+    const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, 'Borra todo.'), replies: [reply('Listo')] });
+    await r.invoke('live:listen', true);
+    await say(r, 19, 60);
+    await r.until('la frase', () => r.events('heard').some((e) => e.stage === 'final'));
+    const phrase = r.events('heard').find((e) => e.stage === 'final');
+    // La frase va de camino a la ventana y la escucha se apaga antes de que vuelva como orden.
+    if (off === 'live:stop') await r.invoke('live:stop');
+    else if (off === 'listen-off') await r.invoke('live:listen', false);
+    else r.power['lock-screen']();
+    const answer = await r.invoke('live:start', phrase.text, undefined, { session: phrase.session, phrase: phrase.phrase });
+    assert.deepEqual([answer.ok, answer.code], [false, 'late'], off);
+    assert.equal(r.asks.length, 0, off);
+    assert.deepEqual(await r.invoke('live:start', 'escrita'), { ok: true }, off);
+    await r.finished();
+    r.live.close();
+  }
+});

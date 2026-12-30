@@ -367,7 +367,8 @@ test('los movimientos del propio agente y un temblor mínimo no cuentan como tom
 });
 
 test('sin lectura del puntero sigue funcionando', async () => {
-  const r = rig({ noCursor: true, replies: [reply('Dos', [click(1, 1), click(2, 2)])] });
+  // Dos puntos separados: a un píxel uno de otro y sin cambio a la vista, el segundo clic pediría permiso.
+  const r = rig({ noCursor: true, replies: [reply('Dos', [click(1, 1), click(20, 20)])] });
   await r.run();
   assert.equal(r.acts.length, 2);
 });
@@ -4471,4 +4472,67 @@ test('un lector que no dice qué ventana tenía delante no deja lista al actuar;
   const guide = rig({ config: { mode: 'guide' }, replies: [reply('mira')], controls: () => ({ text: 'CONTROLES', window: 'V1', front: '' }) });
   await guide.run();
   assert.ok(guide.prompts[0].includes('CONTROLES'));
+});
+
+// --- Tercera revisión independiente del PR 27 (30 dic 2026): el mismo botón, con otra referencia y un píxel más allá. ---
+test('una pulsación sin confirmar no se repite sin preguntar aunque el botón traiga otra referencia y su centro se mueva un píxel', async () => {
+  for (const [dx, dy] of [[1, 0], [0, -1], [1, 1], [40, 0]]) { // lejos: lo reconoce por la ventana y el nombre
+    for (const answer of ['deny', 'allow']) {
+      let n = 0;
+      const r = rig({
+        still: true, answers: [answer],
+        replies: [reply('Guardo', [press('caaaaaaaaaaaa-1')], false), reply('Otra vez', [press('cbbbbbbbbbbbb-1')], false), reply('listo')],
+        // Dos lecturas por paso: las del segundo paso traen otro prefijo y el centro corrido.
+        controls: () => { n += 1; return n <= 2
+          ? { text: 'CONTROLES', window: 'V1', refs: { 'caaaaaaaaaaaa-1': { x: 300, y: 400, name: 'Guardar' } } }
+          : { text: 'CONTROLES', window: 'V1', refs: { 'cbbbbbbbbbbbb-1': { x: 300 + dx, y: 400 + dy, name: 'Guardar' } } }; },
+        press: false
+      });
+      await r.run();
+      assert.deepEqual(r.confirms.map((c) => c.kind), ['action'], answer + ' ' + dx + ',' + dy);
+      assert.equal(r.pressed.length, answer === 'allow' ? 2 : 1, answer);
+    }
+  }
+});
+
+test('tras una pulsación sin efecto a la vista, un clic a un píxel de ese punto pregunta; otro botón con otro nombre y lejos, no', async () => {
+  const near = rig({ still: true, answers: ['deny'], controls: listed(), press: true, replies: [reply('Guardo y clic', [press(), click(301, 400)])] });
+  await near.run();
+  assert.deepEqual(near.confirms.map((c) => c.kind), ['action']);
+  assert.equal(near.acts.filter((batch) => batch[0].t === 'click' && !batch[0].dry).length, 0);
+  // Dos clics corrientes a un píxel, sin cambio a la vista: lo mismo.
+  const twice = rig({ still: true, answers: ['deny'], replies: [reply('dos clics', [click(100, 200), click(101, 201)])] });
+  await twice.run();
+  assert.equal(twice.confirms.length, 1);
+  // Lejos y con otro nombre: no es repetir.
+  const far = rig({
+    still: true, press: true, replies: [reply('Dos botones', [press(REF), press('c0123456789ab-2')])],
+    controls: () => ({ text: 'CONTROLES', window: 'V1', refs: { [REF]: { x: 300, y: 400, name: 'Guardar' }, 'c0123456789ab-2': { x: 600, y: 400, name: 'Cerrar' } } })
+  });
+  await far.run();
+  assert.deepEqual([far.confirms.length, far.pressed.length], [0, 2]);
+});
+
+test('la duda de un clic o de una pulsación se borra cuando se ve su efecto, y no pasa de una ventana a otra', async () => {
+  // Paso 1 sin efecto; paso 2 pregunta, se permite y esta vez la pantalla cambia en ese punto; paso 3 ya no pregunta.
+  for (const name of ['clic', 'pulsación']) {
+    let sent = 0;
+    const action = name === 'clic' ? () => click(300, 400) : () => press();
+    // La pulsación por nombre no pasa por el ejecutor: su efecto lo pinta el doble de pulsar.
+    const extra = name === 'clic' ? {} : { controls: listed(), press: (rr) => { sent += 1; if (sent >= 2) paint(rr.pixels, 300, 400, 3, 40 + sent * 50); return true; } };
+    const r = rig(Object.assign({
+      still: true, answers: ['allow'],
+      replies: [reply('uno', [action()], false), reply('dos', [action()], false), reply('tres', [action()], false), reply('listo')],
+      onAct: (rr, actions) => { if (!actions[0].dry) { sent += 1; if (sent >= 2) paint(rr.pixels, 300, 400, 3, 40 + sent * 50); } return null; }
+    }, extra));
+    await r.run();
+    assert.equal(r.confirms.length, 1, name);
+  }
+  // El mismo punto en otra ventana no es repetir.
+  const other = rig({
+    still: true, replies: [reply('uno', [click(300, 400)], false), reply('dos', [click(300, 400)], false), reply('listo')],
+    onGlance: (rr) => { rr.front = 'W2'; } // tras mirar el resultado del primer clic, delante hay otra ventana
+  });
+  await other.run();
+  assert.deepEqual([other.confirms.length, other.acts.filter((batch) => !batch[0].dry).length], [0, 2]);
 });

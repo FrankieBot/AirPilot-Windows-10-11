@@ -38,6 +38,7 @@ let voiceServer = null; // el programa de voz local de la escucha de corrido (li
 let ear = null; // la escucha de corrido encendida (lib/live_listen.js), o null
 let earSession = 0; // el número del último encendido de la escucha
 let earPhrase = 0; // el número de la última frase terminada que se envió a la ventana
+let earAdmitted = 0; // el número de la última frase que volvió como orden y se admitió
 let reader = null; // el lector de controles de la ventana activa (lib/live_controls.js); se crea con la primera lectura
 let pressable = new Map(); // los botones que el modelo puede pulsar por su referencia: solo los de la última lectura
 let hush = null; // corta el dictado que está escuchando; null si no hay ninguno
@@ -448,7 +449,16 @@ function registerIpc() {
     else if (ear && String(saved.provider) + '\n' + String(saved.model || '') !== target) ear.reset();
     return saved;
   }));
-  ipcMain.handle('live:start', own((_e, instruction) => {
+  // `heard` solo acompaña a una frase de la escucha de corrido: de qué encendido y qué frase es. Se admite si ese
+  // encendido sigue en pie y es la última frase enviada, una sola vez: lo que se cruzó con un apagado no arranca nada.
+  // El segundo argumento queda libre para el proveedor de origen de lo dictado, que llega con los modelos locales.
+  ipcMain.handle('live:start', own((_e, instruction, _from, heard) => {
+    if (heard !== undefined) {
+      const fits = Boolean(ear) && heard !== null && typeof heard === 'object' && heard.session === earSession &&
+        Number.isInteger(heard.phrase) && heard.phrase === earPhrase && heard.phrase > earAdmitted;
+      if (!fits) return { ok: false, code: 'late', error: 'La escucha ya no estaba encendida para esa frase, así que no la envié.', running: Boolean(runner && runner.running()) };
+      earAdmitted = heard.phrase;
+    }
     shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
     return runner.start(instruction);
   }));

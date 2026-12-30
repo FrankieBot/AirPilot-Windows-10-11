@@ -134,16 +134,18 @@ function halt() {
   window.liveApi.stop();
 }
 
-async function send() {
+/** Envía lo que hay en la casilla. `heard` solo acompaña a una frase de la escucha de corrido: su sesión y su número. */
+async function send(heard) {
+  const from = heard && typeof heard.session === 'number' ? { session: heard.session, phrase: heard.phrase } : undefined; // un clic trae su evento: no cuenta
   const text = input.value.trim();
   if (!text) { if (busy) halt(); return; }
   input.value = '';
   setBusy(true);
   addLine('you', text);
-  const res = await track(window.liveApi.start(text));
+  const res = await track(window.liveApi.start(text, undefined, from));
   if (res && !res.ok) {
-    addLine('error', res.error || 'No se pudo iniciar.');
-    setBusy(false);
+    addLine(res.code === 'late' ? 'info' : 'error', res.error || 'No se pudo iniciar.');
+    setBusy(res.code === 'late' ? Boolean(res.running) : false); // una frase oída que no se admitió no detiene lo que estuviera en marcha
   } else if (res && res.handled && !res.running) {
     setBusy(false); // una orden que Live resolvió sin el modelo: no quedó ninguna instrucción en marcha
     statusEl.textContent = res.order === 'stop' ? 'Detenido' : 'Listo';
@@ -156,6 +158,7 @@ async function send() {
 let ear = null; // lo que hay que soltar al apagarla: { stream, audio, session }
 let earTurn = 0; // sube con cada encendido, apagado o Detener: un encendido que esperaba y ya no es el último se deshace
 let earPhrase = 0; // el número de la última frase que se usó: la misma frase no entra dos veces
+let earPending = null; // lo que un encendido a medias ya abrió: { stream, audio }
 
 function showListen(state) {
   const button = $('#listen');
@@ -168,7 +171,9 @@ function release(stream, audio) {
   try { if (audio) audio.close(); } catch { /* ya estaba cerrado */ }
 }
 
+/** Suelta la escucha encendida y también lo que un encendido a medias ya tuviera abierto. */
 function dropEar() {
+  if (earPending) { const half = earPending; earPending = null; release(half.stream, half.audio); }
   if (!ear) return;
   const held = ear;
   ear = null;
@@ -192,10 +197,15 @@ async function startEar() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
     if (turn !== earTurn) { release(stream, audio); return; }
+    // Desde aquí lo abierto queda anotado: cancelar lo suelta en el acto, sin esperar a que termine la carga.
+    const half = { stream: stream, audio: null };
+    earPending = half;
     audio = new AudioContext({ sampleRate: 16000 });
+    half.audio = audio;
     if (audio.sampleRate !== 16000) throw new Error('El equipo no entrega el sonido a 16 kHz.');
     await audio.audioWorklet.addModule('live_audio.js');
-    if (turn !== earTurn) { release(stream, audio); return; }
+    if (turn !== earTurn) { if (earPending === half) earPending = null; release(stream, audio); return; }
+    earPending = null;
     const mine = { stream: stream, audio: audio, session: state.session };
     const blocks = new AudioWorkletNode(audio, 'airpilot-blocks');
     blocks.port.onmessage = (event) => { if (ear === mine) window.liveApi.audio(new Uint8Array(event.data), mine.session); };
@@ -204,6 +214,7 @@ async function startEar() {
     showListen(state);
     addLine('info', 'Escucha encendida: habla y haz una pausa. Pulsa 👂 para apagarla.');
   } catch (error) {
+    if (earPending && earPending.stream === stream) earPending = null;
     release(stream, audio);
     if (turn !== earTurn) return; // ya se había apagado o detenido: no hay nada que decir ni que apagar otra vez
     showListen(await window.liveApi.listen(false));
@@ -227,7 +238,7 @@ function onHeard(ev) {
     if (typeof ev.phrase !== 'number' || ev.phrase <= earPhrase) return; // sin número, o una frase que ya entró
     earPhrase = ev.phrase;
     input.value = ev.text;
-    send();
+    send({ session: ev.session, phrase: ev.phrase });
   } else if (ev.stage === 'missed') {
     if (!busy) statusEl.textContent = 'No entendí la frase';
   } else if (ev.stage === 'error') {

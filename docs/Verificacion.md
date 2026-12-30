@@ -869,6 +869,24 @@ La rama de los controles por nombre y la escucha recibe la base corregida (`c797
 
 Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1062 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. La prueba nueva fallaba antes del cambio. Nada de esto corrió en Windows ni dentro de Electron.
 
+## AirPilot Live · tercera revisión independiente del PR 27 (30 de diciembre de 2026)
+
+Tres hallazgos de la revisión, reproducidos con pruebas que fallaban antes de cada cambio:
+
+1. **Repetir una pulsación o un clic dudoso con otra referencia o a un píxel.** La duda de una pulsación por nombre se guarda ahora por ventana y nombre del control, no por su referencia, que cambia en cada lectura. La de un punto vale también para los puntos vecinos (una unidad de la escala de 0 a 1000 en cada eje) con el mismo botón y en la misma ventana. Cambia el comportamiento de base: dos clics a una unidad de distancia, sin cambio visible entre ellos, piden permiso. La duda se borra cuando se ve el efecto en ese punto y no pasa de una ventana a otra.
+2. **Detener mientras la escucha arranca.** Si se detiene, se pulsa Esc o se apaga la escucha mientras el módulo de sonido aún se está cargando, el micrófono y el contexto de sonido se sueltan en ese momento, sin esperar a que la carga termine.
+3. **Sesión y frase comprobadas en el proceso principal.** Cada frase de la escucha de corrido viaja con su sesión y su número. El proceso principal la admite solo con la escucha encendida, de esa sesión, con el número de la última frase entregada y una sola vez. Una frase que llega después de Detener, de apagar la escucha o de bloquear la pantalla recibe `code: 'late'` y no se envía. Lo escrito y el dictado de una frase no llevan procedencia y siguen igual.
+
+Límites. Dos botones distintos con el mismo nombre en la misma ventana comparten la duda: el segundo pide permiso si el primero quedó sin confirmar. La vecindad de un punto es de una unidad, así que un clic repetido a dos o más unidades no se reconoce como el mismo. En «Solo guía» la correspondencia entre la ventana de la lista de controles y la activa sigue sin comprobarse, porque allí no se actúa. Entre el proceso principal y el motor queda el tramo de una frase ya admitida, que termina con Detener como cualquier instrucción.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Bucle de Live | 405 (402 y 3 nuevas) | Pulsación repetida con referencia nueva y punto desplazado; clic a una unidad de un punto dudoso; botón lejano con otro nombre; la duda se borra al verse el efecto y no pasa a otra ventana. |
+| Cableado del proceso principal | 87 (85 y 2 nuevas) | Procedencia de la frase mal formada, de otra sesión, repetida o atrasada; frase que llega tras Detener, tras apagar la escucha o tras bloquear la pantalla; lo escrito sigue entrando. |
+| Contrato de páginas | 79 (74 y 5 nuevas) | Cancelar durante la carga del módulo de sonido con Detener, Esc, el botón y el apagado; la frase viaja con sesión y número; una frase no admitida no detiene lo que está en marcha. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1072 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. 17 fallos provocados en una copia: 12 detectados a la primera y 5 tras añadir pruebas. Nada de esto corrió en Windows ni dentro de Electron, y no se usó un micrófono real.
+
 ## Diseño y límites de confianza
 
 1. **Sesión**. `airpilot.py` abre un puerto aleatorio en IPv4 local y una ventana del navegador. La clave efímera se entrega como fragmento. Las operaciones POST exigen origen, host y clave de sesión. El servidor no publica directorios completos.
