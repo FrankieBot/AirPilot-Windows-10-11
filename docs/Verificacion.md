@@ -919,6 +919,23 @@ Límites. Dos botones distintos con el mismo nombre en la misma ventana comparte
 | Contrato de páginas | 79 (74 y 5 nuevas) | Cancelar durante la carga del módulo de sonido con Detener, Esc, el botón y el apagado; la frase viaja con sesión y número; una frase no admitida no detiene lo que está en marcha. |
 
 Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1072 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. 17 fallos provocados en una copia: 12 detectados a la primera y 5 tras añadir pruebas. Nada de esto corrió en Windows ni dentro de Electron, y no se usó un micrófono real.
+## AirPilot Live · la fila del clic y el clic de una instrucción detenida (30 de diciembre de 2026)
+
+Dos casos de un borrador de cotización ficticio, sobre `ca6c8fb`. Los dos fallaban antes del cambio y se reprodujeron sin red, cuentas, modelo ni escritorio real.
+
+| Caso | Antes | Ahora |
+| --- | --- | --- |
+| Las filas de una lista se intercambian mientras el modelo piensa y los botones «Añadir» se ven iguales | La zona del punto no cambió, así que Live hizo clic: un clic en la fila equivocada. | Live compara también la franja a la altura del clic (`row` en `lib/live_fresh.js`). Si cambió, no hace clic, se lo dice al modelo y vuelve a mirar. Si en el paso siguiente sigue cambiando, lo decide la persona. |
+| La persona detiene la instrucción justo después de un clic y la siguiente propone el mismo clic | Live lo repetía: dos visitas en el borrador. | El clic queda en duda desde que se envía. Si la instrucción se detiene sin ver un cambio en ese punto, la siguiente pregunta antes de repetirlo en la misma ventana, con el mismo botón y a 20 unidades o menos del punto. Sin permiso termina en «Revisar». |
+
+**Límites.** La franja mide `ROW` (0,4 % de sus píxeles) y es un punto de partida sin medir en un equipo real. No distingue un reordenamiento de un video en la misma franja: en ese caso Live vuelve a mirar una vez y después pregunta. No ve un cambio encima o debajo del punto, como en una cuadrícula de tarjetas. Dentro de un mismo paso, una acción anterior que cambie esa franja también frena el clic siguiente y cuesta una consulta más. La duda heredada vale solo para la instrucción siguiente y compara la ventana por el nombre que da el ejecutor: no reconoce el mismo botón si la ventana se movió o si el modelo apunta a más de 20 unidades. No cubre pulsar por nombre (`press`), que ya comprueba la identidad del control. Live no lee el borrador: no acredita que la visita conste, solo evita repetir sin preguntar.
+
+| Suite | Pruebas | Qué cubren las nuevas |
+| --- | --- | --- |
+| Comparación de miradas | 26 (antes 24) | La franja: igual, cambiada lejos del punto, cambio a otra altura, cursor que parpadea, miradas no comparables. |
+| Bucle de Live | 413 (antes 405) | Fila cambiada sin clic y nueva mirada, fila que sigue cambiando con y sin permiso, instrucción detenida tras un clic, punto vecino, punto lejano, otra ventana, otro botón, una sola instrucción de vigencia y clic cuyo cambio sí se vio. Tres pruebas existentes movieron sus clics a otra altura: el escritorio ficticio pinta arriba a la derecha tras cada acción y antes compartían esa franja. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1082 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Nada de esto corrió en Windows ni dentro de Electron.
 
 ## AirPilot Live · el PR 27 con el turno del dictado de su base (30 de diciembre de 2026)
 
@@ -935,6 +952,12 @@ La rama de los controles por nombre y la escucha recibe la base corregida (`1d6d
 | Contrato de páginas | 87 (las de las dos ramas, sin las que fijaban la espera retirada) | El puente pasa los cuatro datos; la frase oída viaja con su sesión y su número y sin turno. |
 
 Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1090 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Nada de esto corrió en Windows ni dentro de Electron.
+
+## AirPilot Live · la fila del clic junto al turno del dictado (30 de diciembre de 2026)
+
+La rama de la fila del clic y del clic de una instrucción detenida tomó la del PR 27 en `88b71df`, sin conflictos y sin cambios en `lib/live_loop.js` ni `lib/live_fresh.js`. Las suites de las dos ramas suman sin tocarse: las 1090 de la base y las 10 de esta rama.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1100 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Nada de esto corrió en Windows ni dentro de Electron.
 
 ## Diseño y límites de confianza
 
