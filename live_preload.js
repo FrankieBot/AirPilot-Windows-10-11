@@ -2,7 +2,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('liveApi', {
-  start: (instruction, from) => ipcRenderer.invoke('live:start', instruction, from),
+  start: (instruction, from, turn) => ipcRenderer.invoke('live:start', instruction, from, turn),
   stop: () => ipcRenderer.invoke('live:stop'),
   clear: () => ipcRenderer.invoke('live:clear'),
   getConfig: () => ipcRenderer.invoke('live:getConfig'),

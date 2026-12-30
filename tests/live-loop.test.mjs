@@ -4647,7 +4647,7 @@ test('después de esa ✕ el modelo deja de oír que seguirá observando', async
 });
 
 // --- Segunda revisión externa: lo dictado lleva a quién iba. ---
-const MOVED = 'El proveedor o el modelo elegido ya no es el que tenías a la vista para esta instrucción, así que no la envié, ni tu pantalla. Quedó escrita en la casilla: revísala y pulsa Enter para enviarla al que está elegido ahora.';
+const MOVED = 'El proveedor o el modelo elegido ya no es el que tenías a la vista para esta instrucción, así que no la envié, ni tu pantalla.';
 
 test('una frase dictada para otro proveedor u otro modelo no arranca ni interrumpe nada; para el mismo, se atiende', async () => {
   for (const [name, make, flip] of [

@@ -33,6 +33,7 @@ let confirm = null;
 let runner = null;
 let listening = false;
 let hush = null; // corta el dictado que está escuchando; null si no hay ninguno
+let cuts = 0; // paradas reconocidas: la frase de un dictado pedido antes de la última ya no arranca nada
 let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
 let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
@@ -221,10 +222,33 @@ function runPython(moduleName, input) {
   });
 }
 
+/**
+ * Una parada, llegue por donde llegue: corta el dictado que esté escuchando y deja sin efecto la frase del que ya
+ * terminó de escuchar y todavía no arrancó.
+ */
+function quiet() {
+  cuts += 1;
+  if (hush) hush();
+}
+
 /** Lo que detiene la persona con ■, con Esc o al cerrar: el dictado que estuviera escuchando y lo que haga el bucle. */
 function stopLoop() {
-  if (hush) hush();
+  quiet();
   if (runner) runner.stop();
+}
+
+/**
+ * El equipo se bloqueó o se suspendió: nadie está delante. La observación termina y el dictado que estuviera escuchando
+ * se corta, con un aviso que la persona lee al volver. No es una parada suya: lo que ya había dictado sigue valiendo.
+ */
+function away() {
+  if (hush) {
+    const cut = hush;
+    hush = null; // el segundo aviso seguido (bloqueo y suspensión) no repite nada
+    cut();
+    send({ type: 'notice', text: 'El equipo se bloqueó o se suspendió, así que dejé de escuchar.' });
+  }
+  runner.freeze();
 }
 
 /** Crea una sola vez el contador de consumo, el permiso con F8 y el bucle, con sus conexiones reales. */
@@ -252,8 +276,8 @@ function setup() {
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
     // «solo guía» escrita o dictada: se guarda como si se hubiera escogido en el selector, y la ventana lo refleja.
     setMode: (mode) => { saveConfig({ mode: mode }); send({ type: 'mode', mode: config.mode }); },
-    // La orden de detener, escrita o dictada, corta también el dictado que estuviera escuchando, como ■ y Esc.
-    silence: () => { if (hush) hush(); },
+    // La orden de detener, escrita o dictada, cuenta para el dictado como ■ y Esc: corta el que esté escuchando.
+    silence: quiet,
     place: placeOverlay,
     capture: capture,
     glance: glance,
@@ -316,11 +340,12 @@ function runListen(options, timeoutMs, onCut) {
 async function dictate() {
   if (listening) return { ok: false, code: 'busy', error: 'Ya estoy escuchando. Espera a que termine.' };
   listening = true;
+  const turn = cuts; // la frase sale con el turno en que se pidió: `live:start` lo compara con el que esté en vigor
   try {
     const from = runner.addressee(); // la frase es para quien está elegido al empezar a escuchar: ver start() en lib/live_loop.js
     send({ type: 'status', text: voice.listeningText(config.voiceLanguage) });
     const heard = await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS, (cut) => { hush = cut; });
-    return heard.ok ? Object.assign({}, heard, { from: from }) : heard;
+    return heard.ok ? Object.assign({}, heard, { from: from, turn: turn }) : heard;
   } finally { listening = false; hush = null; }
 }
 
@@ -340,7 +365,10 @@ function registerIpc() {
   ipcReady = true;
   ipcMain.handle('live:getConfig', own(() => loadConfig()));
   ipcMain.handle('live:setConfig', own((_e, patch) => saveConfig(patch)));
-  ipcMain.handle('live:start', own((_e, instruction, from) => {
+  ipcMain.handle('live:start', own((_e, instruction, from, turn) => {
+    // La frase de un dictado llega con su turno. Si después hubo una parada, por la vía que sea, no arranca, y eso
+    // se decide aquí, que es donde se reconocen todas. Lo que escribe la persona no trae turno.
+    if (turn !== undefined && turn !== null && turn !== cuts) return Object.assign(voice.stopped(), { running: runner.running() });
     shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
     return runner.start(instruction, from);
   }));
@@ -355,10 +383,11 @@ function registerIpc() {
   if (typeof screen.on === 'function') {
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
   }
-  // Con el equipo bloqueado o suspendido nadie mira la pantalla: una observación termina ahí y no gasta más consultas.
-  // Si Electron no ofrece el aviso, la observación sigue acotada por su tope de consultas y de minutos.
+  // Con el equipo bloqueado o suspendido nadie mira la pantalla ni habla con Live: una observación termina ahí y no
+  // gasta más consultas, y un dictado deja de escuchar. Si Electron no ofrece el aviso, la observación sigue acotada
+  // por su tope de consultas y de minutos, y el dictado por su tiempo máximo de escucha.
   try {
-    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => runner.freeze());
+    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, away);
   } catch { /* sin avisos del equipo */ }
 }
 
