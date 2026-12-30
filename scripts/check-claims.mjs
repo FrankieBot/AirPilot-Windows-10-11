@@ -37,6 +37,7 @@ export const GROUPS = [
   ['Permiso con F8', 'tests/live-confirm.test.mjs'],
   ['Ajustes de Live', 'tests/live-config.test.mjs'],
   ['Dictado', 'tests/live-voice.test.mjs'],
+  ['Guardas de las ventanas', 'tests/live-guard.test.mjs'],
   ['Cableado del proceso principal', 'tests/live-main.test.mjs'],
   ['Contrato de páginas', 'tests/live-pages.test.mjs'],
   ['Pantallas de Live', 'tests/live-screens.test.mjs'],

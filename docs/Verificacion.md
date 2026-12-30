@@ -316,6 +316,45 @@ Fallos provocados a propósito en esas líneas: 9, uno de ellos volver al códig
 
 **Límites.** Hasta este cambio ninguna prueba llamaba al comprobador como orden, y por eso el fallo no se vio. Las dos pruebas nuevas no han corrido en Windows. Otras maneras de llegar a una carpeta por otro nombre, como una unidad sustituida o una carpeta de red, no se probaron.
 
+## AirPilot Live · guardas de las ventanas (23 de diciembre de 2026)
+
+Las páginas de Live solo cargan archivos del propio instalador y escriben como texto lo que viene del modelo. Este cambio añade una segunda barrera por si algún día eso dejara de cumplirse: la ventana de Live y la capa quedan limitadas a su propia página, y el proceso principal solo atiende a la ventana de Live. Es endurecimiento: no cambia lo que Live hace ni cómo se ve, salvo el corrector y el menú que se describen abajo.
+
+- **Guardas** (`lib/live_guard.js`): sellar una ventana, reconocer quién envía una orden y negar los permisos web. No importa Electron; `live_main.js` le pasa las ventanas ya creadas.
+- **Política de contenido** (`live.html` y `overlay.html`): cada página declara lo que puede cargar. Para que la de la capa no tenga que admitir guiones escritos dentro de la página, su guion pasó a `overlay_renderer.js`. El código es el mismo: solo perdió la sangría.
+- **Menú** (`main.js`): la aplicación instalada no lleva el menú por defecto de Electron.
+
+Reglas que fijan las pruebas:
+
+1. **Cada ventana muestra solo su página.** La ventana de Live y la capa niegan toda ventana nueva y toda navegación, de la página o de un marco dentro de ella. Las guardas se ponen antes de cargar la página y, si una no se puede poner, Live no abre.
+2. **Una orden de Live solo vale si la envía la ventana de Live.** Los diez canales `live:*` comprueban que el mensaje venga del marco principal de esa ventana. A cualquier otro remitente (la capa, un marco interior, un mensaje sin marco o sin remitente) se le contesta `null` y no pasa nada más: ni consulta al modelo, ni captura, ni acción, ni dictado, ni ajustes guardados. La ventana se vuelve a mirar en cada orden, así que una ventana cerrada ya no manda. Un canal nuevo que no tenga su caso en la prueba la hace fallar.
+3. **Ningún permiso web.** Lo que una página pida o consulte (cámara y micrófono, captura de pantalla, ubicación, avisos, portapapeles, abrir programas externos, pantalla completa) se niega. El dictado no pasa por ahí: lo corre el proceso principal con `scripts/listen.ps1`. La captura tampoco: la toma el proceso principal.
+4. **Sin corrector y sin menú por defecto.** El corrector ortográfico queda apagado en la ventana y en la capa. La aplicación instalada quita el menú por defecto de Electron antes de abrir la primera ventana; en desarrollo se queda y, si Electron no deja quitarlo, la aplicación abre igual.
+5. **La política admite lo que la página usa y nada más.** Solo el guion propio y los estilos de la página; en la ventana, además, imágenes como datos, que es como le llega la captura. Va antes que cualquier otra cosa de la página. Las pruebas comprueban también lo contrario: que ninguna de las dos páginas usa algo que esa política dejaría sin efecto, como un guion o un manejador escrito en la página o una imagen pedida por dirección.
+6. **Lo que una página carga va en el instalador.** Cada guion que cargan `launcher.html`, `live.html` y `overlay.html` está en la lista de archivos del instalador, y `scripts/verify-package.cjs` lo exige por nombre.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **697 pruebas de JavaScript** (675 anteriores y 22 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Guardas de las ventanas | 12 (nuevo) | Con ventanas, sesiones y mensajes de mentira: sellar niega las ventanas nuevas y la navegación, y no calla si falta una guarda; el remitente solo se reconoce por el marco principal de su ventana, nunca sin marco ni con la ventana cerrada; el envoltorio contesta `null` sin llamar a la orden y vuelve a mirar la ventana cada vez; los permisos se niegan al pedirlos y al consultarlos. Tres casos cargan el `main.js` real con un Electron de mentira: instalada, quita el menú antes de la primera ventana; en desarrollo, no; y un fallo al quitarlo no impide abrir. |
+| Cableado del proceso principal | 60 (antes 55) | La ventana y la capa quedan selladas antes de cargar su página, con el corrector apagado y los permisos negados; cada uno de los diez canales devuelve `null` y no deja rastro cuando lo llama la capa, un marco interior, un mensaje sin marco o un mensaje vacío; la respuesta a una pregunta de permiso solo cuenta si viene de la ventana de Live. Electron de mentira. |
+| Contrato de páginas | 44 (antes 39) | Leyendo los archivos: la política de cada página, su lugar en la página y que nada de lo que la página usa queda fuera de ella; cada guion que se carga está en el instalador y en la comprobación del paquete. El guion de la capa se ejecuta ahora desde `overlay_renderer.js`, con el mismo DOM de mentira. |
+
+Fallos provocados a propósito, uno por uno: 54. En el módulo de las guardas, 16. En el cableado de `live_main.js`, 17, entre ellos quitarle la comprobación del remitente a cada uno de los diez canales. En el menú de `main.js`, 5. En las dos páginas, sus guiones y sus políticas, 13. En las listas del instalador, 3. Las pruebas detectan los 54.
+
+**Ensayo en un navegador, aparte de las pruebas.** Las dos páginas se abrieron en Chromium 158 sin ventana, sobre Linux, con un puente de mentira en lugar de Electron. Con la política puesta y sin un solo aviso de ella, la ventana mostró la captura y la pregunta de permiso y envió la respuesta, y la capa dibujó lo mismo que antes de mover su guion: la misma imagen, píxel por píxel, con las animaciones detenidas. En la ventana quedaron sin efecto un guion y un manejador escritos en la página, evaluar texto como código, una petición de red, y un guion, una imagen, un marco y una hoja de estilos de otra dirección. En la capa, un guion y un manejador escritos en la página, evaluar texto como código, una imagen como datos, un guion de otra dirección y un marco. Es un navegador, no Electron, y no forma parte de las pruebas del repositorio.
+
+**Lo que no cubre.**
+
+- **Nada de esto ha corrido dentro de Electron ni en Windows.** Las pruebas usan un Electron de mentira. `setWindowOpenHandler`, `will-navigate`, `will-frame-navigate`, `senderFrame`, los manejadores de permisos, `spellcheck` y `Menu.setApplicationMenu(null)` se contrastaron con las definiciones de tipos de Electron 33.2.0. `scripts/test-launcher.cjs` sí comprueba con Electron de verdad que un mensaje de la página propia llega con el marco principal de su ventana, y carga una página con la misma política que la capa; pero lo hace con el selector de modo, no con las ventanas de Live.
+- **Que la captura y el dictado no dependan de los permisos web se deduce, no se observó.** Los dos corren en el proceso principal y las páginas no piden ningún permiso. Falta verlo en una corrida real.
+- **El efecto del menú y del corrector no se observó.** Sin el menú por defecto deberían dejar de funcionar sus atajos (recargar, herramientas de desarrollo, cerrar la ventana, pantalla completa, zoom) y la tecla Alt ya no debería mostrar una barra; vale para las tres ventanas de la aplicación instalada. Según las definiciones de tipos de Electron, con el corrector encendido Electron descarga diccionarios por su cuenta; que apagarlo lo evite en Windows no se comprobó. Con el corrector apagado, el cuadro de la instrucción ya no subraya las faltas.
+- **Los permisos se niegan para la sesión que comparten las tres ventanas** de la aplicación, y solo desde que se abre Live. Hoy ninguna página de la aplicación pide permisos. Una función futura que necesite uno tendrá que añadir aquí su excepción.
+- **El selector de modo no cambia**, salvo por el menú: conserva su corrector y ya tenía sus propias guardas de ventanas nuevas y de navegación.
+- **Solo Windows.** En macOS, quitar el menú por defecto quitaría también los atajos de copiar y pegar. Hoy el instalador solo se construye para Windows.
+- **El ensayo del navegador no se repite solo.** Se hizo a mano, con guiones que no están en el repositorio.
+
 ## AirPilot Live · permiso de la observación y dictado al detener (28 de diciembre de 2026)
 
 Después de una revisión independiente del código, este cambio añade cuatro reglas. Las tres primeras precisan las reglas 5, 7, 8 y 9 del apartado «paneles, observación continua e instrucciones que se suman»; la cuarta es del dictado. No añade funciones.
@@ -327,15 +366,15 @@ Reglas que fijan las pruebas:
 3. **La ✕ retira el permiso que quedaba en pie.** Mientras se atiende una instrucción que se sumó a una observación, la ✕ borra las marcas y los paneles, deja terminar esa instrucción y retira el permiso de mirar: al terminar no se retoma la observación, y Live lo avisa. Si el modelo pide entonces seguir mirando, Live pregunta con la tarjeta completa. Desde la ✕, el modelo deja de recibir el aviso de que seguirá observando.
 4. **Detener corta también el dictado.** ■, la tecla Esc con la ventana de Live delante o mientras Live la tiene reservada, enviar con la casilla vacía cuando hay algo en marcha y cerrar la ventana cierran el programa que escucha. La frase que ese dictado alcance a entregar después no se escribe en la casilla ni se envía, y no se anuncia como un fallo. Comprobar el micrófono no se corta, porque no escucha. Un dictado pedido después vale como siempre.
 
-Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **697 pruebas de JavaScript** (675 anteriores y 22 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **719 pruebas de JavaScript** (697 anteriores y 22 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
 
 | Grupo | Casos | Evidencia y límite |
 | --- | --- | --- |
 | Bucle de Live | 280 (antes 270) | Ajustes que piden más consultas, más minutos o capturas más seguidas al sumar una instrucción; cuenta y plazo del permiso nuevo; ajustes iguales o más estrictos; vuelta a unos ajustes anteriores; captura que se termina de tomar con el plazo cumplido, con y sin renovación, y la pausa de la mirada siguiente; la ✕ mientras se atiende una instrucción que se sumó, con el modelo callado y con el modelo pidiendo seguir, y lo que se le dice al modelo. Modelo, pantalla, reloj y ejecutor simulados. |
 | Observación continua de Live | 17 (antes 15) | Cuándo unos ajustes caben en otros, dimensión por dimensión y ya acotados; sin saber qué se permitió, ninguno cabe. Lógica pura. |
 | Dictado | 25 (antes 24) | La respuesta de un dictado que la persona detuvo: sin frase y con su propio código. Lógica pura. |
-| Cableado del proceso principal | 59 (antes 55) | Detener, la tecla Esc reservada y cerrar la ventana cierran el programa que escucha y descartan lo que conteste después; un dictado posterior entrega su frase; un dictado terminado no queda apuntado; la comprobación del micrófono no se corta. Electron y PowerShell de mentira. |
-| Contrato de páginas | 44 (antes 39) | Ejecutando el script de la ventana con un DOM de mentira y un dictado que contesta cuando la prueba lo decide: una frase clara se envía y una dudosa espera; tras ■, Esc o enviar con la casilla vacía, la frase que llega no se escribe ni se envía, con frase clara y con frase dudosa; un dictado detenido desde fuera no deja línea de error y uno que falla sí; el dictado siguiente vale. Sin navegador real. |
+| Cableado del proceso principal | 64 (antes 60) | Detener, la tecla Esc reservada y cerrar la ventana cierran el programa que escucha y descartan lo que conteste después; un dictado posterior entrega su frase; un dictado terminado no queda apuntado; la comprobación del micrófono no se corta. Electron y PowerShell de mentira. |
+| Contrato de páginas | 49 (antes 44) | Ejecutando el script de la ventana con un DOM de mentira y un dictado que contesta cuando la prueba lo decide: una frase clara se envía y una dudosa espera; tras ■, Esc o enviar con la casilla vacía, la frase que llega no se escribe ni se envía, con frase clara y con frase dudosa; un dictado detenido desde fuera no deja línea de error y uno que falla sí; el dictado siguiente vale. Sin navegador real. |
 
 Fallos provocados a propósito en las líneas de este cambio: 37 (8 en las reglas de la observación, 14 en el bucle, 9 en la ventana, 5 en el proceso principal y 1 en el dictado). La primera pasada detectó 36. El otro señalaba una prueba que faltaba, la de la pausa que sigue a una mirada renovada; se añadió y lo detecta.
 
@@ -346,22 +385,47 @@ Fallos provocados a propósito en las líneas de este cambio: 37 (8 en las regla
 - **La captura que no se envió por el plazo no tiene cuenta propia en la traza.** Figura entre las capturas tomadas y no entre las consultas.
 - La ✕ durante una instrucción que se sumó no la detiene: para eso están ■ y «detente».
 
+## AirPilot Live · abrir con todas las guardas o no abrir (28 de diciembre de 2026)
+
+Después de la misma revisión independiente, este cambio precisa la regla 1 del apartado «guardas de las ventanas». No añade funciones ni cambia lo que Live hace cuando abre.
+
+Reglas que fijan las pruebas:
+
+1. **Las dos ventanas tienen sus guardas antes de que se cargue la primera página.** Live crea la ventana y la capa, les pone las guardas de ventanas nuevas y de navegación y niega los permisos web, y solo entonces manda cargar `live.html` y `overlay.html`.
+2. **Con una guarda sin poner, Live no abre.** Si Electron no deja poner cualquiera de ellas, en la ventana o en la capa, no se carga ninguna página, las ventanas que se hubieran creado se destruyen, Live queda cerrado y sus diez canales contestan `null`. Quien pidió abrir recibe el error de la guarda, y es quien decide qué hace la aplicación.
+3. **La aplicación no se queda sin ventana.** Si Live no puede abrir, la aplicación lo avisa con un mensaje de error y termina, tanto si se abrió con `--live` como si Live se escogió en el selector.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **728 pruebas de JavaScript** (719 anteriores y 9 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Cableado del proceso principal | 70 (antes 64) | Las guardas que tiene cada ventana, y los permisos, en el momento en que se manda cargar cada página. Con un Electron de mentira que no deja poner una guarda, una prueba por cada una de las cinco (ventanas nuevas y navegación, en la ventana y en la capa, y permisos web): ninguna página cargada, ninguna ventana viva, Live cerrado, el error de la guarda entregado a quien pidió abrir, cada uno de los diez canales devuelve `null` aunque lo llame la ventana que iba a ser la de Live, y no hay consulta, captura, acción, programa lanzado, ajuste guardado, tecla reservada ni cierre de la aplicación desde Live. La ventana de mentira avisa ahora de que se cerró cuando se la destruye, como en Electron. |
+| Guardas de las ventanas | 15 (antes 12) | El arranque de `main.js` con un Live de mentira: con `--live` abre Live sin pasar por el selector; si Live no puede abrir, la aplicación avisa y termina, abierta con `--live` y al escogerlo en el selector. |
+
+Fallos provocados a propósito en las líneas de este cambio: 22 (17 en `live_main.js` y 5 en `main.js`). Las pruebas detectan los 22.
+
+**Lo que no cubre.**
+
+- **Nada de esto ha corrido dentro de Electron ni en Windows.** Que Electron no deje poner una guarda no se ha observado nunca: las pruebas lo fuerzan con un Electron de mentira. Tampoco se ha visto el mensaje de error en pantalla.
+- **El mensaje no dice la causa y está solo en español**, como los demás avisos de arranque de `main.js`.
+- **Solo cubre la apertura.** Que una página ya guardada no llegue a cargar, por ejemplo porque falte un archivo, no cambia con esto.
+
 ## AirPilot Live · la orden de detener con un dictado en curso y la pregunta de observar tras un bloqueo (28 de diciembre de 2026)
 
-Después de una segunda revisión independiente del código, este cambio añade dos reglas. La primera completa la regla 4 del apartado anterior; la segunda, la regla 9 del apartado «paneles, observación continua e instrucciones que se suman». No añade funciones.
+Después de una segunda revisión independiente del código, este cambio añade dos reglas. La primera completa la regla 4 del apartado «permiso de la observación y dictado al detener»; la segunda, la regla 9 del apartado «paneles, observación continua e instrucciones que se suman». No añade funciones.
 
 Reglas que fijan las pruebas:
 
 1. **La orden de detener corta también el dictado.** «detente» y las demás frases de detener, escritas o dictadas, solas o detrás de «pantalla N», cierran el programa que escucha en cuanto Live las reconoce, sin esperar a que la instrucción en marcha suelte el equipo. La frase que ese dictado alcance a entregar después no se escribe en la casilla ni se envía. Para eso, la ventana espera la respuesta a todo lo que se envió mientras se escuchaba y solo después usa la frase dictada. «borra las marcas», «solo guía» y «pantalla N» sin más no cortan el dictado, y lo que se escribe sin detener tampoco lo descarta: la frase se envía después, en su orden. (Desde el 30 de diciembre la ventana ya no espera esas respuestas: lo decide el proceso principal con el turno del dictado. Ver el apartado «el turno del dictado y la casilla de quien escribe».)
 2. **Un bloqueo con la pregunta de observar delante deja sin efecto esa respuesta.** Si el equipo se bloquea o se suspende mientras la tarjeta que pide permiso para observar está en pantalla, un sí a esa tarjeta no vale: Live lo avisa y pregunta otra vez antes de empezar a mirar, las veces que haga falta. Un no se respeta sin volver a preguntar.
 
-Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **704 pruebas de JavaScript** (697 anteriores y 7 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **735 pruebas de JavaScript** (728 anteriores y 7 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
 
 | Grupo | Casos | Evidencia y límite |
 | --- | --- | --- |
 | Bucle de Live | 282 (antes 280) | La orden de detener avisa en el acto a quien aloja el bucle, con una instrucción en marcha y sin ella, con cortesía y detrás de «pantalla N»; las demás órdenes locales, una instrucción corriente y Detener no lo hacen. Un bloqueo con la pregunta de observar delante: sí y después no, sí dos veces, no desde el principio y sin bloqueo. Modelo, pantalla, reloj y ejecutor simulados. |
-| Cableado del proceso principal | 61 (antes 59) | La orden de detener escrita cierra el programa que escucha y descarta la frase que entregue después; «borra las marcas» y «solo guía» no lo cierran; con una instrucción en marcha lo cierra antes de que esta suelte el equipo. Electron y PowerShell de mentira. |
-| Contrato de páginas | 47 (antes 44) | Con un dictado y un bucle que contestan cuando la prueba lo decide: la frase que llega después de escribir la orden de detener no se escribe ni se envía, llegue antes o después que la respuesta del bucle, clara o dudosa; espera la respuesta a todo lo enviado mientras se escuchaba; lo escrito sin detener no la descarta. Sin navegador real. |
+| Cableado del proceso principal | 72 (antes 70) | La orden de detener escrita cierra el programa que escucha y descarta la frase que entregue después; «borra las marcas» y «solo guía» no lo cierran; con una instrucción en marcha lo cierra antes de que esta suelte el equipo. Electron y PowerShell de mentira. |
+| Contrato de páginas | 52 (antes 49) | Con un dictado y un bucle que contestan cuando la prueba lo decide: la frase que llega después de escribir la orden de detener no se escribe ni se envía, llegue antes o después que la respuesta del bucle, clara o dudosa; espera la respuesta a todo lo enviado mientras se escuchaba; lo escrito sin detener no la descarta. Sin navegador real. |
 
 Fallos provocados a propósito en las líneas de este cambio: 20 (10 en el bucle, 8 en la ventana y 2 en el proceso principal). Las pruebas detectan 19. El otro no cambia lo que hace el programa: repite una parada que el bucle ya hizo. Los 37 del apartado anterior se repitieron sobre este código y se detectan todos.
 
@@ -385,12 +449,12 @@ Reglas que fijan las pruebas:
 6. **Una frase que no arranca por una parada no se anuncia como un fallo.** La ventana lo dice con una línea de aviso y queda en «Detenido», o sigue ocupada si lo que quedó en marcha es otra instrucción.
 7. **Con el equipo bloqueado o suspendido Live no escucha.** Si el equipo se bloquea o se suspende mientras un dictado escucha, el dictado se corta, lo que el reconocedor conteste después no cuenta y Live lo dice en la conversación, una sola vez aunque lleguen los dos avisos seguidos. No es una parada de la persona: no cambia el turno, y la frase de un dictado que ya había terminado sigue valiendo. Si Electron no ofrece esos avisos, el dictado sigue acotado por su tiempo máximo de escucha.
 
-Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **722 pruebas de JavaScript** (704 anteriores, menos 2 que fijaban la espera que este cambio quita, más 20 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **753 pruebas de JavaScript** (735 anteriores, menos 2 que fijaban la espera que este cambio quita, más 20 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
 
 | Grupo | Casos | Evidencia y límite |
 | --- | --- | --- |
-| Cableado del proceso principal | 71 (antes 61) | El dictado entrega su frase con el turno en que se pidió; con ese turno arranca si nadie detuvo después y no arranca después de ■, de la tecla Esc reservada ni de la orden de detener, sola o detrás de «pantalla N», hubiera o no algo en marcha y llegue lo que llegue detrás de la orden; ningún otro valor de turno arranca; lo escrito, sin turno, arranca; «borra las marcas», «solo guía», «pantalla N» y una instrucción corriente no cambian el turno; un dictado pedido después de la parada arranca; el aviso de bloqueo o de suspensión corta el dictado que escucha, lo dice una sola vez y no cambia el turno de una frase ya dictada. Electron y PowerShell de mentira. |
-| Contrato de páginas | 55 (antes 47) | Ejecutando el script de la ventana y su puente con dobles que contestan cuando la prueba lo decide: la frase clara sale con su turno, sin esperar respuestas anteriores y sin tocar la casilla; lo escrito sale sin turno; la dudosa espera en la casilla solo si está libre, sale con su turno si nadie la cambió y sin él si se cambió; lo que la persona tiene escrito sigue en la casilla cuando llega una frase y cuando Live contesta una instrucción anterior; detener desde la ventana retira la frase dudosa sin tocar, lo dice y deja lo escrito; la negativa de Live se enseña como aviso; el puente entrega el turno al proceso principal. Sin navegador real. |
+| Cableado del proceso principal | 82 (antes 72) | El dictado entrega su frase con el turno en que se pidió; con ese turno arranca si nadie detuvo después y no arranca después de ■, de la tecla Esc reservada ni de la orden de detener, sola o detrás de «pantalla N», hubiera o no algo en marcha y llegue lo que llegue detrás de la orden; ningún otro valor de turno arranca; lo escrito, sin turno, arranca; «borra las marcas», «solo guía», «pantalla N» y una instrucción corriente no cambian el turno; un dictado pedido después de la parada arranca; el aviso de bloqueo o de suspensión corta el dictado que escucha, lo dice una sola vez y no cambia el turno de una frase ya dictada. Electron y PowerShell de mentira. |
+| Contrato de páginas | 60 (antes 52) | Ejecutando el script de la ventana y su puente con dobles que contestan cuando la prueba lo decide: la frase clara sale con su turno, sin esperar respuestas anteriores y sin tocar la casilla; lo escrito sale sin turno; la dudosa espera en la casilla solo si está libre, sale con su turno si nadie la cambió y sin él si se cambió; lo que la persona tiene escrito sigue en la casilla cuando llega una frase y cuando Live contesta una instrucción anterior; detener desde la ventana retira la frase dudosa sin tocar, lo dice y deja lo escrito; la negativa de Live se enseña como aviso; el puente entrega el turno al proceso principal. Sin navegador real. |
 
 Fallos provocados a propósito en las líneas de este cambio: 53 (28 en el proceso principal, 2 en el puente y 23 en la ventana). Las pruebas detectan 51. Los otros dos no cambian lo que hace el programa: uno toma el turno al terminar de escuchar en vez de al pedir el dictado, y una parada durante la escucha ya corta ese dictado; el otro repite una parada que el bucle ya hizo. En la primera pasada, uno de los de la ventana señaló una comprobación que faltaba, la del estado de la ventana cuando la frase dudosa no se pone en la casilla; se añadió y lo detecta. Los 37 del apartado «permiso de la observación y dictado al detener» se repitieron sobre este código y se detectan todos. De los 20 del apartado de la orden de detener con un dictado en curso, 10 siguen aplicando y se detectan; los otros 10 eran de líneas que este cambio sustituyó.
 
