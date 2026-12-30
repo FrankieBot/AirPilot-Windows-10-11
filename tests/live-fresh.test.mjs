@@ -196,3 +196,20 @@ test('dos miradas que no se pueden comparar no dicen ni que cambió ni que sigue
     assert.equal(fresh.moved(look(), bad), 'unseen');
   }
 });
+
+test('row: la franja a la altura del punto, a todo lo ancho', () => {
+  const [nx, ny] = CENTER; // (640, 360)
+  assert.equal(fresh.row(look(), look(), nx, ny), 'same');
+  const label = paint(look(), 60, 350, 200, 16); // el nombre de la fila, lejos del punto y a su altura
+  assert.equal(fresh.spot(look(), label, nx, ny), 'same');
+  assert.equal(fresh.row(look(), label, nx, ny), 'changed');
+  assert.equal(fresh.row(look(), paint(look(), 60, 600, 200, 16), nx, ny), 'same'); // a otra altura
+  assert.equal(fresh.row(look(), paint(look(), 60, 350, 2, 16), nx, ny), 'same'); // un cursor que parpadea
+});
+
+test('row: sin dos miradas comparables o sin punto válido no afirma nada', () => {
+  assert.equal(fresh.row(null, look(), 500, 500), 'unseen');
+  assert.equal(fresh.row(look(), look(W + 1, H), 500, 500), 'unseen');
+  assert.equal(fresh.row(look(), look(), 500, 1001), 'unseen');
+  assert.equal(fresh.row(look(), look(), 'a', 500), 'unseen');
+});

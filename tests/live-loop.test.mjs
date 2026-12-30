@@ -368,7 +368,7 @@ test('los movimientos del propio agente y un temblor mínimo no cuentan como tom
 
 test('sin lectura del puntero sigue funcionando', async () => {
   // Dos puntos separados: a un píxel uno de otro y sin cambio a la vista, el segundo clic pediría permiso.
-  const r = rig({ noCursor: true, replies: [reply('Dos', [click(1, 1), click(20, 20)])] });
+  const r = rig({ noCursor: true, replies: [reply('Dos', [click(1, 300), click(20, 600)])] });
   await r.run();
   assert.equal(r.acts.length, 2);
 });
@@ -1068,7 +1068,7 @@ test('si se detiene mientras espera ese permiso, no actúa', async () => {
 
 test('tras ese permiso, mover el ratón después cuenta desde donde quedó', async () => {
   const r = rig({
-    answers: ['allow'], replies: [reply('Dos', [click(10, 10), click(20, 20)])],
+    answers: ['allow'], replies: [reply('Dos', [click(10, 300), click(20, 600)])],
     onAct: (rig, actions, expect, reviewed) => (rig.acts.length === 1 && reviewed !== true ? delicate('vault') : undefined),
     onConfirm: (rig) => { rig.pointer = { x: 700, y: 700 }; return 'allow'; }
   });
@@ -1305,6 +1305,115 @@ test('si la zona del clic cambió desde la captura no lo hace: descarta el resto
   assert.match(r.texts('notice')[0], /cambió/);
   assert.deepEqual(r.texts('error'), []);
   assert.deepEqual(r.texts('status').slice(-1), ['Listo.']);
+});
+
+// La fila del clic y lo que dejó en duda una instrucción detenida. En una lista de botones iguales, la zona del punto
+// no cambia aunque la fila pase a ser otra; y una instrucción detenida tras un clic no llegó a ver qué dejó.
+test('si la fila del clic cambió y el botón se ve igual, no hace clic: se lo dice al modelo y vuelve a mirar', async () => {
+  let asked = 0;
+  const r = rig({
+    replies: [reply('Añado', [click(830, 500), type('hola')]), reply('Ahora sí', [click(830, 500)])],
+    onAsk: (rig) => { if (++asked === 1) paint(rig.pixels, 100, 500); } // el nombre de la fila, lejos del botón
+  });
+  await r.run();
+  assert.equal(r.acts.length, 1); // solo el del segundo paso
+  assert.equal(r.frames, 2);
+  assert.match(r.prompts[1], /Clic: NO hecha\. La fila de ese punto cambió/);
+  assert.match(r.prompts[1], /1 acción /);
+  assert.equal(r.texts('notice').length, 1);
+  assert.match(r.texts('notice')[0], /La fila donde iba/);
+  assert.deepEqual(r.confirms, []);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+test('un cambio a otra altura de la pantalla no cuenta como cambio de fila', async () => {
+  const r = rig({ replies: [reply('Añado', [click(830, 500)])], onAsk: popsUp(100, 800) });
+  await r.run();
+  assert.equal(r.acts.length, 1);
+  assert.deepEqual(r.texts('notice'), []);
+});
+
+test('si la fila sigue cambiando en el paso siguiente, lo decide la persona; sin permiso no hay clic', async () => {
+  let asked = 0;
+  const r = rig({
+    replies: [reply('Añado', [click(830, 500)]), reply('Añado', [click(830, 500)])],
+    onAsk: (rig) => { paint(rig.pixels, 100, 500, 6, ++asked % 2 ? 220 : 120); }
+  });
+  await r.run();
+  assert.deepEqual(r.acts, []);
+  assert.equal(r.confirms.length, 1);
+  assert.match(r.confirms[0].reason, /fila de este clic cambió/);
+  assert.deepEqual(r.texts('error'), []);
+  assert.deepEqual(r.events[r.events.length - 1], { type: 'done', outcome: 'review' });
+});
+
+test('detenida justo tras un clic, la instrucción siguiente no lo repite sin preguntar', async () => {
+  const r = rig({
+    replies: [reply('Añado', [click(830, 500)]), reply('Añado', [click(830, 500)])],
+    onAct: (rig) => { if (rig.acts.length === 1) rig.runner.stop(); }
+  });
+  await r.run('añade una visita');
+  assert.equal(r.last(), 'stopped');
+  await r.run('retoma el borrador');
+  assert.equal(r.acts.length, 1); // sin permiso no hay segundo clic
+  assert.equal(r.confirms.length, 1);
+  assert.match(r.confirms[0].reason, /se detuvo justo después de un clic aquí/);
+  assert.deepEqual(r.texts('error'), []);
+  assert.deepEqual(r.events[r.events.length - 1], { type: 'done', outcome: 'review' });
+});
+
+test('esa pregunta cubre un punto vecino en la misma ventana, y con permiso el clic se hace', async () => {
+  const r = rig({
+    answers: ['allow'],
+    replies: [reply('Añado', [click(830, 500)]), reply('Añado', [click(840, 510)])],
+    onAct: (rig) => { if (rig.acts.length === 1) rig.runner.stop(); }
+  });
+  await r.run();
+  await r.run();
+  assert.equal(r.confirms.length, 1);
+  assert.equal(r.acts.length, 2);
+});
+
+test('no pregunta por un punto lejano, por otra ventana ni por otro botón del ratón', async () => {
+  for (const next of [{ at: click(830, 560) }, { at: click(830, 500), front: 'W2' }, { at: { t: 'click', x: 830, y: 500, button: 'right' } }]) {
+    const r = rig({
+      replies: [reply('Añado', [click(830, 500)]), reply('Otro', [next.at])],
+      onAct: (rig) => { if (rig.acts.length === 1) rig.runner.stop(); }
+    });
+    await r.run();
+    if (next.front) r.front = next.front;
+    await r.run();
+    assert.deepEqual(r.confirms, []);
+    assert.equal(r.acts.length, 2);
+  }
+});
+
+test('la duda de una instrucción detenida vale solo para la siguiente, y una que termina sola no deja ninguna', async () => {
+  const stopped = rig({
+    replies: [reply('Añado', [click(830, 500)]), reply('Miro', []), reply('Añado', [click(830, 500)])],
+    onAct: (rig) => { if (rig.acts.length === 1) rig.runner.stop(); }
+  });
+  await stopped.run();
+  await stopped.run();
+  await stopped.run();
+  assert.deepEqual(stopped.confirms, []);
+  assert.equal(stopped.acts.length, 2);
+  const whole = rig({ replies: [reply('Añado', [click(830, 500)]), reply('Añado', [click(830, 500)])] });
+  await whole.run();
+  await whole.run();
+  assert.deepEqual(whole.confirms, []);
+  assert.equal(whole.acts.length, 2);
+});
+
+test('una instrucción detenida tras un clic cuyo cambio sí se vio en ese punto no deja duda', async () => {
+  let n = 0;
+  const r = rig({
+    replies: [reply('Dos', [click(830, 500), click(100, 100)]), reply('Añado', [click(830, 500)])],
+    onAct: (rig) => { n += 1; if (n === 1) paint(rig.pixels, 830, 500); if (n === 2) rig.runner.stop(); }
+  });
+  await r.run();
+  await r.run();
+  assert.equal(r.confirms.filter((asked) => /se detuvo justo después/.test(asked.reason)).length, 0);
 });
 
 test('un cambio en otra parte de la pantalla no impide el clic', async () => {
@@ -3014,7 +3123,7 @@ for (const code of ['focus', 'self']) {
 test('un clic que AirPilot no hizo por caer sobre su propia ventana no borra lo pendiente', async () => {
   const r = rig({
     answers: ['allow'],
-    replies: [reply('Escribo y hago clic', [type('del *'), click(10, 10)]), reply('Envío', [key('enter')])],
+    replies: [reply('Escribo y hago clic', [type('del *'), click(10, 500)]), reply('Envío', [key('enter')])],
     onAct: (rig, actions) => (actions[0].t === 'click' ? refusal('own') : undefined)
   });
   await r.run();
