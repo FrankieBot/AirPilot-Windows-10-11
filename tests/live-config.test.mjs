@@ -8,7 +8,8 @@ const { DEFAULTS, PACES, merge } = require('../lib/live_config.js');
 test('los ajustes de fábrica actúan con permiso, a ritmo normal y dictan en español', () => {
   assert.deepEqual(merge(), {
     provider: 'claude', model: 'claude-opus-5-5', effort: 'max',
-    mode: 'act', paceMs: 400, voiceLanguage: 'es', screen: null, shield: true, limits: { perHour: 40, perDay: 200 }
+    mode: 'act', paceMs: 400, voiceLanguage: 'es', screen: null, shield: true, limits: { perHour: 40, perDay: 200 },
+    watch: { everySec: 20, asks: 30, minutes: 20 }
   });
   assert.deepEqual(PACES, [150, 400, 1000]);
   assert.ok(Object.isFrozen(DEFAULTS));
@@ -17,7 +18,7 @@ test('los ajustes de fábrica actúan con permiso, a ritmo normal y dictan en es
 test('acepta los cambios válidos sin tocar el original', () => {
   const before = merge();
   const after = merge(before, { provider: 'codex', model: '  gpt-6.3-astra  ', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 5, perDay: 9 } });
-  assert.deepEqual(after, { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', screen: null, shield: true, limits: { perHour: 5, perDay: 9 } });
+  assert.deepEqual(after, { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', screen: null, shield: true, limits: { perHour: 5, perDay: 9 }, watch: { everySec: 20, asks: 30, minutes: 20 } });
   assert.equal(before.mode, 'act');
   assert.notEqual(after.limits, before.limits);
 });
@@ -43,7 +44,7 @@ test('los topes se corrigen y se pueden cambiar de uno en uno', () => {
 
 test('ignora ajustes que no existen y recorta textos largos', () => {
   const after = merge(undefined, { maxSteps: 99, admin: true, model: 'm'.repeat(300), effort: 'e'.repeat(300) });
-  assert.deepEqual(Object.keys(after).sort(), ['effort', 'limits', 'mode', 'model', 'paceMs', 'provider', 'screen', 'shield', 'voiceLanguage']);
+  assert.deepEqual(Object.keys(after).sort(), ['effort', 'limits', 'mode', 'model', 'paceMs', 'provider', 'screen', 'shield', 'voiceLanguage', 'watch']);
   assert.equal(after.model.length, 80);
   assert.equal(after.effort.length, 20);
 });
@@ -73,4 +74,23 @@ test('dejar las ventanas de AirPilot fuera de las capturas viene activado y solo
   assert.equal(merge({ shield: false }, { shield: true }).shield, true);
   for (const odd of [0, 'no', null, undefined, 'false', {}]) assert.equal(merge({ shield: false }, { shield: odd }).shield, false, String(odd));
   for (const odd of [0, 'no', null, 'false']) assert.equal(merge(undefined, { shield: odd }).shield, true, String(odd));
+});
+
+test('la observación continua se ajusta de un valor en uno, acotada, y lo inválido la deja como estaba', () => {
+  const base = merge();
+  assert.notEqual(base.watch, DEFAULTS.watch); // cada juego de ajustes lleva su copia
+  assert.ok(Object.isFrozen(DEFAULTS.watch));
+  const slow = merge(base, { watch: { everySec: 60 } });
+  assert.deepEqual(slow.watch, { everySec: 60, asks: 30, minutes: 20 });
+  assert.deepEqual(merge(slow, { watch: { asks: 9999, minutes: 0 } }).watch, { everySec: 60, asks: 200, minutes: 1 });
+  for (const bad of ['siempre', null, 7, [5, 5, 5], { everySec: 'x', asks: null }]) {
+    assert.deepEqual(merge(slow, { watch: bad }).watch, slow.watch);
+  }
+  assert.deepEqual(base.watch, { everySec: 20, asks: 30, minutes: 20 });
+  assert.notEqual(merge(slow).watch, slow.watch);
+});
+
+test('unos ajustes guardados con la observación dañada vuelven a sus valores de fábrica', () => {
+  assert.deepEqual(merge({ watch: { everySec: -1, asks: 'muchas', minutes: 1e9 } }).watch, { everySec: 5, asks: 30, minutes: 120 });
+  assert.deepEqual(merge({ watch: 'x' }).watch, { everySec: 20, asks: 30, minutes: 20 });
 });

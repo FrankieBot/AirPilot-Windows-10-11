@@ -92,7 +92,8 @@ function boot(t, options = {}) {
   const r = {
     tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
     pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
-    displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: []
+    displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: [],
+    power: {} // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
   };
 
   class FakeWindow {
@@ -161,6 +162,10 @@ function boot(t, options = {}) {
     }
   };
   if (options.toPx) r.electron.screen.dipToScreenRect = (_window, rect) => options.toPx(rect);
+  // El aviso de Electron de que el equipo se bloqueó o se suspendió; `noPower` es un Electron que no lo ofrece.
+  if (!options.noPower) {
+    r.electron.powerMonitor = { on: (name, listener) => { if (options.brokenPower) throw new Error('sin avisos del equipo'); r.power[name] = listener; } };
+  }
   r.subs = {
     environment: () => ({ SystemRoot: path.join(tmp, 'Windows'), NO_COLOR: '1' }),
     sessionStatus: async () => (options.session === undefined ? { plan: 'max' } : options.session),
@@ -335,11 +340,13 @@ test('si no puede reservar Esc, no consulta ni actúa', async (t) => {
 test('guarda los ajustes corregidos y los vuelve a leer', async (t) => {
   const r = boot(t, { stored: { provider: 'codex', mode: 'libre', limits: { perHour: 3 } } });
   assert.deepEqual(await r.invoke('live:getConfig'), {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true,
+    watch: { everySec: 20, asks: 30, minutes: 20 }
   });
-  const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, admin: true });
+  const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, watch: { everySec: '10', asks: 0, minutes: '' }, admin: true });
   assert.deepEqual(saved, {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true,
+    watch: { everySec: 10, asks: 1, minutes: 20 }
   });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8')), saved);
   assert.deepEqual((await r.invoke('live:usage')).day, { used: 0, limit: 9 });
@@ -364,6 +371,13 @@ test('limpiar marcas vacía la capa', async (t) => {
   assert.deepEqual(r.overlaySent('overlay:shapes').pop(), []);
 });
 
+/** Lo que el dictado entendió, sin el turno con que viaja: ese número solo le sirve al proceso principal. */
+function spoken(result) {
+  const { turn, ...rest } = result;
+  assert.equal(Number.isInteger(turn), true, 'la frase de un dictado trae su turno');
+  return rest;
+}
+
 test('el dictado pide español y explica el micrófono silenciado', async (t) => {
   const r = boot(t, { voice: (ps) => ps.finish(JSON.stringify({ ok: false, code: 'muted', device: 'Mic de prueba' }) + '\r\n') });
   const result = await r.invoke('live:voice');
@@ -381,7 +395,7 @@ test('el dictado pide español y explica el micrófono silenciado', async (t) =>
 
 test('el dictado entrega la frase en el idioma elegido y avisa si conviene revisarla', async (t) => {
   const r = boot(t, { stored: { voiceLanguage: 'en' }, voice: (ps) => ps.finish(JSON.stringify({ ok: true, text: 'open notepad', confidence: 0.41, language: 'en-US' }) + '\n') });
-  assert.deepEqual(await r.invoke('live:voice'), { ok: true, text: 'open notepad', language: 'en-US', review: true });
+  assert.deepEqual(spoken(await r.invoke('live:voice')), { ok: true, text: 'open notepad', language: 'en-US', review: true });
   assert.deepEqual(r.ps[0].args.slice(6), ['-Language', 'en']);
 });
 
@@ -408,6 +422,242 @@ test('si PowerShell no arranca, lo dice', async (t) => {
   const result = await r.invoke('live:voice');
   assert.equal(result.ok, false);
   assert.match(result.error, /No se pudo iniciar el dictado/);
+});
+
+test('Detener durante un dictado suelta el micrófono y la frase que llegue después no se entrega', async (t) => {
+  const r = boot(t);
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  assert.deepEqual(await r.invoke('live:stop'), { ok: true });
+  // El reconocedor aún alcanza a contestar con una frase clara: ya no cuenta.
+  r.ps[0].finish(JSON.stringify({ ok: true, text: 'PRUEBA', confidence: 0.99, language: 'es-ES' }) + '\n');
+  assert.deepEqual(await heard, { ok: false, code: 'stopped', error: 'Detuviste el dictado.' });
+  assert.equal(r.ps[0].child.killed, true);
+  // Después se puede dictar otra vez, y ese dictado sí entrega su frase.
+  const again = r.invoke('live:voice');
+  await r.until('el segundo dictado', () => r.ps.length === 2);
+  r.ps[1].finish(JSON.stringify({ ok: true, text: 'abre el bloc de notas', confidence: 0.93, language: 'es-ES' }) + '\n');
+  assert.deepEqual(spoken(await again), { ok: true, text: 'abre el bloc de notas', language: 'es-ES', review: false });
+  // Un dictado que ya terminó no queda apuntado: detener después no toca su programa.
+  await r.invoke('live:stop');
+  assert.notEqual(r.ps[1].child.killed, true);
+});
+
+test('la tecla Esc que detiene a AirPilot también corta el dictado que estuviera escuchando', async (t) => {
+  const r = boot(t, { replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])] });
+  assert.deepEqual(await r.invoke('live:start', 'abre ejecutar'), { ok: true });
+  await r.asked(); // con la pregunta delante, Esc está reservada
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  r.shortcuts.get('Escape')();
+  assert.equal((await heard).code, 'stopped');
+  assert.equal(r.ps[0].child.killed, true);
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+});
+
+test('la orden de detener escrita corta también el dictado que estuviera escuchando; las demás órdenes locales no', async (t) => {
+  const r = boot(t);
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  assert.deepEqual(await r.invoke('live:start', 'detente'), { ok: true, handled: true, order: 'stop' });
+  // El reconocedor aún alcanza a contestar con una frase clara: ya no cuenta.
+  r.ps[0].finish(JSON.stringify({ ok: true, text: 'PRUEBA', confidence: 0.99, language: 'es-ES' }) + '\n');
+  assert.deepEqual(await heard, { ok: false, code: 'stopped', error: 'Detuviste el dictado.' });
+  assert.equal(r.ps[0].child.killed, true);
+  // Borrar las marcas o pasar a «solo guía» no detienen nada: el dictado sigue escuchando y entrega su frase.
+  const again = r.invoke('live:voice');
+  await r.until('el segundo dictado', () => r.ps.length === 2);
+  for (const said of ['borra las marcas', 'solo guía']) assert.equal((await r.invoke('live:start', said)).handled, true, said);
+  assert.notEqual(r.ps[1].child.killed, true);
+  r.ps[1].finish(JSON.stringify({ ok: true, text: 'abre el bloc de notas', confidence: 0.93, language: 'es-ES' }) + '\n');
+  assert.deepEqual(spoken(await again), { ok: true, text: 'abre el bloc de notas', language: 'es-ES', review: false });
+});
+
+test('con una instrucción en marcha, la orden de detener corta el dictado sin esperar a que lo anterior suelte el equipo', async (t) => {
+  const r = boot(t, { replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])] });
+  assert.deepEqual(await r.invoke('live:start', 'abre ejecutar'), { ok: true });
+  await r.asked();
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  const order = r.invoke('live:start', 'detente');
+  assert.equal(r.ps[0].child.killed, true); // al reconocer la orden, antes de que tenga respuesta
+  assert.equal((await heard).code, 'stopped');
+  assert.equal((await order).order, 'stop'); // la orden contesta cuando la instrucción ya soltó el equipo
+  assert.equal(r.events('stopped').length, 1);
+  assert.equal(r.acts().length, 0);
+});
+
+// --- El turno de un dictado. Su frase viaja a la ventana y vuelve como instrucción: entre lo uno y lo otro se pudo detener. ---
+const PHRASE = JSON.stringify({ ok: true, text: 'PRUEBA', confidence: 0.99, language: 'es-ES' }) + '\n';
+const WAITS_F8 = () => reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }]); // una instrucción que se queda esperando el permiso
+const UNSENT = { ok: false, code: 'stopped', error: 'Detuviste el dictado.' };
+const cards = (r) => r.events('confirm').filter((e) => e.request).length;
+
+/** Pide un dictado y deja que el reconocedor entregue una frase clara: lo que el proceso principal le envía a la ventana. */
+async function dictated(r) {
+  const index = r.ps.length;
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === index + 1);
+  r.ps[index].finish(PHRASE);
+  return heard;
+}
+
+test('la frase de un dictado sale con el turno en que se pidió y, si nadie detuvo después, arranca con él', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
+  await r.invoke('live:stop'); // una parada anterior al dictado no cuenta para él
+  const phrase = await dictated(r);
+  assert.deepEqual(spoken(phrase), { ok: true, text: 'PRUEBA', language: 'es-ES', review: false });
+  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  await r.finished();
+  assert.equal(r.asks.length, 1);
+});
+
+test('una frase ya reconocida no arranca si después llegó la orden de detener, aunque otra orden se le adelante en el bucle', async (t) => {
+  // Con una instrucción en marcha, la orden de detener espera a que esta suelte el equipo, y lo que llegue entretanto
+  // ocupa su sitio. La frase del dictado, que ya viajaba hacia la ventana, llega la última.
+  const later = { 'pantalla 2': false, 'abre ejecutar otra vez': true }; // lo que llega detrás, y si deja algo en marcha
+  for (const [text, running] of Object.entries(later)) {
+    const r = boot(t, { displays: TRIO, stored: { screen: said(1) }, replies: [WAITS_F8(), WAITS_F8()] });
+    assert.deepEqual(await r.invoke('live:start', 'abre ejecutar'), { ok: true }, text);
+    await r.asked();
+    const phrase = await dictated(r);
+    const order = r.invoke('live:start', 'detente');
+    const next = r.invoke('live:start', text);
+    await order;
+    await next;
+    if (running) await r.until('la segunda pregunta', () => cards(r) === 2);
+    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), Object.assign({ running: running }, UNSENT), text);
+    assert.equal(r.asks.length, running ? 2 : 1, text); // ninguna consulta por la frase
+    assert.deepEqual(r.acts(), [], text);
+    if (running) assert.equal(cards(r), 2, text); // y lo que estaba en marcha sigue como estaba
+    await r.invoke('live:stop');
+  }
+});
+
+test('cualquier parada posterior al dictado deja sin efecto su frase: ■, la tecla Esc y la orden de detener', async (t) => {
+  const stops = {
+    'el botón ■': (r) => r.invoke('live:stop'),
+    'la tecla Esc': (r) => r.shortcuts.get('Escape')(),
+    'la orden escrita': (r) => r.invoke('live:start', 'detente'),
+    'la orden detrás de «pantalla 2»': (r) => r.invoke('live:start', 'pantalla 2, detente')
+  };
+  for (const [name, stop] of Object.entries(stops)) {
+    const r = boot(t, { displays: TRIO, stored: { screen: said(1) }, replies: [WAITS_F8(), reply('Listo')] });
+    await r.invoke('live:start', 'abre ejecutar');
+    await r.asked(); // con la pregunta delante, Esc está reservada
+    const phrase = await dictated(r);
+    await stop(r);
+    await r.until('que lo anterior se detenga', () => r.events('stopped').length === 1);
+    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), Object.assign({ running: false }, UNSENT), name);
+    assert.equal(r.asks.length, 1, name);
+    // La misma frase, escrita por la persona, sí arranca: lo que dejó de valer es el turno de aquel dictado.
+    assert.deepEqual(await r.invoke('live:start', phrase.text), { ok: true }, name);
+    await r.until('que termine la escrita', () => r.events('done').length === 1);
+    assert.equal(r.asks.length, 2, name);
+  }
+});
+
+test('la orden de detener deja sin efecto la frase aunque no hubiera nada en marcha que detener', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
+  const phrase = await dictated(r);
+  assert.equal((await r.invoke('live:start', 'detente')).order, 'stop');
+  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), Object.assign({ running: false }, UNSENT));
+  assert.equal(r.asks.length, 0);
+});
+
+test('solo el turno en vigor arranca la frase: cualquier otro valor se queda sin arrancar', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
+  const phrase = await dictated(r);
+  for (const turn of [phrase.turn + 1, phrase.turn - 1, String(phrase.turn), true, {}, NaN]) {
+    assert.deepEqual(await r.invoke('live:start', phrase.text, turn), Object.assign({ running: false }, UNSENT), String(turn));
+  }
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  await r.finished();
+  assert.equal(r.asks.length, 1);
+});
+
+test('lo que escribe la persona no lleva turno y arranca aunque acabe de haber una parada', async (t) => {
+  for (const none of [undefined, null]) { // un argumento que falta puede llegar de las dos formas
+    const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
+    await r.invoke('live:stop');
+    assert.deepEqual(await r.invoke('live:start', 'PRUEBA', none), { ok: true }, String(none));
+    await r.finished();
+    assert.equal(r.asks.length, 1, String(none));
+  }
+});
+
+test('lo que no detiene no deja sin efecto la frase: borrar las marcas, pasar a solo guía, otra pantalla u otra instrucción', async (t) => {
+  for (const other of ['borra las marcas', 'solo guía', 'pantalla 2', 'abre el bloc de notas']) {
+    const plain = other === 'abre el bloc de notas'; // una instrucción corriente: consulta al modelo como cualquiera
+    const r = boot(t, { displays: TRIO, stored: { screen: said(1), mode: 'guide' }, replies: [reply('Listo'), reply('Listo')] });
+    const phrase = await dictated(r);
+    if (plain) {
+      assert.deepEqual(await r.invoke('live:start', other), { ok: true }, other);
+      await r.until('que termine la escrita', () => r.events('done').length === 1);
+    } else {
+      assert.equal((await r.invoke('live:start', other)).handled, true, other);
+    }
+    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true }, other);
+    await r.until('que termine', () => r.events('done').length === (plain ? 2 : 1));
+    assert.equal(r.asks.length, plain ? 2 : 1, other);
+  }
+});
+
+test('un dictado pedido después de la parada tiene turno nuevo, y su frase arranca', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
+  const first = await dictated(r);
+  await r.invoke('live:stop');
+  const second = await dictated(r);
+  assert.deepEqual(await r.invoke('live:start', first.text, first.turn), Object.assign({ running: false }, UNSENT));
+  assert.deepEqual(await r.invoke('live:start', second.text, second.turn), { ok: true });
+  await r.finished();
+  assert.equal(r.asks.length, 1);
+});
+
+test('cerrar la ventana de Live corta también el dictado que estuviera escuchando', async (t) => {
+  const r = boot(t);
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  r.panel.destroyed = true;
+  r.panel.listeners.closed();
+  assert.equal((await heard).code, 'stopped');
+  assert.equal(r.ps[0].child.killed, true);
+});
+
+test('que el equipo se bloquee o se suspenda corta también el dictado que estuviera escuchando, y AirPilot lo dice', async (t) => {
+  for (const signals of [['lock-screen'], ['suspend'], ['lock-screen', 'suspend']]) { // el último: un aviso detrás del otro
+    const r = boot(t);
+    const heard = r.invoke('live:voice');
+    await r.until('el dictado', () => r.ps.length === 1);
+    for (const signal of signals) r.power[signal]();
+    assert.equal(r.ps[0].child.killed, true, signals.join());
+    r.ps[0].finish(PHRASE); // el reconocedor aún alcanza a contestar con una frase clara: ya no cuenta
+    assert.deepEqual(await heard, UNSENT, signals.join());
+    assert.deepEqual(r.texts('notice'), ['El equipo se bloqueó o se suspendió, así que dejé de escuchar.'], signals.join());
+    assert.equal(r.asks.length, 0, signals.join());
+  }
+});
+
+test('que el equipo se bloquee o se suspenda no deja sin efecto la frase de un dictado que ya había terminado', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
+  const phrase = await dictated(r);
+  for (const signal of ['lock-screen', 'suspend']) r.power[signal]();
+  assert.deepEqual(r.texts('notice'), []); // no había nada escuchando que cortar
+  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  await r.finished();
+  assert.equal(r.asks.length, 1);
+});
+
+test('comprobar el micrófono no se corta al detener: no escucha nada', async (t) => {
+  const r = boot(t);
+  const check = r.invoke('live:voiceCheck');
+  await r.until('la comprobación', () => r.ps.length === 1);
+  await r.invoke('live:stop');
+  assert.notEqual(r.ps[0].child.killed, true);
+  r.ps[0].finish(JSON.stringify({ ok: true, check: true, found: true, device: 'Mic de prueba', muted: false, volume: 80, recognizers: ['es-ES'], language: 'es-ES' }) + '\n');
+  assert.deepEqual(await check, { ok: true, warning: '' });
 });
 
 test('la comprobación del micrófono no dicta y devuelve el aviso', async (t) => {
@@ -793,4 +1043,164 @@ test('cada instrucción deja en la ventana una traza con cuentas y tiempos, sin 
   const text = JSON.stringify(traces[0]);
   for (const mark of ['INSTRUCCION-PRIVADA', 'RESPUESTA-PRIVADA', 'jpeg-']) assert.ok(!text.includes(mark), mark);
   assert.deepEqual(r.events().slice(-2).map((e) => e.type), ['trace', 'done']);
+});
+
+// Paneles: notas del modelo en la capa. Sus reglas se prueban en live-panels.test.mjs y el bucle en live-loop.test.mjs.
+const CRITERIO = { t: 'panel', id: 'criterio', title: 'CRITERIO', text: 'Primera noticia', x: 600, y: 100, w: 300 };
+
+test('un panel del modelo llega a la capa sin pasar por el ejecutor, también en Solo guía', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Lo anoto', [CRITERIO])] });
+  await r.invoke('live:start', 'pon un panel al lado del video');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.overlaySent('overlay:panels').pop(), {
+    stacks: [{ x: 600, y: 100, w: 300, items: [{ id: 'criterio', title: 'CRITERIO', text: 'Primera noticia', kind: 'text' }] }],
+    watch: null
+  });
+  assert.deepEqual(r.acts(), []);
+});
+
+test('si la capa ya no existe, un panel del modelo no se le envía y la instrucción termina igual', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Lo anoto', [CRITERIO])] });
+  r.overlay.destroyed = true; // la capa se cerró por su cuenta: Electron no deja enviarle nada a una ventana destruida
+  await r.invoke('live:start', 'pon un panel al lado del video');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.overlaySent('overlay:panels'), []);
+});
+
+test('borrar desde la ventana de Live quita también los paneles de la capa', async (t) => {
+  const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Lo anoto', [CRITERIO])] });
+  await r.invoke('live:start', 'pon un panel');
+  await r.finished();
+  assert.equal(r.overlaySent('overlay:panels').pop().stacks.length, 1);
+  assert.deepEqual(await r.invoke('live:clear'), { ok: true });
+  assert.deepEqual(r.overlaySent('overlay:panels').pop(), { stacks: [], watch: null });
+  assert.deepEqual(r.overlaySent('overlay:shapes').pop(), []);
+});
+
+// Observación continua. El bucle que mira se prueba en live-loop.test.mjs con un reloj de mentira; aquí, la conexión real:
+// la tarjeta con F8, la tecla Esc, lo que recibe la capa y el aviso de Electron de que el equipo se bloqueó.
+const keep = (say, actions) => JSON.stringify({ say: say, actions: actions || [], done: true, watch: true });
+const STARTED = /^Sigo mirando la pantalla: una captura cada 20 segundos, solo si cambia, hasta 30 consultas o 20 minutos\./;
+
+/** Una instrucción cuyo modelo pide seguir mirando, parada en la tarjeta que pide permiso. */
+async function offered(t, options) {
+  const r = boot(t, Object.assign({ stored: { mode: 'guide' }, replies: [keep('Lo sigo', [CRITERIO])] }, options));
+  assert.deepEqual(await r.invoke('live:start', 'comenta el video mientras avanza'), { ok: true });
+  await r.asked();
+  return r;
+}
+
+/** La misma, ya con el F8 de la persona: AirPilot quedó observando. */
+async function observing(t, options) {
+  const r = await offered(t, options);
+  r.shortcuts.get('F8')();
+  await r.until('el aviso de que está mirando', () => r.texts('notice').some((text) => STARTED.test(text)));
+  return r;
+}
+
+test('seguir mirando espera tu permiso en una tarjeta, y si dices que no, no captura ni consulta más', async (t) => {
+  const r = await offered(t);
+  const question = r.question();
+  assert.equal(question.kind, 'watch');
+  assert.equal(question.title, '¿Sigo mirando la pantalla?');
+  assert.equal(question.seconds, 30);
+  assert.equal(question.key, true);
+  assert.equal(question.reason, 'Para mantener al día lo que pediste, enviaría a Claude, por Claude Code, una captura de la pantalla cada 20 segundos, solo cuando cambie.');
+  assert.match(question.detail, /llevas 1 de 40 en la última hora y 1 de 200 en las últimas 24 horas/);
+  assert.match(question.detail, /Para parar: ■ en AirPilot Live o di «detente»\.$/);
+  assert.deepEqual(r.overlaySent('overlay:prompt').pop(), question);
+  const captures = r.captures;
+  assert.deepEqual(await r.invoke('live:confirm', { id: question.id, allow: false }), { ok: true });
+  await r.finished();
+  assert.equal(r.events('done').pop().outcome, 'complete');
+  assert.equal(r.captures, captures);
+  assert.equal(r.asks.length, 1);
+  assert.equal(r.shortcuts.size, 0);
+  const view = r.overlaySent('overlay:panels').pop();
+  assert.equal(view.watch, null);
+  assert.equal(view.stacks.length, 1);
+});
+
+test('con tu F8 queda observando: suelta las teclas, la capa lo dice, y detener lo corta y limpia la pantalla', async (t) => {
+  const r = await offered(t);
+  assert.deepEqual([...r.shortcuts.keys()].sort(), ['Escape', 'F8']);
+  r.shortcuts.get('F8')();
+  await r.until('el aviso de que está mirando', () => r.texts('notice').some((text) => STARTED.test(text)));
+  assert.equal(r.shortcuts.size, 0); // mientras solo mira, ni F8 ni Esc quedan reservadas: son de los demás programas
+  assert.deepEqual(r.overlaySent('overlay:panels').pop().watch, { used: 0, asks: 30 });
+  assert.equal(r.events('done').length + r.events('stopped').length, 0);
+  const captures = r.captures;
+  assert.deepEqual(await r.invoke('live:stop'), { ok: true });
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+  assert.deepEqual(r.overlaySent('overlay:panels').pop(), { stacks: [], watch: null });
+  assert.equal(r.captures, captures);
+  assert.equal(r.asks.length, 1);
+  assert.equal(r.shortcuts.size, 0);
+});
+
+test('una instrucción nueva mientras observa se suma: la capa conserva el panel, no hay otra tarjeta y sigue mirando', async (t) => {
+  const recursos = { t: 'panel', id: 'recursos', title: 'Recursos', text: 'Fuentes de la noticia' };
+  const r = await observing(t, { replies: [keep('Lo sigo', [CRITERIO]), reply('Añadido', [recursos])] });
+  assert.deepEqual(await r.invoke('live:start', 'añade un panel con los recursos'), { ok: true });
+  await r.until('volver a mirar con el mismo permiso', () => r.texts('notice').some((text) => /^Sigo mirando la pantalla con el mismo permiso/.test(text)));
+  assert.equal(r.events('stopped').length, 0);
+  assert.deepEqual(r.events('done').map((e) => e.outcome), ['joined']);
+  assert.equal(r.events('confirm').filter((e) => e.request).length, 1); // una sola tarjeta: la del principio
+  assert.equal(r.asks.length, 2);
+  assert.match(r.asks[1].prompt, /1\. «comenta el video mientras avanza» \(ya atendida\)/);
+  assert.ok(r.asks[1].prompt.includes('Instrucción de la persona: añade un panel con los recursos\n'));
+  const view = r.overlaySent('overlay:panels').pop();
+  assert.deepEqual(view.stacks.flatMap((stack) => stack.items.map((item) => item.id)).sort(), ['criterio', 'recursos']);
+  assert.deepEqual(view.watch, { used: 0, asks: 30 });
+  assert.equal(r.shortcuts.size, 0);
+  assert.deepEqual(await r.invoke('live:stop'), { ok: true });
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+  assert.deepEqual(r.overlaySent('overlay:panels').pop(), { stacks: [], watch: null });
+});
+
+for (const [signal, what] of [['lock-screen', 'se bloquea'], ['suspend', 'se suspende']]) {
+  test('si el equipo ' + what + ' mientras observa, AirPilot deja de mirar y los paneles se quedan', async (t) => {
+    const r = await observing(t);
+    assert.equal(typeof r.power[signal], 'function', 'Live no escucha el aviso «' + signal + '» de Electron');
+    r.power[signal]();
+    await r.finished();
+    assert.equal(r.lastEvent(), 'done');
+    assert.equal(r.events('done').pop().outcome, 'ended');
+    assert.ok(r.texts('notice').includes('El equipo se bloqueó o se suspendió, así que dejé de mirar. Los paneles quedan como estaban.'));
+    const view = r.overlaySent('overlay:panels').pop();
+    assert.equal(view.watch, null);
+    assert.equal(view.stacks.length, 1);
+    assert.equal(r.asks.length, 1);
+    assert.equal(r.shortcuts.size, 0);
+  });
+}
+
+test('que el equipo se bloquee no corta una instrucción que no está observando, ni hace nada sin instrucción', async (t) => {
+  const r = boot(t, { replies: [reply('Abro Ejecutar', [{ t: 'key', keys: 'win+r' }])] });
+  for (const signal of ['lock-screen', 'suspend']) r.power[signal]();
+  assert.deepEqual(r.events(), []);
+  await r.invoke('live:start', 'abre ejecutar');
+  await r.asked();
+  for (const signal of ['lock-screen', 'suspend']) r.power[signal]();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(r.events('done').length + r.events('stopped').length, 0);
+  assert.ok(r.events('confirm').pop().request, 'la pregunta de permiso sigue en pantalla');
+  r.shortcuts.get('F8')();
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.acts(), [{ actions: [{ t: 'key', keys: 'win+r' }], screen: ONE }]);
+});
+
+test('Live abre y observa aunque Electron no ofrezca el aviso de bloqueo o falle al pedirlo', async (t) => {
+  for (const options of [{ noPower: true }, { brokenPower: true }]) {
+    const r = await observing(t, options);
+    assert.deepEqual(r.power, {});
+    await r.invoke('live:stop');
+    await r.finished();
+    assert.equal(r.lastEvent(), 'stopped', JSON.stringify(options));
+  }
 });

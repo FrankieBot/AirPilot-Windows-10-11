@@ -7,6 +7,8 @@ const input = $('#instruction');
 let busy = false;
 let question = null; // pregunta de permiso que está en pantalla
 let countdown = null;
+let halts = 0; // veces que la persona detuvo desde esta ventana: un dictado pedido antes ya no escribe ni envía nada
+let heard = null; // la frase dictada que espera revisión en la casilla, con el turno de su dictado
 
 function addLine(kind, text) {
   const div = document.createElement('div');
@@ -58,14 +60,18 @@ function showQuestion(view) {
   $('#confirmDetail').hidden = !question.detail;
   // Preguntar por la pantalla no es pedir permiso: F8 elige la pantalla del puntero, y el botón, la de esta ventana.
   const which = question.kind === 'screen';
-  $('#allow').textContent = (which ? 'Usar esta pantalla' : 'Permitir') + (question.key ? ' (F8)' : '');
-  $('#deny').textContent = which ? 'Ahora no' : 'No permitir';
+  // Seguir mirando tampoco es una acción: se contesta si sigue o no, y sin respuesta no se envía nada más.
+  const watch = question.kind === 'watch';
+  $('#confirm').classList.toggle('long', watch); // esa tarjeta se muestra entera: su última línea dice cómo parar
+  $('#allow').textContent = (which ? 'Usar esta pantalla' : watch ? 'Seguir mirando' : 'Permitir') + (question.key ? ' (F8)' : '');
+  $('#deny').textContent = which ? 'Ahora no' : watch ? 'No seguir' : 'No permitir';
   let left = question.seconds;
   const tick = () => {
     const keys = question.key ? 'F8 permite desde cualquier ventana. ' : 'F8 está ocupada por otro programa: contesta con estos botones. ';
     const screenKeys = (question.key ? 'F8 elige la pantalla donde esté el puntero, desde cualquier ventana. ' : 'F8 está ocupada por otro programa. ') +
       'El botón elige la pantalla donde está esta ventana. ';
-    $('#confirmHint').textContent = (which ? screenKeys + 'Si no contestas, no se captura nada.' : keys + 'Si no contestas, no se hace.') + ' Quedan ' + left + ' s.';
+    $('#confirmHint').textContent = (which ? screenKeys + 'Si no contestas, no se captura nada.'
+      : keys + (watch ? 'Si no contestas, no sigo mirando.' : 'Si no contestas, no se hace.')) + ' Quedan ' + left + ' s.';
   };
   tick();
   countdown = setInterval(() => { left = Math.max(0, left - 1); tick(); }, 1000);
@@ -93,30 +99,70 @@ window.liveApi.onEvent((ev) => {
   else if (ev.type === 'screens') { showScreens(ev); }
   else if (ev.type === 'mode') { $('#mode').value = ev.mode === 'guide' ? 'guide' : 'act'; }
   else if (ev.type === 'trace') { addLine('info', ev.text); }
+  else if (ev.type === 'done' && ev.outcome === 'joined') {
+    // Se le sumó una instrucción, que arranca enseguida: el trabajo sigue y la ventana sigue ocupada.
+    statusEl.textContent = 'Sumando tu instrucción…';
+  }
   else if (ev.type === 'done') {
     setBusy(false);
+    // 'ended': una observación que terminó sin fallo (la cerró el modelo, un tope sin renovar o el bloqueo del equipo).
     statusEl.textContent = ev.outcome === 'complete' ? 'Listo'
-      : ev.outcome === 'limit' ? 'Límite de pasos alcanzado' : 'Revisar';
+      : ev.outcome === 'limit' ? 'Límite de pasos alcanzado'
+        : ev.outcome === 'ended' ? 'Observación terminada' : 'Revisar';
   }
   else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; }
 });
 
-async function send() {
-  const text = input.value.trim();
-  if (!text) { if (busy) window.liveApi.stop(); return; }
-  input.value = '';
+/** La casilla guarda, sin que nadie la haya cambiado, la frase dictada que espera revisión. */
+function waits() {
+  return Boolean(heard && input.value.trim() === heard.text.trim());
+}
+
+/**
+ * Detener desde esta ventana. La frase de un dictado que aún estuviera escuchando llega tarde y no se usa, y la que
+ * esperaba revisión en la casilla sin tocar se retira, diciendo cuál era.
+ */
+function halt() {
+  halts += 1;
+  if (waits()) {
+    addLine('info', 'Retiré de la casilla la frase dictada «' + heard.text + '»: detuviste antes de enviarla.');
+    input.value = '';
+  }
+  heard = null;
+  window.liveApi.stop();
+}
+
+/**
+ * Envía una instrucción a Live. `turn` es el turno del dictado del que salió la frase: con él, Live no la arranca si
+ * después de pedir aquel dictado hubo una parada, la viera o no esta ventana. Lo que escribe la persona no lleva turno.
+ */
+async function submit(text, turn) {
   setBusy(true);
   addLine('you', text);
-  const res = await window.liveApi.start(text);
-  if (res && !res.ok) {
+  const res = await window.liveApi.start(text, turn);
+  if (res && res.code === 'stopped') {
+    addLine('info', 'No la envié: detuviste después de dictarla.'); // no es un fallo que anunciar
+    setBusy(Boolean(res.running));
+    if (!busy) statusEl.textContent = 'Detenido';
+  } else if (res && !res.ok) {
     addLine('error', res.error || 'No se pudo iniciar.');
     setBusy(false);
-  } else if (res && res.handled) {
+  } else if (res && res.handled && !res.running) {
     setBusy(false); // una orden que Live resolvió sin el modelo: no quedó ninguna instrucción en marcha
     statusEl.textContent = res.order === 'stop' ? 'Detenido' : 'Listo';
   } else {
-    setBusy(true); // la instrucción anterior ya avisó que se detuvo; esta sigue en marcha
+    setBusy(true); // sigue algo en marcha: esta instrucción, o la observación que la orden no interrumpió
   }
+}
+
+function send() {
+  const text = input.value.trim();
+  if (!text) { if (busy) halt(); return; }
+  // La frase dictada que se revisó sin cambiarla sigue con su turno; cambiada, es de quien la escribió.
+  const turn = waits() ? heard.turn : undefined;
+  heard = null;
+  input.value = '';
+  submit(text, turn);
 }
 
 async function pickScreen() {
@@ -136,26 +182,39 @@ async function checkMicrophone() {
 }
 
 $('#send').addEventListener('click', send);
-$('#stop').addEventListener('click', () => { window.liveApi.stop(); statusEl.textContent = 'Deteniendo…'; });
+$('#stop').addEventListener('click', () => { halt(); statusEl.textContent = 'Deteniendo…'; });
 $('#clear').addEventListener('click', () => window.liveApi.clear());
 $('#allow').addEventListener('click', () => answer(true));
 $('#deny').addEventListener('click', () => answer(false));
 $('#screen').addEventListener('change', pickScreen);
 $('#voice').addEventListener('click', async () => {
   const button = $('#voice');
+  const asked = halts;
   button.disabled = true;
   try {
     const res = await window.liveApi.voice();
-    if (res && res.ok) {
-      input.value = res.text;
-      if (res.review) {
-        statusEl.textContent = 'Revisa la frase y pulsa Enter';
-        input.focus();
-      } else {
-        send();
-      }
-    } else {
+    // Detenido mientras escuchaba, desde esta ventana o con la tecla Esc de cualquier otra: no es un fallo que anunciar.
+    if (asked !== halts || (res && res.code === 'stopped')) {
+      if (!busy) statusEl.textContent = 'Detenido';
+      return;
+    }
+    if (!res || !res.ok) {
       addLine('error', (res && res.error) || 'No se entendió el dictado.');
+      if (!busy) statusEl.textContent = 'Listo';
+      return;
+    }
+    // La casilla es de quien escribe: la frase solo ocupa el sitio de la frase dictada anterior, si seguía sin tocar.
+    const free = !input.value.trim() || waits();
+    if (free) { input.value = ''; heard = null; }
+    if (!res.review) {
+      submit(res.text, res.turn); // clara: se envía al llegar, sin pasar por la casilla
+    } else if (free) {
+      heard = { text: res.text, turn: res.turn };
+      input.value = res.text;
+      statusEl.textContent = 'Revisa la frase y pulsa Enter';
+      input.focus();
+    } else {
+      addLine('info', 'Oí «' + res.text + '». No la puse en la casilla porque tiene texto tuyo.');
       if (!busy) statusEl.textContent = 'Listo';
     }
   } finally {
@@ -163,12 +222,13 @@ $('#voice').addEventListener('click', async () => {
   }
 });
 input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.liveApi.stop(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') halt(); });
 
 async function init() {
   const fields = {
     provider: $('#provider'), model: $('#model'), effort: $('#effort'), mode: $('#mode'),
-    pace: $('#pace'), voiceLanguage: $('#voiceLanguage'), perHour: $('#perHour'), perDay: $('#perDay')
+    pace: $('#pace'), voiceLanguage: $('#voiceLanguage'), perHour: $('#perHour'), perDay: $('#perDay'),
+    watchEvery: $('#watchEvery'), watchAsks: $('#watchAsks'), watchMinutes: $('#watchMinutes')
   };
   const fill = (cfg) => {
     fields.provider.value = cfg.provider || 'claude';
@@ -179,12 +239,17 @@ async function init() {
     fields.voiceLanguage.value = cfg.voiceLanguage || 'es';
     fields.perHour.value = String(cfg.limits ? cfg.limits.perHour : '');
     fields.perDay.value = String(cfg.limits ? cfg.limits.perDay : '');
+    fields.watchEvery.value = String(cfg.watch ? cfg.watch.everySec : '');
+    fields.watchAsks.value = String(cfg.watch ? cfg.watch.asks : '');
+    fields.watchMinutes.value = String(cfg.watch ? cfg.watch.minutes : '');
   };
   const save = async () => {
     fill(await window.liveApi.setConfig({
       provider: fields.provider.value, model: fields.model.value, effort: fields.effort.value, mode: fields.mode.value,
       paceMs: Number(fields.pace.value), voiceLanguage: fields.voiceLanguage.value,
-      limits: { perHour: Number(fields.perHour.value), perDay: Number(fields.perDay.value) }
+      limits: { perHour: Number(fields.perHour.value), perDay: Number(fields.perDay.value) },
+      // Tal como están escritos: un campo vaciado no es un cero, y las reglas lo dejan como estaba.
+      watch: { everySec: fields.watchEvery.value, asks: fields.watchAsks.value, minutes: fields.watchMinutes.value }
     }));
     showUsage(await window.liveApi.usage());
   };

@@ -5,7 +5,7 @@
  * frenos (Esc global, permiso con F8, tope de consumo).
  * La lógica vive en lib/live_*.js; aquí solo se conecta con Electron, Python y PowerShell.
  */
-const { BrowserWindow, ipcMain, screen, desktopCapturer, app, globalShortcut } = require('electron');
+const { BrowserWindow, ipcMain, screen, desktopCapturer, app, globalShortcut, powerMonitor } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
@@ -30,6 +30,8 @@ let budget = null;
 let confirm = null;
 let runner = null;
 let listening = false;
+let hush = null; // corta el dictado que está escuchando; null si no hay ninguno
+let cuts = 0; // paradas reconocidas: la frase de un dictado pedido antes de la última ya no arranca nada
 let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
 let shieldTold = false; // ya se avisó en esta sesión de que alguna no quedó fuera
 
@@ -118,6 +120,11 @@ function createOverlay() {
 
 function pushShapes(list) {
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:shapes', list);
+}
+
+/** Los paneles que el modelo tiene sobre la pantalla (lib/live_panels.js), para que la capa los dibuje. */
+function pushPanels(view) {
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:panels', view);
 }
 
 /** Muestra (o retira, con null) la pregunta de permiso en la capa y en la ventana de Live. */
@@ -212,8 +219,33 @@ function runPython(moduleName, input) {
   });
 }
 
+/**
+ * Una parada, llegue por donde llegue: corta el dictado que esté escuchando y deja sin efecto la frase del que ya
+ * terminó de escuchar y todavía no arrancó.
+ */
+function quiet() {
+  cuts += 1;
+  if (hush) hush();
+}
+
+/** Lo que detiene la persona con ■, con Esc o al cerrar: el dictado que estuviera escuchando y lo que haga el bucle. */
 function stopLoop() {
+  quiet();
   if (runner) runner.stop();
+}
+
+/**
+ * El equipo se bloqueó o se suspendió: nadie está delante. La observación termina y el dictado que estuviera escuchando
+ * se corta, con un aviso que la persona lee al volver. No es una parada suya: lo que ya había dictado sigue valiendo.
+ */
+function away() {
+  if (hush) {
+    const cut = hush;
+    hush = null; // el segundo aviso seguido (bloqueo y suspensión) no repite nada
+    cut();
+    send({ type: 'notice', text: 'El equipo se bloqueó o se suspendió, así que dejé de escuchar.' });
+  }
+  runner.freeze();
 }
 
 /** Crea una sola vez el contador de consumo, el permiso con F8 y el bucle, con sus conexiones reales. */
@@ -238,6 +270,8 @@ function setup() {
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
     // «solo guía» escrita o dictada: se guarda como si se hubiera escogido en el selector, y la ventana lo refleja.
     setMode: (mode) => { saveConfig({ mode: mode }); send({ type: 'mode', mode: config.mode }); },
+    // La orden de detener, escrita o dictada, cuenta para el dictado como ■ y Esc: corta el que esté escuchando.
+    silence: quiet,
     place: placeOverlay,
     capture: capture,
     glance: glance,
@@ -251,6 +285,7 @@ function setup() {
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,
+    panels: pushPanels,
     emit: send,
     budget: budget,
     delay: sleep,
@@ -266,8 +301,11 @@ function listenScript() {
   return candidates.find((f) => fs.existsSync(f)) || '';
 }
 
-/** Corre scripts/listen.ps1 y devuelve su respuesta ya traducida por lib/voice.js. */
-function runListen(options, timeoutMs) {
+/**
+ * Corre scripts/listen.ps1 y devuelve su respuesta ya traducida por lib/voice.js. Con `onCut` entrega la forma de
+ * cortarlo: cierra el programa que escucha y lo que este alcance a contestar después ya no cuenta.
+ */
+function runListen(options, timeoutMs, onCut) {
   const file = listenScript();
   if (!file) return Promise.resolve({ ok: false, code: 'error', error: 'Falta el dictado (listen.ps1).' });
   return new Promise((resolve) => {
@@ -289,16 +327,19 @@ function runListen(options, timeoutMs) {
     child.stderr.on('data', (d) => { err += d.toString('utf8'); });
     child.on('error', failed);
     child.on('close', () => finish(voice.interpret(out, err)));
+    if (onCut) onCut(() => { finish(voice.stopped()); try { child.kill(); } catch { /* fin */ } });
   });
 }
 
 async function dictate() {
   if (listening) return { ok: false, code: 'busy', error: 'Ya estoy escuchando. Espera a que termine.' };
   listening = true;
+  const turn = cuts; // la frase sale con el turno en que se pidió: `live:start` lo compara con el que esté en vigor
   try {
     send({ type: 'status', text: voice.listeningText(config.voiceLanguage) });
-    return await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS);
-  } finally { listening = false; }
+    const heard = await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS, (cut) => { hush = cut; });
+    return heard.ok ? Object.assign({}, heard, { turn: turn }) : heard;
+  } finally { listening = false; hush = null; }
 }
 
 /** Lee el micrófono predeterminado y los reconocedores sin abrir el micrófono. */
@@ -314,7 +355,10 @@ function registerIpc() {
   ipcReady = true;
   ipcMain.handle('live:getConfig', () => loadConfig());
   ipcMain.handle('live:setConfig', (_e, patch) => saveConfig(patch));
-  ipcMain.handle('live:start', (_e, instruction) => {
+  ipcMain.handle('live:start', (_e, instruction, turn) => {
+    // La frase de un dictado llega con su turno. Si después hubo una parada, por la vía que sea, no arranca, y eso
+    // se decide aquí, que es donde se reconocen todas. Lo que escribe la persona no trae turno.
+    if (turn !== undefined && turn !== null && turn !== cuts) return Object.assign(voice.stopped(), { running: runner.running() });
     shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
     return runner.start(instruction);
   });
@@ -328,6 +372,12 @@ function registerIpc() {
   if (typeof screen.on === 'function') {
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
   }
+  // Con el equipo bloqueado o suspendido nadie mira la pantalla ni habla con Live: una observación termina ahí y no
+  // gasta más consultas, y un dictado deja de escuchar. Si Electron no ofrece el aviso, la observación sigue acotada
+  // por su tope de consultas y de minutos, y el dictado por su tiempo máximo de escucha.
+  try {
+    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, away);
+  } catch { /* sin avisos del equipo */ }
 }
 
 function open(context) {
