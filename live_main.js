@@ -234,6 +234,20 @@ function stopLoop() {
   if (runner) runner.stop();
 }
 
+/**
+ * El equipo se bloqueó o se suspendió: nadie está delante. La observación termina y el dictado que estuviera escuchando
+ * se corta, con un aviso que la persona lee al volver. No es una parada suya: lo que ya había dictado sigue valiendo.
+ */
+function away() {
+  if (hush) {
+    const cut = hush;
+    hush = null; // el segundo aviso seguido (bloqueo y suspensión) no repite nada
+    cut();
+    send({ type: 'notice', text: 'El equipo se bloqueó o se suspendió, así que dejé de escuchar.' });
+  }
+  runner.freeze();
+}
+
 /** Crea una sola vez el contador de consumo, el permiso con F8 y el bucle, con sus conexiones reales. */
 function setup() {
   if (runner) return;
@@ -358,10 +372,11 @@ function registerIpc() {
   if (typeof screen.on === 'function') {
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
   }
-  // Con el equipo bloqueado o suspendido nadie mira la pantalla: una observación termina ahí y no gasta más consultas.
-  // Si Electron no ofrece el aviso, la observación sigue acotada por su tope de consultas y de minutos.
+  // Con el equipo bloqueado o suspendido nadie mira la pantalla ni habla con Live: una observación termina ahí y no
+  // gasta más consultas, y un dictado deja de escuchar. Si Electron no ofrece el aviso, la observación sigue acotada
+  // por su tope de consultas y de minutos, y el dictado por su tiempo máximo de escucha.
   try {
-    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => runner.freeze());
+    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, away);
   } catch { /* sin avisos del equipo */ }
 }
 
