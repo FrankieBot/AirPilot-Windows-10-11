@@ -25,6 +25,7 @@ después de su permiso. El programa y el título se leen en memoria y de aquí s
 import ctypes as c
 from ctypes import wintypes as w
 import json
+import math
 import sys
 import time
 
@@ -62,6 +63,18 @@ MINE = "La ventana activa es la de AirPilot, así que no envié teclas."
 ON_AIRPILOT = "Ese punto cae sobre una ventana de AirPilot, así que no lo toqué."
 NO_POINT = "Windows no dijo qué ventana hay bajo el punto, así que no lo toqué."
 DELICATE = "La ventana donde caería es delicada, así que espero tu permiso."
+HAND = "Tienes un botón del ratón pulsado, así que no toqué nada para no interrumpir lo que arrastras."
+
+# Puntero prestado: portado de Opensky 0.9.17 (app/pointer.js, clase Pointer, commit a1515a1), bajo licencia MIT:
+# Copyright (c) 2026 Saad Kamal and Opensky contributors. El texto completo está en THIRD_PARTY_NOTICES.md.
+# Windows tiene un solo puntero y le manda el clic a lo que haya debajo. Con "lend", Live lo toma unas centésimas
+# de segundo y lo devuelve a donde la mano lo habría dejado, para que la persona siga usando su ratón.
+HELD_TRIES = 100   # veces que se espera, cada 50 ms, a que la persona suelte el botón antes de desistir
+CLICK_REST = 0.05  # segundos que el puntero pasa en el punto antes del clic: las aplicaciones tardan en notarlo
+WHEEL_REST = 0.1   # antes de la rueda: Chrome y parecidas cuentan doble si el puntero acaba de llegar
+AFTER = 0.03       # tras la entrada, antes de devolver el puntero
+FAR = 200          # píxeles: ninguna mano llega tan lejos en ese rato; la posición no estaba al día
+VK_BUTTONS = (0x01, 0x02, 0x04)  # botones izquierdo, derecho y central del ratón
 
 
 class Refused(ValueError):
@@ -232,7 +245,7 @@ def reach(desk, a, own, done):
     mine = type(own) is int
     if a["t"] != "click" and not (a["t"] == "scroll" and mine):
         return None
-    point = (a["x"], a["y"]) if a["t"] == "click" else desk.cursor()
+    point = (a["x"], a["y"]) if "x" in a else desk.cursor()
     if not point:
         return None  # sin puntero no hay rueda: perform lo dice
     found = desk.under(point[0], point[1])
@@ -335,6 +348,13 @@ class Desk:
         point = w.POINT()
         return (point.x, point.y) if self.user.GetCursorPos(c.byref(point)) else None
 
+    def pressing(self):
+        """¿Tiene la persona un botón del ratón pulsado ahora mismo? (un arrastre, por ejemplo)"""
+        try:
+            return any(self.user.GetAsyncKeyState(vk) & 0x8000 for vk in VK_BUTTONS)
+        except (AttributeError, OSError):
+            return False
+
     def foreground(self):
         try:
             front, owner = self.user.GetForegroundWindow, self.user.GetWindowThreadProcessId
@@ -420,6 +440,60 @@ def _place(desk, rect, x, y):
         raise ValueError(STUCK)
 
 
+def _held(desk):
+    pressing = getattr(desk, "pressing", None)
+    return bool(pressing()) if pressing else False
+
+
+def _borrow(desk, rect, x, y, act, rest, again=None):
+    """Toma el puntero, hace `act` en el punto (una sola vez, justo tras la última comprobación) y lo devuelve.
+
+    Nunca actúa en mitad de un arrastre de la persona. Al devolverlo le suma lo que la mano lo movió mientras tanto.
+    `again` vuelve a comprobar la ventana activa y la que hay bajo el punto. Se llama si hubo que esperar a que la
+    persona soltara el botón (antes de tomar el puntero) y siempre justo antes de `act`, después de la pausa.
+    """
+    waited = False
+    for _ in range(HELD_TRIES):
+        if not _held(desk):
+            break
+        waited = True
+        desk.sleep(0.05)
+    else:
+        raise ValueError(HAND)
+    if waited and again:
+        again()
+    home = desk.cursor()
+    _place(desk, rect, x, y)
+    try:
+        desk.sleep(rest)
+        if _held(desk):
+            raise ValueError(HAND)  # un arrastre que empieza durante el préstamo: se suelta el puntero enseguida
+        now = desk.cursor()
+        if now and now != (x, y):
+            # Una mano en el ratón pudo moverlo entretanto. Volver a colocarlo no hace daño.
+            _place(desk, rect, x, y)
+            if _held(desk):
+                raise ValueError(HAND)
+        # Lo último antes de tocar: el puntero ya está en su sitio y pasó la pausa. En ese rato pudo cambiar la ventana
+        # activa o ponerse otra bajo el punto, así que se comprueba otra vez y, si ya no vale, no se hace nada.
+        if again:
+            again()
+        act()
+        desk.sleep(AFTER)
+    finally:
+        if home:
+            now = desk.cursor() or (x, y)
+            dx, dy = now[0] - x, now[1] - y
+            if math.hypot(dx, dy) > FAR or now == home:
+                dx = dy = 0
+            try:
+                desk.move(home[0] + dx, home[1] + dy)
+            except Exception:
+                # Windows no lo mueve para nadie mientras hay delante una aplicación que corre como administrador,
+                # y el clic pudo abrir una. El paso se hizo igual.
+                pass
+
+
 def check(a):
     """Una acción bien formada, lista para ejecutar, o ValueError. No toca nada."""
     if not isinstance(a, dict):
@@ -431,32 +505,51 @@ def check(a):
             raise ValueError("Coordenadas no válidas.")
         if t == "move":
             return {"t": t, "x": x, "y": y}
+        # "dry": Live solo pregunta si podría hacer clic ahí. Pasa por las mismas comprobaciones y no toca nada:
+        # ni mueve el puntero ni pulsa. Lo usa para pulsar un botón por su nombre (lib/live_controls.js).
         return {"t": t, "x": x, "y": y, "right": a.get("button") == "right",
-                "count": max(1, min(2, int(a.get("count") or 1)))}
+                "count": max(1, min(2, int(a.get("count") or 1))), "dry": a.get("dry") is True}
     if t == "type":
         return {"t": t, "text": str(a.get("text", ""))}
     if t == "key":
         return {"t": t, "vks": _vks(a.get("keys", ""))}
     if t == "scroll":
-        return {"t": t, "dy": notches(a.get("dy"))}
+        # Con "x" e "y" la rueda gira en ese punto (el último clic de Live) y no donde esté el puntero de la persona.
+        x, y = a.get("x"), a.get("y")
+        if x is None and y is None:
+            return {"t": t, "dy": notches(a.get("dy"))}
+        if type(x) is not int or type(y) is not int:
+            raise ValueError("Coordenadas no válidas.")
+        return {"t": t, "dy": notches(a.get("dy")), "x": x, "y": y}
     if t == "wait":
         return {"t": t, "seconds": max(0.0, min(10.0, float(a.get("ms", 100)) / 1000.0))}
     raise ValueError("Acción desconocida: " + str(t))
 
 
-def perform(desk, a, rect):
+def _clicks(desk, a):
+    down, up = (RIGHTDOWN, RIGHTUP) if a["right"] else (LEFTDOWN, LEFTUP)
+    for _ in range(a["count"]):
+        _mouse(desk, down)
+        desk.sleep(0.02)
+        _mouse(desk, up)
+        desk.sleep(0.06)
+
+
+def perform(desk, a, rect, lend=False, again=None):
     t = a["t"]
     if t == "move":
         _place(desk, rect, a["x"], a["y"])
     elif t == "click":
+        if a["dry"]:
+            return
+        if lend:
+            _borrow(desk, rect, a["x"], a["y"], lambda: _clicks(desk, a), CLICK_REST, again)
+            return
         _place(desk, rect, a["x"], a["y"])
         desk.sleep(0.05)
-        down, up = (RIGHTDOWN, RIGHTUP) if a["right"] else (LEFTDOWN, LEFTUP)
-        for _ in range(a["count"]):
-            _mouse(desk, down)
-            desk.sleep(0.02)
-            _mouse(desk, up)
-            desk.sleep(0.06)
+        _clicks(desk, a)
+    elif t == "scroll" and lend and "x" in a:
+        _borrow(desk, rect, a["x"], a["y"], lambda: _mouse(desk, WHEEL, a["dy"] * WHEEL_DELTA), WHEEL_REST, again)
     elif t == "type":
         _type_text(desk, a["text"])
     elif t == "key":
@@ -485,6 +578,11 @@ def run(data, desk):
     touches = any(a["t"] != "wait" for a in plan)
     expect, own = data.get("expect"), data.get("own")
     reviewed = data.get("reviewed") is True  # solo lo dice Live, después del permiso de la persona
+    lend = data.get("lend") is True  # el puntero se toma para el clic y se devuelve a la persona
+    if not lend:
+        for a in plan:
+            if a["t"] == "scroll":
+                a.pop("x", None), a.pop("y", None)  # sin préstamo la rueda gira donde está el puntero, como siempre
     if touches and not (isinstance(expect, str) and expect.strip()):
         raise ValueError(NO_EXPECT)
     aware = desk.aware()  # antes de leer o usar cualquier coordenada
@@ -495,19 +593,33 @@ def run(data, desk):
         rect = screen_rect(data.get("screen"))
         if not attached(rect, desk.monitors()):
             raise ValueError(MOVED)
-        if any(a["t"] in POINTER and not inside(rect, a["x"], a["y"]) for a in plan):
+        if any("x" in a and not inside(rect, a["x"], a["y"]) for a in plan):
             raise ValueError(OUTSIDE)
     acted = False
+
+    def vet(a, done):
+        active = guard(desk, a, expect, own, done)
+        hit = reach(desk, a, own, done)
+        if not reviewed:
+            review(desk, a, active, hit, done)
+        return hit
+
+    def recheck(a, done, first):
+        # La ventana bajo el punto tiene que ser la misma que se comprobó al empezar esta acción, no solo una que valga.
+        if vet(a, done) != first:
+            raise Refused("focus", CHANGED, done)
+
     for done, a in enumerate(plan):
         if a["t"] != "wait":
             if acted:
                 desk.sleep(SETTLE)  # la acción anterior pudo abrir o cerrar una ventana
-            active = guard(desk, a, expect, own, done)
-            hit = reach(desk, a, own, done)
-            if not reviewed:
-                review(desk, a, active, hit, done)
+            first = vet(a, done)
             acted = True
-        perform(desk, a, rect)
+        else:
+            first = None
+        # Con el puntero prestado hay esperas (a que la persona suelte el botón, y la pausa con el puntero ya colocado):
+        # tras ellas se comprueba otra vez, y la ventana bajo el punto tiene que seguir siendo la del principio.
+        perform(desk, a, rect, lend, lambda a=a, done=done, first=first: recheck(a, done, first))
     if not touches:
         return {"count": len(plan), "focus": None}
     desk.sleep(SETTLE)

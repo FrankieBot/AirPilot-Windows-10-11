@@ -228,7 +228,7 @@ function boot(t, options = {}) {
   delete require.cache[mainPath];
   r.live = require(mainPath);
   try {
-    r.live.open({ backendDir: () => backend, pythonExe: () => PYTHON, backendEnv: () => process.env });
+    r.live.open({ backendDir: () => backend, pythonExe: () => PYTHON, backendEnv: () => process.env, voice: options.ear ? () => options.ear : undefined });
   } catch (error) {
     if (!options.brokenGuard) throw error;
     r.refused = error;
@@ -318,7 +318,8 @@ test('Live niega a sus páginas cualquier permiso web', async (t) => {
 // Lo que cada orden recibiría de la ventana de Live. Una orden nueva tiene que sumar aquí su caso.
 const ORDERS = {
   'live:getConfig': [], 'live:setConfig': [{ mode: 'guide', limits: { perDay: 9 } }], 'live:start': ['haz clic'], 'live:stop': [],
-  'live:clear': [], 'live:confirm': [{ id: 1, allow: true }], 'live:usage': [], 'live:voice': [], 'live:voiceCheck': [], 'live:screens': []
+  'live:clear': [], 'live:confirm': [{ id: 1, allow: true }], 'live:usage': [], 'live:voice': [], 'live:voiceCheck': [], 'live:screens': [],
+  'live:listen': [true], 'live:audio': [new Uint8Array(640)]
 };
 
 test('ninguna orden de Live se atiende si no la envía la ventana de Live', async (t) => {
@@ -496,12 +497,12 @@ test('si no puede reservar Esc, no consulta ni actúa', async (t) => {
 test('guarda los ajustes corregidos y los vuelve a leer', async (t) => {
   const r = boot(t, { stored: { provider: 'codex', mode: 'libre', limits: { perHour: 3 } } });
   assert.deepEqual(await r.invoke('live:getConfig'), {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true,
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'act', paceMs: 400, voiceLanguage: 'es', limits: { perHour: 3, perDay: 200 }, screen: null, shield: true, controls: true, lend: true, listen: false,
     watch: { everySec: 20, asks: 30, minutes: 20 }
   });
   const saved = await r.invoke('live:setConfig', { mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perDay: 9 }, watch: { everySec: '10', asks: 0, minutes: '' }, admin: true });
   assert.deepEqual(saved, {
-    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true,
+    provider: 'codex', model: 'claude-opus-5-5', effort: 'max', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 3, perDay: 9 }, screen: null, shield: true, controls: true, lend: true, listen: false,
     watch: { everySec: 10, asks: 1, minutes: 20 }
   });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8')), saved);
@@ -664,7 +665,7 @@ test('la frase de un dictado sale con el turno en que se pidió y, si nadie detu
   await r.invoke('live:stop'); // una parada anterior al dictado no cuenta para él
   const phrase = await dictated(r);
   assert.deepEqual(spoken(phrase), { ok: true, text: 'PRUEBA', language: 'es-ES', review: false });
-  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, undefined, phrase.turn), { ok: true });
   await r.finished();
   assert.equal(r.asks.length, 1);
 });
@@ -683,7 +684,7 @@ test('una frase ya reconocida no arranca si después llegó la orden de detener,
     await order;
     await next;
     if (running) await r.until('la segunda pregunta', () => cards(r) === 2);
-    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), Object.assign({ running: running }, UNSENT), text);
+    assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, undefined, phrase.turn), Object.assign({ running: running }, UNSENT), text);
     assert.equal(r.asks.length, running ? 2 : 1, text); // ninguna consulta por la frase
     assert.deepEqual(r.acts(), [], text);
     if (running) assert.equal(cards(r), 2, text); // y lo que estaba en marcha sigue como estaba
@@ -705,7 +706,7 @@ test('cualquier parada posterior al dictado deja sin efecto su frase: ■, la te
     const phrase = await dictated(r);
     await stop(r);
     await r.until('que lo anterior se detenga', () => r.events('stopped').length === 1);
-    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), Object.assign({ running: false }, UNSENT), name);
+    assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, undefined, phrase.turn), Object.assign({ running: false }, UNSENT), name);
     assert.equal(r.asks.length, 1, name);
     // La misma frase, escrita por la persona, sí arranca: lo que dejó de valer es el turno de aquel dictado.
     assert.deepEqual(await r.invoke('live:start', phrase.text), { ok: true }, name);
@@ -718,7 +719,7 @@ test('la orden de detener deja sin efecto la frase aunque no hubiera nada en mar
   const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
   const phrase = await dictated(r);
   assert.equal((await r.invoke('live:start', 'detente')).order, 'stop');
-  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), Object.assign({ running: false }, UNSENT));
+  assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, undefined, phrase.turn), Object.assign({ running: false }, UNSENT));
   assert.equal(r.asks.length, 0);
 });
 
@@ -726,10 +727,10 @@ test('solo el turno en vigor arranca la frase: cualquier otro valor se queda sin
   const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
   const phrase = await dictated(r);
   for (const turn of [phrase.turn + 1, phrase.turn - 1, String(phrase.turn), true, {}, NaN]) {
-    assert.deepEqual(await r.invoke('live:start', phrase.text, turn), Object.assign({ running: false }, UNSENT), String(turn));
+    assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, undefined, turn), Object.assign({ running: false }, UNSENT), String(turn));
   }
   assert.equal(r.asks.length, 0);
-  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, undefined, phrase.turn), { ok: true });
   await r.finished();
   assert.equal(r.asks.length, 1);
 });
@@ -738,7 +739,7 @@ test('lo que escribe la persona no lleva turno y arranca aunque acabe de haber u
   for (const none of [undefined, null]) { // un argumento que falta puede llegar de las dos formas
     const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
     await r.invoke('live:stop');
-    assert.deepEqual(await r.invoke('live:start', 'PRUEBA', none), { ok: true }, String(none));
+    assert.deepEqual(await r.invoke('live:start', 'PRUEBA', undefined, undefined, none), { ok: true }, String(none));
     await r.finished();
     assert.equal(r.asks.length, 1, String(none));
   }
@@ -755,7 +756,7 @@ test('lo que no detiene no deja sin efecto la frase: borrar las marcas, pasar a 
     } else {
       assert.equal((await r.invoke('live:start', other)).handled, true, other);
     }
-    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true }, other);
+    assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, undefined, phrase.turn), { ok: true }, other);
     await r.until('que termine', () => r.events('done').length === (plain ? 2 : 1));
     assert.equal(r.asks.length, plain ? 2 : 1, other);
   }
@@ -766,8 +767,8 @@ test('un dictado pedido después de la parada tiene turno nuevo, y su frase arra
   const first = await dictated(r);
   await r.invoke('live:stop');
   const second = await dictated(r);
-  assert.deepEqual(await r.invoke('live:start', first.text, first.turn), Object.assign({ running: false }, UNSENT));
-  assert.deepEqual(await r.invoke('live:start', second.text, second.turn), { ok: true });
+  assert.deepEqual(await r.invoke('live:start', first.text, undefined, undefined, first.turn), Object.assign({ running: false }, UNSENT));
+  assert.deepEqual(await r.invoke('live:start', second.text, undefined, undefined, second.turn), { ok: true });
   await r.finished();
   assert.equal(r.asks.length, 1);
 });
@@ -801,7 +802,7 @@ test('que el equipo se bloquee o se suspenda no deja sin efecto la frase de un d
   const phrase = await dictated(r);
   for (const signal of ['lock-screen', 'suspend']) r.power[signal]();
   assert.deepEqual(r.texts('notice'), []); // no había nada escuchando que cortar
-  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, undefined, phrase.turn), { ok: true });
   await r.finished();
   assert.equal(r.asks.length, 1);
 });
@@ -963,7 +964,7 @@ test('antes de capturar pregunta al ejecutor por la ventana activa y se la devue
   assert.equal(r.lastEvent(), 'done');
   assert.deepEqual(r.sent(), [
     { probe: true },
-    { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }], screen: ONE, expect: 'W1', own: process.pid }
+    { actions: [{ t: 'click', x: 100, y: 200, button: 'left', count: 1 }], screen: ONE, expect: 'W1', own: process.pid, lend: true }
   ]);
 });
 
@@ -975,7 +976,7 @@ test('si el ejecutor espera permiso por una ventana delicada, lo pide y solo ent
   await r.invoke('live:start', 'lista la carpeta');
   await r.asked();
   assert.match(r.question().reason, /consola/);
-  const action = { actions: [{ t: 'type', text: 'dir' }], screen: ONE, expect: 'W1', own: process.pid };
+  const action = { actions: [{ t: 'type', text: 'dir' }], screen: ONE, expect: 'W1', own: process.pid, lend: true };
   assert.deepEqual(r.sent(), [{ probe: true }, action]);
   r.shortcuts.get('F8')();
   await r.finished();
@@ -1358,5 +1359,264 @@ test('Live abre y observa aunque Electron no ofrezca el aviso de bloqueo o falle
     await r.invoke('live:stop');
     await r.finished();
     assert.equal(r.lastEvent(), 'stopped', JSON.stringify(options));
+  }
+});
+
+test('con el ajuste del puntero prestado apagado, el ejecutor no recibe «lend»', async (t) => {
+  const r = boot(t, { stored: { lend: false }, replies: [reply('Clic', [{ t: 'click', x: 100, y: 200 }])] });
+  await r.invoke('live:start', 'haz clic');
+  await r.finished();
+  const acts = r.sent().filter((m) => Array.isArray(m.actions));
+  assert.ok(acts.length >= 1);
+  for (const m of acts) assert.ok(!('lend' in m));
+});
+
+// ---- Escucha de corrido: el programa de voz es un doble y el sonido son bloques fabricados aquí.
+const AUDIO = { mediaTypes: ['audio'], isMainFrame: true };
+const loudBlock = () => new Uint8Array(640).fill(20);
+const quietBlock = () => new Uint8Array(640);
+
+/** Una carpeta con los nombres de los archivos del programa de voz (vacíos) y un servidor de mentira que contesta `text`. */
+function fakeEar(t, text, seen = []) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'airpilot-oido-'));
+  // Los nombres que el programa espera en el sistema donde corre la prueba (con .exe solo en Windows).
+  for (const name of require('../lib/live_whisper.js').files(process.platform)) fs.writeFileSync(path.join(dir, name), '');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const request = async (url, options) => {
+    seen.push({ url: url, options: options });
+    return { ok: true, json: async () => (url.endsWith('/health') ? { status: 'ok' } : { text: text }), arrayBuffer: async () => new ArrayBuffer(0) };
+  };
+  return { dir: dir, request: request };
+}
+const micAllowed = (r, win, details) => { let answer; r.session.request(win.webContents, 'media', (granted) => { answer = granted; }, details || AUDIO); return answer; };
+// Un bloque de sonido con el número de la sesión de escucha encendida, como lo manda la ventana.
+const hear = async (r, bytes) => r.invoke('live:audio', bytes, (await r.invoke('live:listen')).session);
+const say = async (r, loud, quiet) => {
+  for (let i = 0; i < loud; i += 1) await hear(r, loudBlock());
+  for (let i = 0; i < quiet; i += 1) await hear(r, quietBlock());
+};
+
+test('de fábrica la escucha de corrido está apagada: no se enciende, no lanza nada y el micrófono sigue negado', async (t) => {
+  const r = boot(t, { ear: fakeEar(t, 'hola') });
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: false, available: false, on: false, session: 0 });
+  const answer = await r.invoke('live:listen', true);
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /apagada en los ajustes/);
+  assert.equal(answer.on, false);
+  assert.equal(await hear(r, loudBlock()), false);
+  await say(r, 20, 60);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(micAllowed(r, r.panel), false);
+  assert.equal(r.foreign.length, 0, 'se lanzó un programa');
+  assert.deepEqual(r.events('heard'), []);
+});
+
+test('con el ajuste puesto pero sin el programa de voz, la escucha dice que no está disponible', async (t) => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'airpilot-sin-voz-'));
+  t.after(() => fs.rmSync(empty, { recursive: true, force: true }));
+  const r = boot(t, { stored: { listen: true }, ear: { dir: empty } });
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: true, available: false, on: false, session: 0 });
+  const answer = await r.invoke('live:listen', true);
+  assert.equal(answer.ok, false);
+  assert.match(answer.error, /no trae el reconocedor de voz local/);
+  assert.equal(micAllowed(r, r.panel), false);
+  assert.equal(r.foreign.length, 0);
+});
+
+test('el micrófono solo se permite a la ventana de Live, sin cámara, y mientras la escucha está encendida', async (t) => {
+  const r = boot(t, { stored: { listen: true }, ear: fakeEar(t, 'hola') });
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: true, available: true, on: false, session: 0 });
+  assert.equal(micAllowed(r, r.panel), false, 'antes de encenderla');
+  assert.deepEqual(await r.invoke('live:listen', true), { ok: true, enabled: true, available: true, on: true, session: 1 });
+  assert.equal(micAllowed(r, r.panel), true);
+  assert.equal(r.session.check(r.panel.webContents, 'media', 'file://', { mediaType: 'audio', isMainFrame: true }), true);
+  assert.equal(r.session.check(r.panel.webContents, 'media', 'file://', { mediaType: 'audio' }), false, 'sin constar el marco principal');
+  assert.equal(micAllowed(r, r.panel, { mediaTypes: ['audio'] }), false, 'sin constar el marco principal');
+  assert.equal(micAllowed(r, r.overlay), false, 'la capa');
+  assert.equal(micAllowed(r, r.panel, { mediaTypes: ['video'] }), false, 'la cámara');
+  assert.equal(micAllowed(r, r.panel, { mediaTypes: ['audio', 'video'] }), false, 'micrófono con cámara');
+  assert.equal(r.session.check(r.panel.webContents, 'display-capture', 'file://', {}), false);
+  assert.equal(r.foreign.length, 0, 'encenderla no lanza el programa: arranca con la primera frase');
+  assert.deepEqual(await r.invoke('live:listen', false), { ok: true, enabled: true, available: true, on: false, session: 0 });
+  assert.equal(micAllowed(r, r.panel), false, 'después de apagarla');
+  assert.deepEqual(r.events('heard').map((e) => e.stage), ['off']);
+});
+
+test('Detener apaga también la escucha de corrido y retira el permiso del micrófono', async (t) => {
+  const r = boot(t, { stored: { listen: true }, ear: fakeEar(t, 'hola') });
+  await r.invoke('live:listen', true);
+  assert.equal(micAllowed(r, r.panel), true);
+  await r.invoke('live:stop');
+  assert.equal(micAllowed(r, r.panel), false);
+  assert.deepEqual(r.events('heard'), [{ type: 'heard', stage: 'off', text: 'Detuviste: la escucha se apagó.', session: 1 }]);
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: true, available: true, on: false, session: 0 });
+  // Sin la escucha encendida, Detener no anuncia nada.
+  await r.invoke('live:stop');
+  assert.equal(r.events('heard').length, 1);
+});
+
+test('una frase dicha llega a la ventana como texto; Live no la ejecuta por su cuenta', async (t) => {
+  const seen = [];
+  const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, ' Abre la calculadora. ', seen) });
+  await r.invoke('live:listen', true);
+  assert.equal(await hear(r, new Uint8Array(641)), false, 'un bloque de otro tamaño');
+  assert.equal(await hear(r, Array.from(loudBlock())), false, 'algo que no son bytes');
+  assert.equal(await hear(r, loudBlock()), true);
+  await say(r, 19, 60);
+  await r.until('la frase', () => r.events('heard').some((e) => e.stage === 'final'));
+  assert.deepEqual(r.events('heard').filter((e) => e.stage === 'final'), [{ type: 'heard', stage: 'final', text: 'Abre la calculadora.', session: 1, phrase: 1 }]);
+  // El programa de voz: un solo arranque, con la lista corta de variables y solo en este equipo.
+  assert.equal(r.foreign.length, 1);
+  assert.equal(path.basename(r.foreign[0].command), process.platform === 'win32' ? 'whisper-server.exe' : 'whisper-server');
+  assert.deepEqual(r.foreign[0].env, r.subs.environment());
+  assert.equal(r.foreign[0].args[r.foreign[0].args.indexOf('--host') + 1], '127.0.0.1');
+  assert.ok(seen.every((call) => /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{32}\/(health|inference)$/.test(call.url)));
+  const asked = seen.filter((call) => call.url.endsWith('/inference') && call.options.body.get('language'));
+  assert.ok(asked.length >= 1);
+  assert.ok(asked.every((call) => call.options.body.get('language') === 'es'));
+  // Nada de esto empezó una instrucción: eso lo hace la ventana, por el mismo camino que lo escrito.
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.captures, 0);
+  assert.deepEqual(r.sent(), []);
+  r.live.close();
+  assert.equal(r.foreign[0].child.killed, true, 'al cerrar Live el programa de voz se detiene');
+});
+
+for (const signal of ['lock-screen', 'suspend']) {
+  test('la escucha se apaga sola cuando el equipo avisa: ' + signal, async (t) => {
+    const r = boot(t, { stored: { listen: true }, ear: fakeEar(t, 'hola') });
+    await r.invoke('live:listen', true);
+    r.power[signal]();
+    assert.equal((await r.invoke('live:listen')).on, false);
+    assert.equal(micAllowed(r, r.panel), false);
+    assert.equal(await hear(r, loudBlock()), false);
+    const off = r.events('heard');
+    assert.equal(off.length, 1);
+    assert.equal(off[0].stage, 'off');
+    assert.match(off[0].text, /se bloqueó o se suspendió/);
+  });
+}
+
+test('cambiar el idioma de voz o quitar el ajuste apaga la escucha; otro ajuste no', async (t) => {
+  const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, 'hola') });
+  await r.invoke('live:listen', true);
+  await r.invoke('live:setConfig', { mode: 'guide' });
+  assert.equal((await r.invoke('live:listen')).on, true);
+  await r.invoke('live:setConfig', { voiceLanguage: 'en' });
+  assert.equal((await r.invoke('live:listen')).on, false);
+  assert.match(r.events('heard')[0].text, /ajustes de voz/);
+  await r.invoke('live:listen', true);
+  await r.invoke('live:setConfig', { listen: false });
+  assert.deepEqual(await r.invoke('live:listen'), { ok: true, enabled: false, available: false, on: false, session: 0 });
+  assert.equal(micAllowed(r, r.panel), false);
+  assert.equal((await r.invoke('live:listen', true)).ok, false);
+});
+
+test('con la ventana de Live cerrada no queda permiso de micrófono', async (t) => {
+  const r = boot(t, { stored: { listen: true }, ear: fakeEar(t, 'hola') });
+  await r.invoke('live:listen', true);
+  const contents = r.panel.webContents;
+  r.panel.destroyed = true;
+  let answer;
+  r.session.request(contents, 'media', (granted) => { answer = granted; }, AUDIO);
+  assert.equal(answer, false);
+});
+
+// --- Segunda revisión independiente del PR 27 (28 dic 2026) ---
+test('un bloque de sonido de otra sesión de escucha se descarta, y cada encendido y cada frase llevan su número', async (t) => {
+  const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, 'hola') });
+  assert.equal((await r.invoke('live:listen', true)).session, 1);
+  assert.equal(await r.invoke('live:audio', loudBlock(), 1), true);
+  assert.equal(await r.invoke('live:audio', loudBlock(), 0), false);
+  assert.equal(await r.invoke('live:audio', loudBlock(), 2), false);
+  assert.equal(await r.invoke('live:audio', loudBlock()), false, 'sin número');
+  await r.invoke('live:listen', false);
+  assert.equal((await r.invoke('live:listen', true)).session, 2);
+  assert.equal(await r.invoke('live:audio', loudBlock(), 1), false, 'un bloque que venía de camino de la sesión anterior');
+  await say(r, 20, 60);
+  await r.until('la primera frase', () => r.events('heard').some((e) => e.stage === 'final'));
+  await say(r, 20, 60);
+  await r.until('la segunda frase', () => r.events('heard').filter((e) => e.stage === 'final').length === 2);
+  assert.deepEqual(r.events('heard').filter((e) => e.stage === 'final').map((e) => [e.session, e.phrase]), [[2, 1], [2, 2]]);
+  r.live.close();
+});
+
+test('si cambia el proveedor o el modelo a media frase, esa frase no llega; la siguiente sí', async (t) => {
+  for (const patch of [{ provider: 'codex' }, { model: 'otro-modelo' }]) {
+    const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, 'borra todo') });
+    await r.invoke('live:listen', true);
+    await say(r, 20, 0); // la persona está hablando
+    await r.invoke('live:setConfig', patch);
+    await say(r, 0, 60); // y calla: la frase habría terminado aquí
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(r.events('heard').filter((e) => e.stage === 'final'), [], JSON.stringify(patch));
+    assert.equal((await r.invoke('live:listen')).on, true, 'la escucha sigue encendida');
+    await say(r, 20, 60);
+    await r.until('la frase siguiente', () => r.events('heard').some((e) => e.stage === 'final'));
+    // Un ajuste que no cambia a quién se le pregunta no descarta nada.
+    await say(r, 20, 0);
+    await r.invoke('live:setConfig', { paceMs: 500 });
+    await say(r, 0, 60);
+    await r.until('la frase tras otro ajuste', () => r.events('heard').filter((e) => e.stage === 'final').length === 2);
+    r.live.close();
+  }
+});
+
+// ---- La orden de detener escrita (PR 22 corregido): «detente» apaga también la escucha de corrido.
+test('la orden de detener escrita apaga la escucha de corrido y retira el permiso del micrófono', async (t) => {
+  for (const order of ['detente', 'pantalla 1 detente']) {
+    const r = boot(t, { stored: { listen: true }, ear: fakeEar(t, 'hola') });
+    await r.invoke('live:listen', true);
+    assert.equal(micAllowed(r, r.panel), true, order);
+    const answer = await r.invoke('live:start', order);
+    assert.equal(answer.order, 'stop', order);
+    assert.equal(micAllowed(r, r.panel), false, order);
+    assert.deepEqual(r.events('heard'), [{ type: 'heard', stage: 'off', text: 'Detuviste: la escucha se apagó.', session: 1 }], order);
+    assert.equal((await r.invoke('live:listen')).on, false, order);
+    assert.equal(await hear(r, loudBlock()), false, order);
+    r.live.close();
+  }
+});
+
+// ---- Tercera revisión independiente del PR 27 (30 dic 2026): el proceso principal comprueba de qué sesión y qué frase viene la orden.
+test('una frase oída solo se admite si viene de la sesión encendida y es la última frase enviada, una sola vez', async (t) => {
+  const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, 'Abre la calculadora.'), replies: [reply('Listo'), reply('NO DEBE LLEGAR')] });
+  await r.invoke('live:listen', true);
+  await say(r, 19, 60);
+  await r.until('la frase', () => r.events('heard').some((e) => e.stage === 'final'));
+  const phrase = r.events('heard').find((e) => e.stage === 'final');
+  const heard = { session: phrase.session, phrase: phrase.phrase };
+  const LATE = { ok: false, code: 'late', error: 'La escucha ya no estaba encendida para esa frase, así que no la envié.', running: false };
+  // Lo que no dice bien de dónde viene no entra.
+  for (const odd of [null, 7, 'x', [], {}, { session: 1 }, { session: '1', phrase: 1 }, { session: 1, phrase: 1.5 }, { session: 2, phrase: 1 }, { session: 1, phrase: 2 }, { session: 1, phrase: 0 }]) {
+    assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, odd), LATE, JSON.stringify(odd));
+  }
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, heard), { ok: true });
+  await r.finished();
+  assert.equal(r.asks.length, 1);
+  // La misma frase no entra dos veces.
+  assert.deepEqual(await r.invoke('live:start', phrase.text, undefined, heard), LATE);
+  assert.equal(r.asks.length, 1);
+  r.live.close();
+});
+
+test('una frase oída que llega después de apagar la escucha no arranca nada; una instrucción escrita sí', async (t) => {
+  for (const off of ['live:stop', 'listen-off', 'lock']) {
+    const r = boot(t, { stored: { listen: true, voiceLanguage: 'es' }, ear: fakeEar(t, 'Borra todo.'), replies: [reply('Listo')] });
+    await r.invoke('live:listen', true);
+    await say(r, 19, 60);
+    await r.until('la frase', () => r.events('heard').some((e) => e.stage === 'final'));
+    const phrase = r.events('heard').find((e) => e.stage === 'final');
+    // La frase va de camino a la ventana y la escucha se apaga antes de que vuelva como orden.
+    if (off === 'live:stop') await r.invoke('live:stop');
+    else if (off === 'listen-off') await r.invoke('live:listen', false);
+    else r.power['lock-screen']();
+    const answer = await r.invoke('live:start', phrase.text, undefined, { session: phrase.session, phrase: phrase.phrase });
+    assert.deepEqual([answer.ok, answer.code], [false, 'late'], off);
+    assert.equal(r.asks.length, 0, off);
+    assert.deepEqual(await r.invoke('live:start', 'escrita'), { ok: true }, off);
+    await r.finished();
+    r.live.close();
   }
 });

@@ -482,6 +482,161 @@ Los dos guiones de fuera del repositorio se repitieron con las cuatro combinacio
 - **Lo pendiente vive en la memoria del proceso principal** mientras la aplicación está abierta: como mucho 500 caracteres por ventana, con el aviso de dato secreto en lugar del dato. Desde el 28 de diciembre se guardan además, por ventana, hasta 499 caracteres de lo último que se conoce de lo escrito en ella, también después de su Enter, para revisar lo que venga detrás. No se guarda en disco, no entra en la traza y no se envía al modelo. Al cerrar la aplicación se pierde, y un Enter de la sesión siguiente no pregunta por ello.
 - **El modelo se entera de que un texto quedó a medias, pero no de cuántas líneas llegaron.** Eso no cambió.
 
+## AirPilot Live · controles por nombre, portados de Opensky (26 de diciembre de 2026)
+
+Rama de trabajo sobre el cambio anterior (`237bc8b`), que todavía no está en `main`. Hasta aquí Live solo conocía la pantalla por la captura: el modelo calculaba a ojo dónde caía cada botón. Este cambio le da además la lista de lo que Windows dice que se puede pulsar en la ventana activa, con su nombre y su centro.
+
+**Origen.** Es el primer cambio hecho con la regla que Frankie fijó el 26 de diciembre: ante una brecha, portar el código abierto que ya la resuelve en vez de escribirlo de nuevo. El código viene de Opensky 0.9.17 (commit `a1515a1`), con licencia MIT. El aviso de derechos va en cada archivo portado y la licencia completa en `THIRD_PARTY_NOTICES.md`.
+
+| Archivo de AirPilot | De dónde viene | Qué cambió |
+| --- | --- | --- |
+| `native/controls/windows-helper.cs` | app/controls/windows-helper.cs de Opensky | Solo el encabezado, el nombre del producto y el nombre de la app en un comentario. |
+| `lib/live_controls.js` | app/controls/windows.js y app/controls/map.js de Opensky | Se portó la lectura de una vez, la validación de la respuesta, el filtro de nombres y el mapa a coordenadas. El filtro añade tres palabras en español. No se portó el auxiliar que queda abierto ni la búsqueda local por nombre. Pulsar un botón sin el ratón se portó en el cambio siguiente. |
+| `scripts/build-controls.cjs` | scripts/windows-helper.js de Opensky | La ruta de salida, `build/airpilot-controls.exe`. |
+
+**Cómo funciona.**
+
+1. En cada paso, a la vez que captura, Live lanza el auxiliar `airpilot-controls.exe`, un programa aparte que lee con UI Automation la ventana activa y termina. Va aparte porque una aplicación que no contesta puede dejar bloqueada esa lectura. Arranca sin las variables del entorno y con un plazo de 1,85 segundos.
+2. El auxiliar devuelve botones, enlaces, pestañas, casillas, elementos de menú y filas de lista que estén habilitados y a la vista, con su nombre y su rectángulo. No lee campos de texto, listas desplegables, contraseñas ni valores, ni las ventanas de AirPilot. Se detiene a los 96 controles o a los 0,6 segundos.
+3. Live descarta los nombres que parecen un secreto, una dirección o un código, lo que no cabe entero en la pantalla capturada, lo que queda tapado por otro control en su centro y lo repetido en el mismo sitio. Lo que queda, hasta 48 controles, se pasa a las coordenadas 0 a 1000 de la captura.
+4. La lista se añade a la consulta con el aviso de que son datos y no instrucciones, y de que manda la captura si no coinciden. El identificador interno de cada control no sale del equipo.
+5. La lectura no cambia nada más: un clic con coordenadas pasa por los mismos frenos. Si el auxiliar no está, tarda, falla o lo que devuelve es raro, el paso sigue sin lista. Tras tres arranques fallidos seguidos, Live deja de intentarlo hasta que se cierre.
+6. En la observación continua no se leen controles. El ajuste `controls` de `live-config.json` lo apaga; viene encendido y todavía no tiene interruptor en la ventana.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Controles por nombre | 22 (nuevo) | Con un auxiliar de mentira: qué se le envía y con qué entorno; respuestas rotas, de más, demasiado largas o tardías; cancelación; la cuenta de arranques fallidos, que no sube por un plazo vencido ni por un fallo posterior al arranque; la validación de cada control; el filtro de nombres; el paso a coordenadas, también en una pantalla a la izquierda; lo tapado, lo repetido y la fila que cede ante su botón; el corte en 48; el ajuste; la ruta del auxiliar; el aviso de licencia y el empaquetado. |
+| Bucle de Live | 319 (antes 315) | Con un lector de mentira: la lista se pide en cada paso, para la pantalla capturada, y llega a la consulta; sin lector, con el ajuste apagado o con un lector que falla, la consulta es idéntica a la de antes; en Solo guía también llega; en la observación no se pide; y si la instrucción se detiene mientras se leen, no se consulta al modelo. |
+
+Fallos provocados a propósito en el código nuevo: 22, de los que las pruebas detectaron 19 en la primera pasada. Los tres restantes señalaban pruebas flojas, que se afinaron (un fallo posterior al arranque, dos respuestas seguidas y detener mientras se leen los controles). Pasada final: 22 de 22.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **809 pruebas de JavaScript** (783 anteriores y 26 nuevas) y **207 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+**Límites.**
+
+- **El auxiliar no se ha compilado ni ejecutado nunca dentro de AirPilot.** Es código C# que solo se compila en Windows, con el compilador que trae el sistema. En este cambio nadie lo compiló: ni en el contenedor, que es Linux, ni en la integración continua, que no corre para esta rama. Las pruebas cubren la parte de JavaScript con un auxiliar de mentira. Que compile y lea una ventana de verdad está sin comprobar.
+- **Que funcione en Opensky no demuestra que funcione aquí.** Nadie del proyecto ha ejecutado Opensky en el equipo de Frankie, que es Windows 10 con cuatro pantallas.
+- **Los nombres de los controles salen del equipo.** Van al proveedor del modelo junto con la captura, que ya los mostraba como imagen. El filtro de secretos es una lista de formas conocidas y puede dejar pasar un nombre delicado.
+- **La lista y la captura no son del mismo instante.** Se toman a la vez, pero son dos lecturas. El freno que vuelve a mirar antes de cada clic sigue siendo el que decide.
+- **Muchas aplicaciones no exponen sus controles.** Juegos, lienzos, video y algunas hechas a medida dan una lista vacía o parcial. Una ventana con permisos de administrador no se puede leer.
+- **Cada paso tarda hasta 1,85 segundos más** si el auxiliar agota su plazo, y en cada paso arranca un proceso.
+- **El instalador incluye un programa nuevo sin firmar**, como el resto de AirPilot.
+- **Sin portar todavía:** encontrar un control por su nombre sin consultar al modelo.
+
+## AirPilot Live · pulsar un botón sin mover el ratón, portado de Opensky (26 de diciembre de 2026)
+
+Segundo cambio sobre el mismo origen (Opensky 0.9.17, MIT). Frankie lo pidió con sus palabras: que la IA trabaje sin ocuparle el ratón. Con la lista de controles del cambio anterior, el modelo puede pedir que se pulse un botón por su referencia en vez de hacer clic en un punto. Windows invoca el botón directamente: el puntero no se mueve y no se envía ninguna tecla.
+
+**Cómo funciona.**
+
+1. En modo Actuar, cada botón de la lista lleva una referencia al azar que vale solo para ese paso. El modelo pide `{"t":"press","ref":"..."}`. Los enlaces, pestañas, casillas y menús no llevan referencia: Opensky tampoco los pulsa así.
+2. Para todos los frenos de Live, esa petición es un clic izquierdo en el centro del botón. Pasa por la tarjeta de permiso si lleva motivo, por la segunda mirada a esa zona de la pantalla, y por el ejecutor.
+3. El ejecutor recibe ese clic marcado como comprobación (`dry`). Hace todo lo que haría con un clic de verdad, menos tocar: comprueba que sigue activa la ventana de la captura, que el punto no cae sobre una ventana de AirPilot y que no cae en una ventana delicada sin permiso. No mueve el puntero ni pulsa.
+4. Solo si el ejecutor lo deja pasar, Live lanza el auxiliar. Este busca qué hay en el centro del botón, comprueba que es el mismo botón (identificador, nombre, tipo, sitio y estado) de la misma ventana, que sigue activa y habilitada, y entonces lo invoca.
+5. Si Windows contesta que ese botón no admite pulsarse así, o no da tiempo, consta que no se pulsó nada: Live se lo dice al modelo, descarta lo que seguía y vuelve a mirar. Si la orden salió y no hubo confirmación, se lo dice como «sin confirmar». Live nunca repite la pulsación ni la cambia por un clic por su cuenta.
+6. En Solo guía y en la observación no hay referencias y no se pulsa nada. Una referencia inventada, de otro paso o ya usada cuenta como acción no válida.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Controles por nombre | 33 (antes 22) | Con un auxiliar de mentira: la orden de pulsar solo sale después de ver el mismo botón en la misma ventana; nueve formas en que el botón o la ventana ya no coinciden; el botón que pide un clic; lo que Windows contesta; lo que no es un botón; los plazos antes y después de la orden; detener a mitad; las referencias, que solo llevan los botones y cambian en cada lectura; y cómo queda la petición para los frenos y para el ejecutor. |
+| Bucle de Live | 329 (antes 319) | Con un ejecutor y un lector de mentira: el ejecutor comprueba antes de que se pulse; si se niega, no se pulsa; en una ventana delicada se pulsa solo con permiso y una vez; la tarjeta por motivo; la zona que cambió; cada respuesta de Windows tal como llega al modelo; dos pasos seguidos sin poder pulsar; referencias que no valen; Solo guía; y detener mientras se pulsa. |
+| Ejecutor de acciones (Python) | 75 (antes 72) | Escritorio simulado: un clic de comprobación pasa por todas las comprobaciones sin mover el puntero ni pulsar, se rechaza donde se rechazaría uno de verdad, y solo la palabra exacta lo vuelve de comprobación. |
+
+Fallos provocados a propósito en el código nuevo: 26, de los que las pruebas detectaron 23 en la primera pasada. Uno señalaba una prueba floja, que se afinó (un botón que solo cambió de estado). Los otros dos no cambian nada que se pueda observar, porque cada uno quita una comprobación que otra capa repite: la forma de la referencia y los datos de cada referencia se validan dos veces.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **830 pruebas de JavaScript** (809 anteriores y 21 nuevas) y **210 de Python** (207 anteriores y 3 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+**Límites.**
+
+- **Nunca se ha pulsado un botón de verdad con este código dentro de AirPilot.** Vale todo lo dicho del auxiliar en el apartado anterior: sin compilar y sin ejecutar en Windows.
+- **Es una vía de acción nueva.** Hasta ahora todo lo que Live hacía en el equipo salía del ejecutor de Python. La pulsación sale del auxiliar, después de que el ejecutor compruebe el punto. Entre esa comprobación y la pulsación pasa un instante, en el que el auxiliar vuelve a comprobar la ventana y el botón, pero no si la ventana es delicada.
+- **El ratón queda libre, pero la ventana no.** El botón tiene que estar en la ventana activa: la persona no puede trabajar en otra ventana mientras tanto. Trabajar en una ventana de fondo es lo que Freefall llama modo Background y no está portado.
+- **Mover el ratón sigue pausando a Live.** El freno que entiende un movimiento del ratón como «la persona tomó el control» no cambió, así que usar el ratón mientras Live trabaja todavía lo detiene. Cambiar ese freno es una decisión de Frankie.
+- **Solo botones, y solo los que Windows deja invocar.** Muchas aplicaciones no exponen sus botones o no admiten invocarlos; ahí el modelo vuelve al clic.
+- **Un botón pulsado puede enviar lo que AirPilot dejó escrito**, igual que un clic sobre ese botón. La tarjeta de lo pendiente solo sale con Enter.
+- **Una pulsación «sin confirmar» pudo tener efecto.** Live se lo dice al modelo y a la persona, y no la repite.
+
+## AirPilot Live · tres casos de la revisión del PR 27 (27 de diciembre de 2026)
+
+La revisión del PR 27 reprodujo tres casos con ventanas, pantallas, puntero, lector y proveedor simulados. Los tres eran ciertos y quedan corregidos.
+
+**La lista de otra ventana.** La lista de controles se lee aparte de la imagen. Si la ventana activa cambiaba entre una y otra, el modelo recibía la imagen de una ventana y los nombres de otra. Ahora, antes de enviar, Live comprueba de quién es la lista, y si no puede acreditarlo la consulta sale sin lista y sin referencias para pulsar, como antes de existir el lector:
+
+- Al actuar, la ventana activa tiene que ser la misma que el ejecutor nombró antes de capturar. Es una pregunta más al ejecutor por paso, solo cuando hay lista.
+- En Solo guía no se le pregunta nada al ejecutor, y eso no cambió. La lista se lee una segunda vez y las dos lecturas tienen que nombrar la misma ventana. Es una lectura más por paso, solo en ese modo y solo cuando hay lista.
+
+**El ratón durante la primera respuesta.** La posición del puntero se recordaba al llegar a la primera acción, así que moverlo mientras el modelo pensaba el primer paso no pausaba. Ahora se recuerda antes de la primera captura, y el primer paso pregunta igual que los siguientes, tanto para un clic como para una pulsación por referencia.
+
+**El contador.** La consulta se contaba antes de terminar la lectura de controles. Detener en ese rato sumaba una consulta que no se hizo. Ahora se cuenta justo antes de consultar.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Bucle de Live | 337 (antes 329) | Los cuatro casos de aceptación de la revisión y cuatro más: una lista de otra ventana tampoco deja referencias; sin saber la ventana activa no hay lista; en Solo guía, dos lecturas de ventanas distintas, una lectura sin identidad o una segunda lectura que falla; detener durante la segunda lectura; y el ratón movido antes de una pulsación por referencia. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **838 pruebas de JavaScript** (830 anteriores y 8 nuevas) y **210 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Seis fallos provocados en las líneas nuevas, los seis detectados. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+Lo que queda sin cubrir:
+
+- Si la ventana cambia y vuelve a ser la misma entre las dos comprobaciones, la lista se da por buena.
+- Cuando la persona permite seguir después de mover el ratón, Live continúa con la imagen que tenía. Un clic sigue pasando por la segunda mirada a ese punto y toda acción por la comprobación de ventana activa del ejecutor, pero no se captura una imagen nueva. Cambiarlo afecta a todos los pasos, no solo al primero, y queda por decidir.
+- Cuánto tarda la segunda lectura de Solo guía en un Windows real no se ha medido.
+
+## AirPilot Live · el puntero prestado, portado de Opensky (28 de diciembre de 2026)
+
+Windows tiene un solo puntero y le manda el clic a lo que haya debajo. Hasta ahora Live llevaba el puntero al punto, hacía clic y lo dejaba ahí. Ahora lo toma unas centésimas de segundo y lo devuelve a donde la mano lo habría dejado, para que la persona siga usando su ratón. Es la manera de Opensky 0.9.17 (commit a1515a1, licencia MIT; el aviso está en el propio archivo y en `THIRD_PARTY_NOTICES.md`), reescrita en Python dentro del ejecutor.
+
+Cómo queda un clic con el ajuste `lend` encendido, que es como viene:
+
+1. Si la persona tiene un botón del ratón pulsado (un arrastre), espera a que lo suelte, hasta cinco segundos. Si no lo suelta, no hace nada y lo dice.
+2. Anota dónde está el puntero, lo lleva al punto y espera 50 milisegundos. Si en ese rato empieza un arrastre, no hace clic. Si la mano lo movió, lo vuelve a colocar.
+3. Hace clic, una sola vez, y devuelve el puntero al lugar anotado más lo que la mano lo haya movido entretanto. Un salto de más de 200 píxeles, o un puntero que aparece justo donde empezó, no se toman por movimiento de la mano.
+
+Todas las comprobaciones de antes (ventana activa, ventanas de AirPilot, lugares delicados, pantalla, segunda mirada) siguen igual y ocurren antes de tomar el puntero.
+
+**La rueda.** La rueda gira donde está el puntero, y con el préstamo el puntero ya no se queda donde Live hizo clic. Por eso, con el ajuste encendido, Live le da a la rueda el punto de su último clic de esa instrucción: el ejecutor comprueba ese punto como el de un clic (dentro de la pantalla y fuera de las ventanas de AirPilot), toma el puntero, espera 100 milisegundos, gira y lo devuelve. Sin clic previo, o si la ventana activa cambió después, la rueda gira donde esté el puntero, como antes.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Ejecutor de acciones (Python) | 91 (antes 75) | Escritorio simulado con una mano en el ratón: el clic cae en el punto y el puntero vuelve; un doble clic es un solo préstamo; espera a que se suelte el botón; un arrastre que no termina o que empieza durante el préstamo deja sin clic y con el puntero devuelto; la mano que mueve antes y después; el salto que ninguna mano da; el puntero que aparece donde empezó; Windows que no deja devolverlo; el clic de comprobación no toma nada; la rueda en su punto y sus comprobaciones; y sin el ajuste, todo como antes. |
+| Bucle de Live | 341 (antes 337) | La rueda lleva el punto del último clic, también en un paso posterior; sin clic previo, con el ajuste apagado, tras un clic que no se hizo o tras cambiar la ventana activa, no lo lleva. |
+| Reglas de Live | 81 (antes 80) | La rueda solo recibe un punto de dos enteros, y un clic nunca. |
+| Ajustes de Live | 12 (antes 11) | El ajuste viene encendido y solo cambia con un booleano. |
+| Cableado del proceso principal | 61 (antes 60) | Con el ajuste apagado el ejecutor no recibe la orden de prestar. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **845 pruebas de JavaScript** (838 anteriores y 7 nuevas) y **226 de Python** (210 anteriores y 16 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. 17 fallos provocados en las líneas nuevas: 16 detectados a la primera y el otro tras añadir una prueba. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+Lo que no está hecho o no está comprobado:
+
+- Nada de esto ha corrido en un Windows real. Falta ver que el clic llega antes de que el puntero se vaya, en aplicaciones normales y en las que tardan en notar el puntero, y que la lectura del botón pulsado (GetAsyncKeyState) responde como se espera.
+- Opensky además sujeta el puntero en el punto durante el préstamo. Eso no se portó: si la mano mueve el ratón justo en esas centésimas, Live lo recoloca una vez y, si aun así no queda en el punto, no hace clic y termina la instrucción con su aviso.
+- Mover el ratón sigue pausando a Live entre acciones. Ese freno no cambió, y con el puntero devuelto es lo que más pesa para que la persona pueda trabajar a la vez. Cambiarlo es decisión del mantenedor.
+- La acción de solo mover el puntero (para que aparezca algo al pasar por encima) lo deja en el punto, como antes. Un clic posterior lo devuelve a donde estaba antes de ese clic.
+- No hay interruptor en la ventana; el ajuste se cambia en el archivo de ajustes.
+- El puntero dibujado de Opensky no se portó. Live ya marca en ámbar el punto donde va a actuar durante la pausa previa.
+
+## AirPilot Live · el motor de la escucha de corrido, portado de Opensky (28 de diciembre de 2026)
+
+Hoy el dictado de Live oye una frase por cada pulsación del botón y depende del reconocedor de voz que Windows tenga instalado. La escucha de corrido es otra cosa: el micrófono queda abierto, el programa decide solo dónde empieza y dónde acaba cada frase, y el texto lo saca un reconocedor que corre en el propio equipo y entiende español e inglés. Este cambio trae el motor de Opensky 0.9.17 (commit a1515a1, licencia MIT; el aviso está en cada archivo y en `THIRD_PARTY_NOTICES.md`). **El motor todavía no está conectado a la ventana de Live: nada cambia para quien use AirPilot hoy.**
+
+Son tres módulos:
+
+1. `lib/live_speech.js` corta el sonido en frases. Recibe bloques de 20 milisegundos, aprende el ruido de la habitación con los tres segundos más recientes, empieza una frase con cuatro bloques seguidos por encima de ese ruido y la termina tras 1,2 segundos de pausa. Guarda un cuarto de segundo de antes para no comerse la primera sílaba, corta una frase que no acaba a los dos minutos y, si hay una tarea en marcha, retiene un sonido hasta saber si eran palabras: un portazo no interrumpe, una palabra sí.
+2. `lib/live_whisper.js` maneja el programa de voz (`whisper-server`, de whisper.cpp). Lo arranca la primera vez que hace falta, solo para este equipo: dirección 127.0.0.1, puerto al azar y una ruta secreta distinta en cada arranque. No lo da por bueno hasta que transcribe un segundo de silencio. Si el procesador no puede con la versión rápida pasa a la compatible, reintenta hasta tres veces, lo detiene si no contesta en un minuto y el programa se apaga solo cuando AirPilot cierra. Pide cada frase en español, en inglés o en automático; en automático lee primero en el idioma del equipo y solo repite si era otro.
+3. `lib/live_listen.js` une los dos y avisa con texto: lo oído hasta ahora, la frase terminada, que no hubo palabras o que algo falló. No decide qué hace Live con ese texto.
+
+| Grupo | Pruebas | Qué cubren |
+| --- | --- | --- |
+| Escucha de corrido | 41 (nuevo) | Con sonido fabricado y un programa de mentira: dónde empieza y termina una frase, el bloque de otro tamaño, la frase de dos minutos, el ruido constante que pasa a ser la habitación; el arranque privado y único del programa, la prueba con silencio, el paso a la versión compatible, los tres intentos, el plazo, el cierre y el rearranque; qué se le pide en cada idioma, lo que Whisper inventa cuando no hay palabras, el automático en dos lecturas, la cancelación, los fallos sin reenvío y la ventana corta en equipos lentos; y las piezas juntas: texto una sola vez, lectura adelantada que se reutiliza, ruido y palabras durante una tarea, apagado, y que el repositorio no trae el programa ni el modelo. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **886 pruebas de JavaScript** (845 anteriores y 41 nuevas) y **226 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. 49 fallos provocados en los tres módulos: 43 detectados a la primera, 4 tras reforzar las pruebas y 2 que no cambian el comportamiento. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+Lo que no está hecho o no está comprobado:
+
+- Ninguna prueba abrió un micrófono, lanzó el programa de voz ni usó el modelo. No se sabe todavía cómo de bien entiende el español de Puerto Rico, cuánto tarda en un equipo concreto ni cuánta memoria ocupa.
+- El repositorio y el instalador no traen `whisper-server` ni el modelo (unos 60 MB), y nada los descarga. Sin esos archivos la escucha se declara no disponible. Incluirlos pide un guion de compilación con versiones y huellas fijas y la autorización del mantenedor.
+- Falta la conexión con la ventana: capturar el micrófono, pasar los bloques al proceso principal, encender y apagar con un control visible, y decidir qué hace Live con cada frase. Las guardas de las ventanas hoy niegan el permiso de micrófono a propósito, y abrirlo es una decisión aparte.
+- De Opensky no se portó la versión para Windows en ARM, el uso de un servidor de voz aparte, ni las órdenes de voz que se resuelven sin modelo.
+- El dictado de una frase por pulsación sigue igual.
 ## AirPilot Live · permiso de la observación y dictado al detener (28 de diciembre de 2026)
 
 Después de una revisión independiente del código, este cambio añade cuatro reglas. Las tres primeras precisan las reglas 5, 7, 8 y 9 del apartado «paneles, observación continua e instrucciones que se suman»; la cuarta es del dictado. No añade funciones.
@@ -658,6 +813,128 @@ Además, fuera del repositorio se ensayaron juntos la ventana, su puente y el pr
 - **Una orden de detener dictada cuenta como cualquier otra frase dictada.** Si después de pedir ese dictado ya hubo otra parada, no se envía.
 - **La frase dudosa que no se pone en la casilla queda solo en la conversación.** Para usarla hay que escribirla o dictarla otra vez.
 - La ventana reconoce por su texto la frase dudosa que espera: si la persona la borra y escribe exactamente lo mismo, sigue contando como dictada.
+
+## AirPilot Live · seis fallos de la revisión independiente del PR 27 (28 de diciembre de 2026)
+
+Una revisión independiente del commit `ff5ea8f` señaló seis fallos en los portes de Opensky. Cada uno se reprodujo primero con una prueba que fallaba y después se corrigió. Antes se trajo a la rama la base corregida (`23c0bf1`: lo pendiente por ventana y la respuesta estricta del ejecutor), conservando lo de las dos ramas.
+
+1. **Pulsar después de detener o de pasar a «Solo guía».** Pulsar un botón por su nombre espera primero a que el ejecutor compruebe el punto sin tocar nada. Si en esa espera la persona detiene o pasa a «Solo guía», el botón ya no se pulsa; con el cambio de modo, la instrucción termina con un aviso. Límite: un clic o un texto corrientes que ya estaban decididos siguen la regla de siempre, en la que el modo se lee al empezar la instrucción.
+2. **Pulsación sin confirmar que se repetía.** Cuando Windows no confirma una pulsación, pudo haberse hecho. Su punto queda anotado y repetirla sobre el mismo punto pide permiso, como un clic sin efecto a la vista. Si consta que no se pulsó nada, repetirla no pregunta.
+3. **Punto de otra ventana para la rueda.** Con el puntero prestado, la rueda gira en el punto del último clic solo si la ventana activa es la misma en la que se hizo ese clic. Si el propio clic trajo otra ventana al frente, o la ventana cambió entre pasos, la rueda va sin punto.
+4. **Nombres de controles de otra ventana.** La lista de controles se lee ahora dos veces por paso: una antes de capturar y otra después. Solo se envía, y solo deja referencias que se puedan pulsar, si el lector nombra la misma ventana en las dos lecturas; al actuar, además, la ventana activa tiene que seguir siendo la de antes de capturar. Sin identidad en la primera lectura no hay segunda lectura ni lista. Coste: una lectura más por paso, antes de la captura. Límite: es una comprobación en dos momentos, como la de la ventana activa; no es una prueba continua, y el lector y el ejecutor nombran las ventanas cada uno a su manera, así que sus nombres no se comparan entre sí.
+5. **Código corto en el nombre de un botón.** El filtro de nombres exigía seis cifras. Ahora tampoco pasa un nombre con «PIN», «CVV», «CVC», «code» o «código» junto a tres cifras o más, ni un nombre que sea solo cuatro cifras o más. «Código postal», «Cambiar PIN» o «Paso 2» siguen pasando.
+6. **Clic en otra ventana tras esperar al ratón (ejecutor de Python).** Con el puntero prestado, el ejecutor espera hasta que la persona suelte el botón del ratón. Si hubo espera, antes de tomar el puntero vuelve a comprobar la ventana activa, la ventana bajo el punto y si es delicada; si algo cambió, no toca nada y contesta la misma negativa de siempre. Sin espera no se pregunta nada de más.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Bucle de Live | 391 (antes 359 en la base y 341 en esta rama) | Las pruebas de las dos ramas juntas (385) y seis nuevas: detener y cambiar de modo durante la comprobación; la pulsación sin confirmar, con permiso, sin él y cuando consta que no se pulsó; la rueda tras un clic que cambia de ventana, tras un cambio entre pasos y en la misma ventana; y, al actuar y en Solo guía, el orden de las dos lecturas, la lectura posterior de otra ventana y la falta de lectura anterior. Diez pruebas anteriores de la lista de controles pasan a la regla de las dos lecturas. |
+| Controles por nombre | 33 (sin cambio en la cuenta) | La prueba del filtro de nombres suma doce códigos cortos que no pasan y nueve nombres corrientes con cifras o con esas palabras que sí pasan. |
+| Reglas de Live | 122 (121 de la base y 1 de esta rama) | Sin pruebas nuevas: la suma de las dos ramas. |
+| Cableado del proceso principal | 71 (70 de la base y 1 de esta rama) | Sin pruebas nuevas: la suma de las dos ramas. |
+| Ejecutor de acciones | 94 (antes 91) | Con un escritorio de mentira y una mano en el ratón: la ventana activa o la que hay bajo el punto cambian durante la espera, para el clic y para la rueda, y no se mueve ni se pulsa nada; una ventana delicada que aparece bajo el punto espera la revisión; con la misma ventana el clic se hace y hay exactamente una mirada más; sin espera, ninguna. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **998 pruebas de JavaScript** (992 de las dos ramas juntas y 6 nuevas) y **229 de Python** (226 anteriores y 3 nuevas; 1 omitida a propósito fuera de Windows). Pasaron todas. Trece fallos provocados en las líneas nuevas, los trece detectados. Nada de esto se ejecutó en Windows: el lector de controles, la pulsación y el puntero prestado siguen sin probar sobre una ventana real. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+## AirPilot Live · la escucha de corrido conectada a la ventana, apagada por defecto (28 de diciembre de 2026)
+
+El motor de la escucha (sección anterior) queda conectado a la ventana de Live. **Viene apagada y esta instalación no trae el reconocedor de voz**, así que el botón no aparece: hace falta el ajuste `listen` encendido y los archivos de whisper.cpp junto a la aplicación, que ningún guion de este repositorio descarga todavía.
+
+1. **Ajuste.** `listen` es `false` por defecto y solo acepta verdadero o falso.
+2. **Permiso del micrófono.** Las guardas de las ventanas negaban todos los permisos web. Ahora hay una sola excepción: sonido sin imagen, pedido por el marco principal de la ventana de Live, y solo mientras la escucha está encendida. La capa, la cámara, el micrófono junto con la cámara y la captura de pantalla siguen negados siempre.
+3. **Recorrido del sonido.** La página pide el micrófono a 16 kHz, un hilo de sonido (`live_audio.js`) lo corta en bloques de 20 ms y cada bloque viaja por el canal `live:audio` al proceso principal, que lo pasa al motor. El sonido no se guarda ni sale del equipo: el reconocedor es un programa local en `127.0.0.1`.
+4. **Qué pasa con una frase.** Llega a la ventana como texto y entra por el mismo camino que una instrucción escrita, con todos sus frenos. El proceso principal no la ejecuta por su cuenta. Una frase vacía no envía nada, de modo que no detiene una instrucción en marcha.
+5. **Apagado.** La escucha se apaga con su botón, con Detener (■ o Esc), al bloquear o suspender el equipo, al cambiar los ajustes de voz y al cerrar. En todos los casos la ventana suelta el micrófono y se retira el permiso. Después de Detener se enciende otra vez a mano.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Ajustes de Live | 13 (antes 12) | El ajuste nuevo: apagado por defecto, y un valor que no sea verdadero o falso no lo cambia. |
+| Guardas de las ventanas | 16 (antes 15) | El permiso solo pasa con sonido sin imagen, del marco principal y cuando el proceso principal lo confirma para esa ventana; una comprobación que falla lo niega. |
+| Cableado del proceso principal | 80 (antes 71) | Con Electron y un reconocedor de mentira: los canales `live:listen` y `live:audio` solo atienden a la ventana de Live; sin el ajuste o sin el programa de voz no se enciende; el micrófono solo se permite a esa ventana, sin cámara y mientras está encendida; una frase llega como texto y no se ejecuta sola; Detener, el bloqueo del equipo y el cambio de ajustes la apagan; y al cerrar se cierra el programa de voz. |
+| Escucha de corrido | 43 (antes 41) | El hilo de sonido entrega bloques exactos de 320 muestras en enteros de 16 bits aunque el sonido llegue en trozos de otro tamaño, sin arrastrar muestras de un bloque al siguiente, y recorta lo que se sale de escala. |
+| Contrato de páginas | 58 (antes 49) | Con micrófono, contexto de sonido e hilo de mentira: el botón solo aparece si la escucha está disponible; encender pide solo sonido; cada bloque llega al proceso principal; una frase final se envía como instrucción y una vacía no detiene nada; apagar suelta el micrófono; las frases tardías no se toman; y un micrófono negado o un equipo que no da 16 kHz dejan todo suelto con su aviso. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1020 pruebas de JavaScript** (998 anteriores y 22 nuevas) y **229 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. 45 fallos provocados en la conexión: 43 detectados a la primera y 2 tras añadir pruebas. **No se abrió ningún micrófono, no se descargó ningún modelo y nada de esto corrió dentro de Electron ni en Windows**: el micrófono, el hilo de sonido y el reconocedor son dobles. Falta por decidir y probar con permiso: el guion que descargue whisper.cpp y su modelo, y una prueba con voz real.
+
+## AirPilot Live · segunda revisión independiente del PR 27 (28 de diciembre de 2026)
+
+La segunda revisión externa (comentario del 28 de diciembre en el PR 27, sobre `117f545`) confirmó los seis arreglos anteriores y señaló fallos nuevos. Todos se comprobaron contra el código antes de tocarlo. Lo que cambió:
+
+1. **Detener mientras la escucha arranca.** Encender la escucha espera al permiso del micrófono y a la carga del hilo de sonido. Si en esa espera llegaba Detener, Esc o un segundo clic, el arranque terminaba después y dejaba el micrófono abierto con el botón apagado. Ahora cada arranque lleva un número de turno: Detener, Esc y el apagado lo cambian, y lo que llega tarde se suelta (micrófono y contexto de sonido) sin encender nada. Un segundo clic durante el arranque lo cancela.
+2. **Sesiones y frases numeradas.** Cada encendido tiene un número de sesión que viaja con el estado, con cada bloque de sonido y con cada aviso. El proceso principal descarta bloques de otra sesión; la ventana descarta avisos de otra sesión, frases finales sin número y frases repetidas o anteriores a la última tomada. Una frase final que ya iba de camino cuando se pulsó Detener no se envía.
+3. **Cambio de proveedor o modelo a mitad de frase.** Al guardar otro proveedor u otro modelo con la escucha encendida, la frase en curso se olvida. La frase ya terminada y en vuelo queda cubierta por el punto 2 solo si hubo Detener. Atar cada frase al proveedor que había al empezarla es trabajo del PR 26 (`runner.addressee()`), y se conecta al unir las dos ramas.
+4. **Micrófono solo con marco principal declarado.** El permiso exige que Electron diga de forma expresa que lo pide el marco principal (`isMainFrame === true`). Antes bastaba con que no dijera lo contrario.
+5. **Pulsar por nombre dos veces.** La duda sobre una pulsación se anota por punto y también por control. Repetir la misma pulsación, o un clic en el mismo punto, sin que la pantalla haya cambiado pide revisión aunque sea dentro de la misma respuesta del modelo. **Esto cambia el comportamiento de base**: dos clics iguales seguidos en una misma respuesta ya no se envían juntos.
+6. **Lista de controles y ventana activa.** El lector de controles devuelve ahora el identificador de la ventana que leyó, con el mismo formato que usa el ejecutor (`ventana:proceso`). La lista solo vale para actuar si la lectura anterior a la captura, la posterior y la ventana activa del ejecutor nombran la misma. En modo guía se comparan solo las dos lecturas.
+7. **Nombres que parecen claves.** El filtro de nombres normaliza el texto (NFKC) y trata como cifra cualquier dígito de Unicode, de modo que cifras de ancho completo o de otros alfabetos no pasan como letras.
+8. **Puntero prestado.** El ejecutor vuelve a comprobar ventana activa, ventana bajo el punto y lugares delicados **justo antes** del clic o la rueda, con el puntero ya colocado y después de la pausa, y se niega si la ventana bajo el punto ya no es la de la primera comprobación. Antes solo repetía la comprobación si había esperado al botón.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Contrato de páginas | 71 (antes 58) | Detener o Esc mientras se espera el micrófono o el hilo de sonido, con y sin aviso del proceso principal: lo que llega después se suelta. Doble clic. Frases finales repetidas, de otra sesión o sin número. Cada bloque lleva su sesión. |
+| Cableado del proceso principal | 82 (antes 80) | Bloques de una sesión vieja no llegan al motor; las frases salen numeradas; cambiar de proveedor o modelo olvida la frase en curso; el micrófono pide marco principal expreso. |
+| Guardas de las ventanas | 16 | Sin `isMainFrame`, o con un valor que no sea verdadero, el micrófono se niega. |
+| Bucle de Live | 395 (antes 391) | Pulsación repetida por control y por punto, también dentro de una misma respuesta; lista de controles descartada si cualquiera de las dos lecturas o la ventana activa nombra otra ventana. |
+| Controles por nombre | 34 (antes 33) | Cifras de ancho completo y de otros alfabetos; el identificador de ventana solo se acepta con su formato. |
+| Ejecutor de acciones | 95 (antes 94) | La ventana activa o la ventana bajo el punto cambian durante la pausa con el puntero ya colocado: cero clics, cero ruedas y el puntero vuelve a su sitio. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1040 pruebas de JavaScript** (1020 anteriores y 20 nuevas) y **230 de Python** (229 anteriores y 1 nueva; 1 omitida a propósito fuera de Windows). Pasaron todas. 25 fallos provocados en copias fuera del repositorio: 23 detectados a la primera y 2 tras añadir pruebas.
+
+**Límites que quedan escritos.**
+
+- Nada de esto corrió en Windows ni dentro de Electron. El micrófono, el hilo de sonido, el reconocedor, el lector de controles y el escritorio son dobles.
+- El cambio del auxiliar en C# (`native/controls/windows-helper.cs`, campo `front`) no se pudo compilar aquí. Si su formato no coincide con el del ejecutor, el efecto es que la lista de controles nunca llega al actuar, no que llegue una equivocada.
+- En modo guía no hay ejecutor que confirme la ventana activa: si la persona cambia de ventana y vuelve entre las dos lecturas, la lista se acepta.
+- Entre la última comprobación del ejecutor y el clic queda un instante que ninguna comprobación desde fuera puede cerrar.
+- Los tres hallazgos sobre la unión con el PR 26 (orden de `chosen()`, comprobación antes de pulsar y el nombre `same` frente a `valid` en `observe()`) pertenecen a esa unión y no cambian esta rama.
+
+## AirPilot Live · el PR 27 al día con su base corregida (29 de diciembre de 2026)
+
+La rama de los controles por nombre y la escucha recibe la base corregida (`c797265`: la orden de detener con un dictado en curso, la pregunta de observar tras un bloqueo, los datos que se escriben por partes y el Tab detrás de una etiqueta). El único choque fue este documento. Un cambio propio de la juntura:
+
+1. **La orden de detener apaga también la escucha de corrido.** «detente» y las demás frases de detener, escritas o dictadas, apagan la escucha y retiran el permiso del micrófono, igual que ■ y Esc. Antes solo callaban el dictado de una frase.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Reglas de Live | 131 (130 de la base y 1 de esta rama) | Las de las dos ramas, sin cambios. |
+| Bucle de Live | 402 (395 de esta rama y 7 de la base) | Las de las dos ramas, sin cambios. |
+| Cableado del proceso principal | 85 (82 de esta rama, 2 de la base y 1 nueva) | La orden de detener escrita, sola o detrás de «pantalla N», apaga la escucha, retira el permiso del micrófono y los bloques de sonido posteriores no llegan al motor. |
+| Contrato de páginas | 74 (71 de esta rama y 3 de la base) | Las de las dos ramas, sin cambios. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1062 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. La prueba nueva fallaba antes del cambio. Nada de esto corrió en Windows ni dentro de Electron.
+
+## AirPilot Live · tercera revisión independiente del PR 27 (30 de diciembre de 2026)
+
+Tres hallazgos de la revisión, reproducidos con pruebas que fallaban antes de cada cambio:
+
+1. **Repetir una pulsación o un clic dudoso con otra referencia o a un píxel.** La duda de una pulsación por nombre se guarda ahora por ventana y nombre del control, no por su referencia, que cambia en cada lectura. La de un punto vale también para los puntos vecinos (una unidad de la escala de 0 a 1000 en cada eje) con el mismo botón y en la misma ventana. Cambia el comportamiento de base: dos clics a una unidad de distancia, sin cambio visible entre ellos, piden permiso. La duda se borra cuando se ve el efecto en ese punto y no pasa de una ventana a otra.
+2. **Detener mientras la escucha arranca.** Si se detiene, se pulsa Esc o se apaga la escucha mientras el módulo de sonido aún se está cargando, el micrófono y el contexto de sonido se sueltan en ese momento, sin esperar a que la carga termine.
+3. **Sesión y frase comprobadas en el proceso principal.** Cada frase de la escucha de corrido viaja con su sesión y su número. El proceso principal la admite solo con la escucha encendida, de esa sesión, con el número de la última frase entregada y una sola vez. Una frase que llega después de Detener, de apagar la escucha o de bloquear la pantalla recibe `code: 'late'` y no se envía. Lo escrito y el dictado de una frase no llevan procedencia y siguen igual.
+
+Límites. Dos botones distintos con el mismo nombre en la misma ventana comparten la duda: el segundo pide permiso si el primero quedó sin confirmar. La vecindad de un punto es de una unidad, así que un clic repetido a dos o más unidades no se reconoce como el mismo. En «Solo guía» la correspondencia entre la ventana de la lista de controles y la activa sigue sin comprobarse, porque allí no se actúa. Entre el proceso principal y el motor queda el tramo de una frase ya admitida, que termina con Detener como cualquier instrucción.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Bucle de Live | 405 (402 y 3 nuevas) | Pulsación repetida con referencia nueva y punto desplazado; clic a una unidad de un punto dudoso; botón lejano con otro nombre; la duda se borra al verse el efecto y no pasa a otra ventana. |
+| Cableado del proceso principal | 87 (85 y 2 nuevas) | Procedencia de la frase mal formada, de otra sesión, repetida o atrasada; frase que llega tras Detener, tras apagar la escucha o tras bloquear la pantalla; lo escrito sigue entrando. |
+| Contrato de páginas | 79 (74 y 5 nuevas) | Cancelar durante la carga del módulo de sonido con Detener, Esc, el botón y el apagado; la frase viaja con sesión y número; una frase no admitida no detiene lo que está en marcha. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1072 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. 17 fallos provocados en una copia: 12 detectados a la primera y 5 tras añadir pruebas. Nada de esto corrió en Windows ni dentro de Electron, y no se usó un micrófono real.
+
+## AirPilot Live · el PR 27 con el turno del dictado de su base (30 de diciembre de 2026)
+
+La rama de los controles por nombre y la escucha recibe la base corregida (`1d6dab9`: el turno del dictado, la casilla de quien escribe y el corte del dictado al bloquearse el equipo). Chocaron cinco archivos. Lo propio de la juntura:
+
+1. **`live:start` recibe cuatro datos.** La instrucción, un sitio libre para el proveedor de origen (llega con los modelos locales), la procedencia de una frase de la escucha de corrido (sesión y número) y el turno de una frase dictada. El turno se compara primero con la cuenta de paradas.
+2. **Detener cuenta la parada y apaga la escucha.** ■, Esc y la orden de detener llaman a `quiet()`, que sube la cuenta y corta el dictado, y después apagan la escucha de corrido. El bloqueo y la suspensión llaman a `away()` y también la apagan.
+3. **La frase de la escucha de corrido no pasa por la casilla.** Se envía directa, así que no pisa un borrador ni la frase dudosa que espera revisión.
+4. La ventana ya no espera la respuesta anterior antes de usar una frase dictada: lo decide el proceso principal con el turno.
+
+| Grupo | Pruebas | Qué prueban |
+| --- | --- | --- |
+| Cableado del proceso principal | 97 (87 de esta rama y 10 de la base) | Las de las dos ramas; las del turno lo pasan como cuarto dato. |
+| Contrato de páginas | 87 (las de las dos ramas, sin las que fijaban la espera retirada) | El puente pasa los cuatro datos; la frase oída viaja con su sesión y su número y sin turno. |
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **1090 pruebas de JavaScript** y **230 de Python** (1 omitida a propósito fuera de Windows). Pasaron todas. Nada de esto corrió en Windows ni dentro de Electron.
 
 ## Diseño y límites de confianza
 

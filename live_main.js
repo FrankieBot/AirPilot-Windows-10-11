@@ -18,6 +18,9 @@ const screens = require('./lib/live_screens');
 const shield = require('./lib/live_shield');
 const guard = require('./lib/live_guard');
 const voice = require('./lib/voice');
+const whisper = require('./lib/live_whisper');
+const { createListener, BLOCK } = require('./lib/live_listen');
+const controls = require('./lib/live_controls');
 
 const STOP_KEY = 'Escape';
 const VOICE_TIMEOUT_MS = 25000;
@@ -31,6 +34,13 @@ let budget = null;
 let confirm = null;
 let runner = null;
 let listening = false;
+let voiceServer = null; // el programa de voz local de la escucha de corrido (lib/live_whisper.js); se crea al encenderla
+let ear = null; // la escucha de corrido encendida (lib/live_listen.js), o null
+let earSession = 0; // el número del último encendido de la escucha
+let earPhrase = 0; // el número de la última frase terminada que se envió a la ventana
+let earAdmitted = 0; // el número de la última frase que volvió como orden y se admitió
+let reader = null; // el lector de controles de la ventana activa (lib/live_controls.js); se crea con la primera lectura
+let pressable = new Map(); // los botones que el modelo puede pulsar por su referencia: solo los de la última lectura
 let hush = null; // corta el dictado que está escuchando; null si no hay ninguno
 let cuts = 0; // paradas reconocidas: la frase de un dictado pedido antes de la última ya no arranca nada
 let shielded = null; // en esta instrucción, qué ventanas confirmó Windows que deja fuera de las capturas; null = sin comprobar
@@ -198,6 +208,11 @@ async function glance(target) {
   try { return pixelsOf(await snap(target)); } catch { return null; }
 }
 
+function controlReader() {
+  if (!reader) reader = controls.createReader({ file: controls.helperPath({ packaged: app.isPackaged, resources: process.resourcesPath, root: __dirname }) });
+  return reader;
+}
+
 function runPython(moduleName, input) {
   return new Promise((resolve) => {
     let child;
@@ -230,9 +245,13 @@ function quiet() {
   if (hush) hush();
 }
 
-/** Lo que detiene la persona con ■, con Esc o al cerrar: el dictado que estuviera escuchando y lo que haga el bucle. */
+/**
+ * Lo que detiene la persona con ■, con Esc o al cerrar: el dictado que estuviera escuchando, la escucha de corrido
+ * (Detener apaga el micrófono; se vuelve a encender a mano) y lo que haga el bucle.
+ */
 function stopLoop() {
   quiet();
+  stopListening('Detuviste: la escucha se apagó.');
   if (runner) runner.stop();
 }
 
@@ -272,8 +291,9 @@ function setup() {
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
     // «solo guía» escrita o dictada: se guarda como si se hubiera escogido en el selector, y la ventana lo refleja.
     setMode: (mode) => { saveConfig({ mode: mode }); send({ type: 'mode', mode: config.mode }); },
-    // La orden de detener, escrita o dictada, cuenta para el dictado como ■ y Esc: corta el que esté escuchando.
-    silence: quiet,
+    // La orden de detener, escrita o dictada, cuenta para el dictado como ■ y Esc: corta el que esté escuchando, y
+    // apaga también la escucha de corrido.
+    silence: () => { quiet(); stopListening('Detuviste: la escucha se apagó.'); },
     place: placeOverlay,
     capture: capture,
     glance: glance,
@@ -283,8 +303,30 @@ function setup() {
       .then((r) => (r && r.ok && typeof r.focus === 'string' && r.focus ? r.focus : null)),
     // `reviewed` solo va cuando la persona ya dio permiso para esa acción: el ejecutor no lo acepta de otra forma.
     act: (actions, target, expect, reviewed) => runPython('desktop.live_actions',
-      JSON.stringify(Object.assign({ actions: actions, screen: target.px, expect: expect, own: process.pid }, reviewed === true ? { reviewed: true } : {}))),
+      JSON.stringify(Object.assign({ actions: actions, screen: target.px, expect: expect, own: process.pid }, reviewed === true ? { reviewed: true } : {}, config.lend !== false ? { lend: true } : {}))),
     cursor: () => { try { return screen.getCursorScreenPoint(); } catch { return null; } },
+    // Solo lee nombres y posiciones de lo que se puede pulsar en la ventana activa. Sin el auxiliar, o si falla, no hay lista.
+    controls: async (target, signal, options) => {
+      pressable = new Map(); // una referencia de un paso anterior ya no vale
+      if (!config.controls) return '';
+      const found = new Map();
+      const snapshot = await controlReader().snapshot({ signal: signal });
+      const text = controls.hints(controls.controlMap(snapshot, target.px), options && options.press === true ? found : null);
+      pressable = found;
+      const refs = {};
+      for (const [ref, entry] of found) refs[ref] = { x: entry.px, y: entry.py, name: entry.name };
+      // `window` solo sirve para saber si dos lecturas son de la misma ventana; no se le envía al modelo.
+      // `front` es esa misma ventana con el nombre que usa el ejecutor: al actuar tiene que coincidir con la que él vio.
+      return { text: text, refs: refs, window: snapshot && typeof snapshot.window === 'string' ? snapshot.window : '', front: snapshot && typeof snapshot.front === 'string' ? snapshot.front : '' };
+    },
+    // Pulsa un botón de la última lectura, una sola vez por referencia. El auxiliar vuelve a comprobar que sigue siendo el mismo.
+    press: async (ref, signal) => {
+      const entry = pressable.get(ref);
+      pressable.delete(ref);
+      if (!entry || !config.controls) return false;
+      const pressed = await controlReader().press({ window: entry.target.window, control: entry.target.control, signal: signal });
+      return pressed === 'unsent' ? 'late' : pressed;
+    },
     confirm: (request, signal) => confirm.ask(request, signal),
     shapes: pushShapes,
     panels: pushPanels,
@@ -351,6 +393,70 @@ async function checkMicrophone() {
   return { ok: true, warning: voice.checkWarning(result, config.voiceLanguage) };
 }
 
+/** Dónde iría el programa de voz local: junto a los recursos del instalador o, en desarrollo, en vendor/voice. */
+function speechServer() {
+  if (voiceServer) return voiceServer;
+  const given = (ctx && typeof ctx.voice === 'function' && ctx.voice()) || {};
+  const candidates = [];
+  if (given.dir) candidates.push(given.dir);
+  if (process.resourcesPath) candidates.push(path.join(process.resourcesPath, 'voice'));
+  candidates.push(path.join(__dirname, 'vendor', 'voice'));
+  const options = {
+    // Como los demás programas que lanza Live, recibe solo la lista corta de variables de entorno.
+    spawn: (file, args, spawnOptions) => spawn(file, args, Object.assign({}, spawnOptions, { env: subs.environment() }))
+  };
+  if (given.request) options.request = given.request;
+  voiceServer = new whisper.WhisperServer(candidates.find((dir) => fs.existsSync(dir)) || candidates[candidates.length - 1], options);
+  return voiceServer;
+}
+
+function listenState(extra) {
+  const enabled = config.listen === true;
+  return Object.assign({ ok: true, enabled: enabled, available: enabled && speechServer().available(), on: Boolean(ear), session: ear ? earSession : 0 }, extra);
+}
+
+/** Apaga la escucha de corrido. Si estaba encendida, la ventana se entera y suelta el micrófono. */
+function stopListening(reason) {
+  if (!ear) return;
+  ear.stop();
+  ear = null;
+  send({ type: 'heard', stage: 'off', text: reason || '', session: earSession });
+}
+
+/** Enciende o apaga la escucha de corrido. Solo se enciende con el ajuste puesto y el programa de voz presente. */
+function setListening(on) {
+  if (on !== true) { stopListening(); return listenState(); }
+  if (config.listen !== true) return listenState({ ok: false, error: 'La escucha de corrido está apagada en los ajustes.' });
+  const server = speechServer();
+  if (!server.available()) return listenState({ ok: false, error: 'Esta instalación no trae el reconocedor de voz local, así que la escucha de corrido no está disponible.' });
+  if (!ear) {
+    // Cada encendido es una sesión con su número, y cada frase terminada lleva el suyo: la ventana descarta lo que
+    // llegue de una sesión anterior y la frase que le llegue dos veces.
+    earSession += 1;
+    const session = earSession;
+    const heard = (stage) => (text) => {
+      if (session !== earSession || !ear) return;
+      const event = { type: 'heard', stage: stage, text: typeof text === 'string' ? text : '', session: session };
+      if (stage === 'final') { earPhrase += 1; event.phrase = earPhrase; }
+      send(event);
+    };
+    ear = createListener({
+      server: server, language: config.voiceLanguage, own: [config.voiceLanguage],
+      working: () => Boolean(runner && runner.running()),
+      onPartial: heard('partial'), onText: heard('final'), onError: heard('error'),
+      onMissed: (brief) => { if (!brief && session === earSession && ear) send({ type: 'heard', stage: 'missed', text: '', session: session }); }
+    });
+  }
+  return listenState();
+}
+
+/** Un bloque de 20 ms de micrófono que manda la ventana de Live. Sin la escucha encendida, o con otro tamaño, se descarta. */
+function hearBlock(bytes, session) {
+  if (!ear || session !== earSession || !(bytes instanceof Uint8Array) || bytes.length !== BLOCK) return false;
+  ear.push(bytes);
+  return true;
+}
+
 // Una orden de Live solo se atiende si la envía la ventana de Live; a cualquier otro remitente se le responde null.
 const own = (handler) => guard.only(() => liveWin, handler);
 
@@ -359,11 +465,30 @@ function registerIpc() {
   if (ipcReady) return;
   ipcReady = true;
   ipcMain.handle('live:getConfig', own(() => loadConfig()));
-  ipcMain.handle('live:setConfig', own((_e, patch) => saveConfig(patch)));
-  ipcMain.handle('live:start', own((_e, instruction, turn) => {
+  ipcMain.handle('live:setConfig', own((_e, patch) => {
+    const before = config.voiceLanguage;
+    const target = String(config.provider) + '\n' + String(config.model || '');
+    const saved = saveConfig(patch);
+    // La escucha encendida oye en un idioma: si cambia, o si se apaga el ajuste, se apaga y la persona la vuelve a encender.
+    if (ear && (saved.listen !== true || saved.voiceLanguage !== before)) stopListening('Cambiaste los ajustes de voz: la escucha se apagó.');
+    // Una frase que se empezó a decir con un proveedor o un modelo no se le entrega a otro: lo que se estuviera oyendo se olvida.
+    else if (ear && String(saved.provider) + '\n' + String(saved.model || '') !== target) ear.reset();
+    return saved;
+  }));
+  // `heard` solo acompaña a una frase de la escucha de corrido: de qué encendido y qué frase es. Se admite si ese
+  // encendido sigue en pie y es la última frase enviada, una sola vez: lo que se cruzó con un apagado no arranca nada.
+  // `turn` solo acompaña a la frase de un dictado. El segundo argumento queda libre para el proveedor de origen de lo
+  // dictado, que llega con los modelos locales.
+  ipcMain.handle('live:start', own((_e, instruction, _from, heard, turn) => {
     // La frase de un dictado llega con su turno. Si después hubo una parada, por la vía que sea, no arranca, y eso
     // se decide aquí, que es donde se reconocen todas. Lo que escribe la persona no trae turno.
     if (turn !== undefined && turn !== null && turn !== cuts) return Object.assign(voice.stopped(), { running: runner.running() });
+    if (heard !== undefined) {
+      const fits = Boolean(ear) && heard !== null && typeof heard === 'object' && heard.session === earSession &&
+        Number.isInteger(heard.phrase) && heard.phrase === earPhrase && heard.phrase > earAdmitted;
+      if (!fits) return { ok: false, code: 'late', error: 'La escucha ya no estaba encendida para esa frase, así que no la envié.', running: Boolean(runner && runner.running()) };
+      earAdmitted = heard.phrase;
+    }
     shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
     return runner.start(instruction);
   }));
@@ -373,6 +498,8 @@ function registerIpc() {
   ipcMain.handle('live:usage', own(() => budget.usage()));
   ipcMain.handle('live:voice', own(() => dictate()));
   ipcMain.handle('live:voiceCheck', own(() => checkMicrophone()));
+  ipcMain.handle('live:listen', own((_e, on) => (on === undefined ? listenState() : setListening(on))));
+  ipcMain.handle('live:audio', own((_e, bytes, session) => hearBlock(bytes, session)));
   ipcMain.handle('live:screens', own(() => screens.panel(allScreens(), config.screen)));
   if (typeof screen.on === 'function') {
     for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, syncScreens);
@@ -381,7 +508,7 @@ function registerIpc() {
   // gasta más consultas, y un dictado deja de escuchar. Si Electron no ofrece el aviso, la observación sigue acotada
   // por su tope de consultas y de minutos, y el dictado por su tiempo máximo de escucha.
   try {
-    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, away);
+    for (const name of ['lock-screen', 'suspend']) powerMonitor.on(name, () => { away(); stopListening('El equipo se bloqueó o se suspendió: la escucha se apagó.'); });
   } catch { /* sin avisos del equipo */ }
 }
 
@@ -405,7 +532,8 @@ function createPanel() {
   });
   // Antes de cargar nada: la ventana y la capa muestran solo su página y no reciben permisos web.
   guard.seal(liveWin);
-  guard.denyPermissions(liveWin.webContents.session);
+  // El único permiso web que existe: el micrófono, para la ventana de Live y solo mientras la escucha de corrido está encendida.
+  guard.denyPermissions(liveWin.webContents.session, (contents) => Boolean(ear) && isOpen() && contents === liveWin.webContents);
 }
 
 /**
@@ -439,6 +567,8 @@ function open(context) {
 
 function close() {
   stopLoop();
+  if (ear) { ear.stop(); ear = null; }
+  if (voiceServer) { voiceServer.close(); voiceServer = null; }
   for (const key of [STOP_KEY, CONFIRM_KEY]) {
     try { globalShortcut.unregister(key); } catch { /* ya estaba libre */ }
   }

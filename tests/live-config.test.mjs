@@ -8,7 +8,7 @@ const { DEFAULTS, PACES, merge } = require('../lib/live_config.js');
 test('los ajustes de fábrica actúan con permiso, a ritmo normal y dictan en español', () => {
   assert.deepEqual(merge(), {
     provider: 'claude', model: 'claude-opus-5-5', effort: 'max',
-    mode: 'act', paceMs: 400, voiceLanguage: 'es', screen: null, shield: true, limits: { perHour: 40, perDay: 200 },
+    mode: 'act', paceMs: 400, voiceLanguage: 'es', screen: null, shield: true, controls: true, lend: true, listen: false, limits: { perHour: 40, perDay: 200 },
     watch: { everySec: 20, asks: 30, minutes: 20 }
   });
   assert.deepEqual(PACES, [150, 400, 1000]);
@@ -18,7 +18,7 @@ test('los ajustes de fábrica actúan con permiso, a ritmo normal y dictan en es
 test('acepta los cambios válidos sin tocar el original', () => {
   const before = merge();
   const after = merge(before, { provider: 'codex', model: '  gpt-6.3-astra  ', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', limits: { perHour: 5, perDay: 9 } });
-  assert.deepEqual(after, { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', screen: null, shield: true, limits: { perHour: 5, perDay: 9 }, watch: { everySec: 20, asks: 30, minutes: 20 } });
+  assert.deepEqual(after, { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high', mode: 'guide', paceMs: 1000, voiceLanguage: 'en', screen: null, shield: true, controls: true, lend: true, listen: false, limits: { perHour: 5, perDay: 9 }, watch: { everySec: 20, asks: 30, minutes: 20 } });
   assert.equal(before.mode, 'act');
   assert.notEqual(after.limits, before.limits);
 });
@@ -44,7 +44,7 @@ test('los topes se corrigen y se pueden cambiar de uno en uno', () => {
 
 test('ignora ajustes que no existen y recorta textos largos', () => {
   const after = merge(undefined, { maxSteps: 99, admin: true, model: 'm'.repeat(300), effort: 'e'.repeat(300) });
-  assert.deepEqual(Object.keys(after).sort(), ['effort', 'limits', 'mode', 'model', 'paceMs', 'provider', 'screen', 'shield', 'voiceLanguage', 'watch']);
+  assert.deepEqual(Object.keys(after).sort(), ['controls', 'effort', 'lend', 'limits', 'listen', 'mode', 'model', 'paceMs', 'provider', 'screen', 'shield', 'voiceLanguage', 'watch']);
   assert.equal(after.model.length, 80);
   assert.equal(after.effort.length, 20);
 });
@@ -93,4 +93,20 @@ test('la observación continua se ajusta de un valor en uno, acotada, y lo invá
 test('unos ajustes guardados con la observación dañada vuelven a sus valores de fábrica', () => {
   assert.deepEqual(merge({ watch: { everySec: -1, asks: 'muchas', minutes: 1e9 } }).watch, { everySec: 5, asks: 30, minutes: 120 });
   assert.deepEqual(merge({ watch: 'x' }).watch, { everySec: 20, asks: 30, minutes: 20 });
+});
+
+test('el puntero prestado viene encendido y solo cambia con un booleano', () => {
+  assert.equal(merge().lend, true);
+  assert.equal(merge(merge(), { lend: 'no' }).lend, true);
+  assert.equal(merge(merge(), { lend: false }).lend, false);
+  assert.equal(merge({ lend: false }, {}).lend, false);
+});
+
+test('la escucha de corrido viene apagada y solo cambia con un booleano', () => {
+  assert.equal(merge().listen, false);
+  assert.equal(DEFAULTS.listen, false);
+  for (const odd of [1, 'true', 'sí', null, {}]) assert.equal(merge(merge(), { listen: odd }).listen, false, String(odd));
+  assert.equal(merge(merge(), { listen: true }).listen, true);
+  assert.equal(merge({ listen: true }, {}).listen, true);
+  assert.equal(merge({ listen: true }, { listen: 'no' }).listen, true);
 });

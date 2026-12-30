@@ -1651,3 +1651,15 @@ test('describe cada acción en palabras simples', () => {
   assert.equal(policy.describe({ t: 'type', text: 'x'.repeat(200) }).length, 'Escribir «»'.length + 81);
   assert.equal(policy.describe({ t: 'scroll', dy: -3 }), 'Desplazar hacia abajo');
 });
+
+// Puntero prestado: la rueda gira en el punto del último clic cuando Live se lo da, y si no, donde esté el puntero.
+test('toExecutor le pone a la rueda el punto que recibe, solo si son dos enteros', () => {
+  const { items } = policy.normalize([{ t: 'scroll', dy: -3 }], { x: 0, y: 0, w: 1000, h: 1000 }, { mode: 'act' });
+  const plain = policy.toExecutor(items[0]);
+  assert.equal(plain.length, 1);
+  assert.deepEqual(Object.keys(plain[0]).sort(), ['dy', 't']);
+  assert.deepEqual(policy.toExecutor(items[0], { x: 300, y: 400 }), [Object.assign({}, plain[0], { x: 300, y: 400 })]);
+  for (const bad of [null, undefined, {}, { x: 300 }, { x: 1.5, y: 2 }, { x: '3', y: 4 }]) assert.deepEqual(policy.toExecutor(items[0], bad), plain);
+  const click = policy.normalize([{ t: 'click', x: 10, y: 10 }], { x: 0, y: 0, w: 1000, h: 1000 }, { mode: 'act' }).items[0];
+  assert.deepEqual(policy.toExecutor(click, { x: 300, y: 400 }), policy.toExecutor(click), 'el punto es solo para la rueda');
+});

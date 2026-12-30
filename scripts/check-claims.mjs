@@ -38,6 +38,8 @@ export const GROUPS = [
   ['Ajustes de Live', 'tests/live-config.test.mjs'],
   ['Dictado', 'tests/live-voice.test.mjs'],
   ['Guardas de las ventanas', 'tests/live-guard.test.mjs'],
+  ['Controles por nombre', 'tests/live-controls.test.mjs'],
+  ['Escucha de corrido', 'tests/live-listen.test.mjs'],
   ['Cableado del proceso principal', 'tests/live-main.test.mjs'],
   ['Contrato de páginas', 'tests/live-pages.test.mjs'],
   ['Pantallas de Live', 'tests/live-screens.test.mjs'],
