@@ -337,3 +337,29 @@ test('hasta ocho consultas la línea enumera sus tiempos; con más da el interva
   assert.equal(await run(9),
     'Traza: 9 consultas a claude-opus-5-5 (esfuerzo max, lo pedido), 15,5 s en el modelo (de 0,7 s a 4,1 s cada una). Duración total: 15,5 s.');
 });
+
+test('con un modelo local la traza nombra el servidor del equipo y no habla de esfuerzo', async () => {
+  const name = 'hf.co/Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M';
+  const b = bench({ settings: { provider: 'ollama', model: name, mode: 'guide' } });
+  await b.io.ask({});
+  const report = b.trace.report('complete');
+  assert.deepEqual(report.model, { provider: 'ollama', name: name, effort: 'max' });
+  assert.equal(report.text, 'Traza: 1 consulta a ' + name + ' (modelo local en Ollama, lo pedido), 1,2 s en el modelo. Duración total: 1,2 s.');
+  assert.equal(describe(report), report.text);
+  const other = bench({ settings: { provider: 'local', model: 'qwen/qwen3-vl-8b', mode: 'guide' } });
+  await other.io.ask({});
+  assert.match(other.trace.report('complete').text, /^Traza: 1 consulta a qwen\/qwen3-vl-8b \(modelo local en el servidor del puerto 8080, lo pedido\), /);
+});
+
+test('el nombre de un modelo local también se filtra, y el de una suscripción no gana caracteres', async () => {
+  const named = (settings) => bench({ settings: settings }).trace.report('review').model;
+  assert.equal(named({ provider: 'studio', model: 'x'.repeat(150) }).name.length, 150);
+  for (const odd of ['x'.repeat(151), 'con espacios', '/empieza/con/barra', '«comillas»', '', 42]) {
+    assert.equal(named({ provider: 'studio', model: odd }).name, '', String(odd));
+  }
+  assert.equal(named({ provider: 'claude', model: 'qwen/qwen3-vl-8b' }).name, '');
+  assert.equal(named({ provider: 'codex', model: 'x'.repeat(65) }).name, '');
+  const b = bench({ settings: { provider: 'studio', model: 'con espacios', mode: 'guide' } });
+  await b.io.ask({});
+  assert.equal(b.trace.report('complete').text, 'Traza: 1 consulta a un modelo local en LM Studio, 1,2 s en el modelo. Duración total: 1,2 s.');
+});

@@ -94,3 +94,33 @@ test('unos ajustes guardados con la observación dañada vuelven a sus valores d
   assert.deepEqual(merge({ watch: { everySec: -1, asks: 'muchas', minutes: 1e9 } }).watch, { everySec: 5, asks: 30, minutes: 120 });
   assert.deepEqual(merge({ watch: 'x' }).watch, { everySec: 20, asks: 30, minutes: 20 });
 });
+
+test('admite los tres servidores locales como proveedor, y con ellos queda en Solo guía', () => {
+  for (const provider of ['ollama', 'studio', 'local']) {
+    const cfg = merge(undefined, { provider: provider, model: 'qwen3-vl:4b-instruct', mode: 'act' });
+    assert.equal(cfg.provider, provider);
+    assert.equal(cfg.model, 'qwen3-vl:4b-instruct');
+    assert.equal(cfg.mode, 'guide', provider);
+    // Mientras el proveedor sea local no se puede pasar a Actuar, ni desde la ventana ni desde el archivo.
+    assert.equal(merge(cfg, { mode: 'act' }).mode, 'guide');
+    assert.equal(merge({ provider: provider, mode: 'act' }).mode, 'guide');
+    assert.equal(merge({ mode: 'act' }, { provider: provider }).mode, 'guide');
+  }
+  for (const other of ['vllm', 'Ollama', 'ollama ', 'http://127.0.0.1:11434', 11434, '__proto__', 'toString']) {
+    assert.equal(merge(undefined, { provider: other }).provider, 'claude', String(other));
+  }
+});
+
+test('al volver de un modelo local a una suscripción sigue en Solo guía hasta que la persona elija Actuar', () => {
+  const local = merge(undefined, { provider: 'ollama', model: 'qwen3-vl:4b-instruct' });
+  assert.equal(merge(local, { provider: 'claude' }).mode, 'guide');
+  assert.equal(merge(local, { provider: 'codex', mode: 'act' }).mode, 'act');
+});
+
+test('el nombre de un modelo local puede ser más largo que el de una suscripción', () => {
+  const long = 'hf.co/' + 'm'.repeat(300);
+  assert.equal(merge(undefined, { provider: 'studio', model: long }).model.length, 150);
+  assert.equal(merge(undefined, { provider: 'claude', model: long }).model.length, 80);
+  // Al volver a una suscripción, el nombre largo que quedó escrito también se recorta.
+  assert.equal(merge(merge(undefined, { provider: 'studio', model: long }), { provider: 'claude' }).model.length, 80);
+});

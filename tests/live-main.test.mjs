@@ -90,8 +90,8 @@ function boot(t, options = {}) {
   if (options.stored) fs.writeFileSync(path.join(userData, 'live-config.json'), JSON.stringify(options.stored));
 
   const r = {
-    tmp: tmp, userData: userData, windows: [], handlers: new Map(), shortcuts: new Map(), taken: new Set(options.taken || []),
-    pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
+    tmp: tmp, userData: userData, windows: [], handlers: new Map(), registered: [], shortcuts: new Map(), taken: new Set(options.taken || []),
+    pointer: { x: 5, y: 5 }, captures: 0, quits: 0, asks: [], sessions: [], replies: (options.replies || []).slice(), ps: [], foreign: [],
     displays: options.displays || SOLO, screenEvents: {}, overlaySeen: [], shieldSeen: [],
     power: {}, // lo que Live le pidió escuchar a Electron sobre el equipo: bloqueo y suspensión
     session: { request: null, check: null }, // lo que Live responde cuando una página pide o consulta un permiso web
@@ -159,7 +159,7 @@ function boot(t, options = {}) {
 
   r.electron = {
     BrowserWindow: FakeWindow,
-    ipcMain: { handle: (channel, handler) => r.handlers.set(channel, handler) },
+    ipcMain: { handle: (channel, handler) => { r.registered.push(channel); r.handlers.set(channel, handler); } },
     screen: {
       getAllDisplays: () => { if (options.noDisplays) throw new Error('sin pantallas'); return r.displays; },
       getPrimaryDisplay: () => r.displays[0],
@@ -169,6 +169,8 @@ function boot(t, options = {}) {
     desktopCapturer: {
       getSources: async () => {
         r.captures += 1;
+        // Como en Electron, la captura no recibe ninguna señal de cancelación; `onSources` deja a la prueba retener una.
+        if (options.onSources) await options.onSources(r);
         r.overlaySeen.push(r.overlay ? r.overlay.visible : null);
         r.shieldSeen.push(r.overlay ? r.overlay.protected : null);
         // Lo que «se ve» en cada pantalla ficticia: 40 × 20 puntos de un gris liso, o lo que diga la prueba en cada captura.
@@ -195,7 +197,10 @@ function boot(t, options = {}) {
   }
   r.subs = {
     environment: () => ({ SystemRoot: path.join(tmp, 'Windows'), NO_COLOR: '1' }),
-    sessionStatus: async () => (options.session === undefined ? { plan: 'max' } : options.session),
+    sessionStatus: async (provider) => {
+      r.sessions.push(provider);
+      return options.session === undefined ? { plan: 'max' } : options.session;
+    },
     ask: async (request) => {
       r.asks.push(request);
       if (!r.replies.length) throw new Error('sin respuesta preparada');
@@ -516,7 +521,7 @@ test('el tope por hora corta antes de capturar otra vez', async (t) => {
   await r.invoke('live:start', 'segunda');
   await r.until('el aviso del tope', () => r.texts('error').length > 0);
   await r.until('terminar la segunda', () => r.events().filter((e) => e.type === 'done').length === 2);
-  assert.match(r.texts('error')[0], /tope de 1 consultas por hora/);
+  assert.match(r.texts('error')[0], /tope de 1 consulta por hora/);
   assert.equal(r.captures, 1);
   assert.equal(r.asks.length, 1);
 });
@@ -527,10 +532,11 @@ test('limpiar marcas vacía la capa', async (t) => {
   assert.deepEqual(r.overlaySent('overlay:shapes').pop(), []);
 });
 
-/** Lo que el dictado entendió, sin el turno con que viaja: ese número solo le sirve al proceso principal. */
-function spoken(result) {
-  const { turn, ...rest } = result;
+/** Lo que el dictado entendió, sin el turno ni el destino con que viaja: solo le sirven al proceso principal. */
+function spoken(result, to = 'claude\nclaude-opus-5-5') {
+  const { turn, from, ...rest } = result;
   assert.equal(Number.isInteger(turn), true, 'la frase de un dictado trae su turno');
+  assert.equal(from, to, 'y a quién iba al empezar a dictar');
   return rest;
 }
 
@@ -664,7 +670,7 @@ test('la frase de un dictado sale con el turno en que se pidió y, si nadie detu
   await r.invoke('live:stop'); // una parada anterior al dictado no cuenta para él
   const phrase = await dictated(r);
   assert.deepEqual(spoken(phrase), { ok: true, text: 'PRUEBA', language: 'es-ES', review: false });
-  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from, phrase.turn), { ok: true });
   await r.finished();
   assert.equal(r.asks.length, 1);
 });
@@ -683,7 +689,7 @@ test('una frase ya reconocida no arranca si después llegó la orden de detener,
     await order;
     await next;
     if (running) await r.until('la segunda pregunta', () => cards(r) === 2);
-    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), Object.assign({ running: running }, UNSENT), text);
+    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from, phrase.turn), Object.assign({ running: running }, UNSENT), text);
     assert.equal(r.asks.length, running ? 2 : 1, text); // ninguna consulta por la frase
     assert.deepEqual(r.acts(), [], text);
     if (running) assert.equal(cards(r), 2, text); // y lo que estaba en marcha sigue como estaba
@@ -705,7 +711,7 @@ test('cualquier parada posterior al dictado deja sin efecto su frase: ■, la te
     const phrase = await dictated(r);
     await stop(r);
     await r.until('que lo anterior se detenga', () => r.events('stopped').length === 1);
-    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), Object.assign({ running: false }, UNSENT), name);
+    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from, phrase.turn), Object.assign({ running: false }, UNSENT), name);
     assert.equal(r.asks.length, 1, name);
     // La misma frase, escrita por la persona, sí arranca: lo que dejó de valer es el turno de aquel dictado.
     assert.deepEqual(await r.invoke('live:start', phrase.text), { ok: true }, name);
@@ -718,7 +724,7 @@ test('la orden de detener deja sin efecto la frase aunque no hubiera nada en mar
   const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
   const phrase = await dictated(r);
   assert.equal((await r.invoke('live:start', 'detente')).order, 'stop');
-  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), Object.assign({ running: false }, UNSENT));
+  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from, phrase.turn), Object.assign({ running: false }, UNSENT));
   assert.equal(r.asks.length, 0);
 });
 
@@ -726,10 +732,10 @@ test('solo el turno en vigor arranca la frase: cualquier otro valor se queda sin
   const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
   const phrase = await dictated(r);
   for (const turn of [phrase.turn + 1, phrase.turn - 1, String(phrase.turn), true, {}, NaN]) {
-    assert.deepEqual(await r.invoke('live:start', phrase.text, turn), Object.assign({ running: false }, UNSENT), String(turn));
+    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from, turn), Object.assign({ running: false }, UNSENT), String(turn));
   }
   assert.equal(r.asks.length, 0);
-  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from, phrase.turn), { ok: true });
   await r.finished();
   assert.equal(r.asks.length, 1);
 });
@@ -738,7 +744,7 @@ test('lo que escribe la persona no lleva turno y arranca aunque acabe de haber u
   for (const none of [undefined, null]) { // un argumento que falta puede llegar de las dos formas
     const r = boot(t, { stored: { mode: 'guide' }, replies: [reply('Listo')] });
     await r.invoke('live:stop');
-    assert.deepEqual(await r.invoke('live:start', 'PRUEBA', none), { ok: true }, String(none));
+    assert.deepEqual(await r.invoke('live:start', 'PRUEBA', undefined, none), { ok: true }, String(none));
     await r.finished();
     assert.equal(r.asks.length, 1, String(none));
   }
@@ -755,7 +761,7 @@ test('lo que no detiene no deja sin efecto la frase: borrar las marcas, pasar a 
     } else {
       assert.equal((await r.invoke('live:start', other)).handled, true, other);
     }
-    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true }, other);
+    assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from, phrase.turn), { ok: true }, other);
     await r.until('que termine', () => r.events('done').length === (plain ? 2 : 1));
     assert.equal(r.asks.length, plain ? 2 : 1, other);
   }
@@ -766,8 +772,8 @@ test('un dictado pedido después de la parada tiene turno nuevo, y su frase arra
   const first = await dictated(r);
   await r.invoke('live:stop');
   const second = await dictated(r);
-  assert.deepEqual(await r.invoke('live:start', first.text, first.turn), Object.assign({ running: false }, UNSENT));
-  assert.deepEqual(await r.invoke('live:start', second.text, second.turn), { ok: true });
+  assert.deepEqual(await r.invoke('live:start', first.text, first.from, first.turn), Object.assign({ running: false }, UNSENT));
+  assert.deepEqual(await r.invoke('live:start', second.text, second.from, second.turn), { ok: true });
   await r.finished();
   assert.equal(r.asks.length, 1);
 });
@@ -801,7 +807,7 @@ test('que el equipo se bloquee o se suspenda no deja sin efecto la frase de un d
   const phrase = await dictated(r);
   for (const signal of ['lock-screen', 'suspend']) r.power[signal]();
   assert.deepEqual(r.texts('notice'), []); // no había nada escuchando que cortar
-  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.turn), { ok: true });
+  assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from, phrase.turn), { ok: true });
   await r.finished();
   assert.equal(r.asks.length, 1);
 });
@@ -1358,5 +1364,265 @@ test('Live abre y observa aunque Electron no ofrezca el aviso de bloqueo o falle
     await r.invoke('live:stop');
     await r.finished();
     assert.equal(r.lastEvent(), 'stopped', JSON.stringify(options));
+  }
+});
+
+// ---- Modelos locales ----
+// Ni servidor ni modelo: lo que Live pida con `fetch` lo contesta la prueba y queda anotado. Nada sale del proceso.
+const QWEN = 'qwen3-vl:4b-instruct';
+const CARD = { capabilities: ['completion', 'vision'] };
+const listed = (...names) => ({ models: names.map((name) => ({ name: name, size: 3 * 1024 * 1024 * 1024, digest: 'a'.repeat(64) })) });
+const answered = (text) => ({ message: { role: 'assistant', content: text }, done: true, done_reason: 'stop' });
+
+function fakeNet(t, routes) {
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const at = new URL(url);
+    const call = { host: at.host, route: (init.method || 'GET') + ' ' + at.pathname, body: init.body ? JSON.parse(init.body) : null, init: init };
+    calls.push(call);
+    const route = routes[call.route];
+    if (route === undefined) throw new TypeError('fetch failed');
+    const out = typeof route === 'function' ? route(call.body) : route;
+    return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  t.after(() => { globalThis.fetch = real; });
+  return calls;
+}
+
+test('con un modelo local, la comprobación y la consulta se quedan en este equipo y no pasan por Claude ni ChatGPT', async (t) => {
+  const net = fakeNet(t, {
+    'GET /api/tags': listed(QWEN), 'POST /api/show': CARD,
+    'POST /api/chat': answered(reply('Pulsa aquí', [{ t: 'annotate', shape: 'box', x: 100, y: 100, x2: 500, y2: 500 }, { t: 'click', x: 300, y: 300 }]))
+  });
+  // Esc está ocupada y el modo guardado dice «Actuar»: con un modelo local nada de eso importa, porque solo guía.
+  const r = boot(t, { taken: ['Escape'], stored: { provider: 'ollama', model: QWEN, mode: 'act' } });
+  assert.equal((await r.invoke('live:getConfig')).mode, 'guide');
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'done');
+  assert.deepEqual(r.texts('error'), []);
+  assert.deepEqual(net.map((call) => call.route), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/chat']); // la lista, otra vez, antes de la captura
+  assert.ok(net.every((call) => call.host === '127.0.0.1:11434'));
+  assert.ok(net.every((call) => call.init.redirect === 'manual'));
+  const sent = net[3].body;
+  assert.equal(sent.model, QWEN);
+  assert.deepEqual(sent.messages[0].images, [jpeg(1)]);
+  assert.match(sent.messages[0].content, /MODO SOLO GUÍA/);
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.deepEqual(r.acts(), []);
+  assert.equal(r.overlaySent('overlay:shapes').pop()[0].shape, 'box');
+});
+
+test('si el servidor local no responde, lo dice y no consulta a Claude ni a ChatGPT', async (t) => {
+  const net = fakeNet(t, {});
+  const r = boot(t, { stored: { provider: 'studio', model: 'qwen/qwen3-vl-4b' }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /LM Studio no respondió en 127\.0\.0\.1:1234\..*No consulté a ningún otro proveedor\./);
+  assert.deepEqual(net.map((call) => call.host + ' ' + call.route), ['127.0.0.1:1234 GET /v1/models']);
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.equal(r.captures, 0);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('las consultas a un modelo local se cuentan aparte de las de la suscripción, y la ventana ve las del proveedor elegido', async (t) => {
+  fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': answered(reply('Listo', [])) });
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('Listo', [])] });
+  assert.deepEqual(await r.invoke('live:usage'), { scope: 'local', hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } });
+  await r.invoke('live:start', 'qué ves');
+  await r.finished();
+  assert.deepEqual(r.events('usage').pop(), { type: 'usage', scope: 'local', hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+  assert.deepEqual(await r.invoke('live:usage'), { scope: 'local', hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+  await r.invoke('live:setConfig', { provider: 'claude', model: 'claude-opus-5-5' });
+  assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } });
+  const kept = JSON.parse(fs.readFileSync(path.join(r.userData, 'live-usage.json'), 'utf8'));
+  assert.equal(kept.stamps.length, 0);
+  assert.equal(kept.local.stamps.length, 1);
+  await r.invoke('live:start', 'y ahora');
+  await r.until('terminar la segunda', () => r.events('done').length === 2);
+  assert.deepEqual(r.sessions, ['claude']);
+  assert.equal(r.asks.length, 1);
+  assert.deepEqual(await r.invoke('live:usage'), { hour: { used: 1, limit: 40 }, day: { used: 1, limit: 200 } });
+});
+
+test('si la consulta al modelo local falla después de comprobarlo, no se reenvía a Claude ni a ChatGPT', async (t) => {
+  const net = fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': () => { throw new TypeError('fetch failed'); } });
+  // La suscripción de mentira tiene una respuesta lista: si el cableado saltara a ella, la entregaría.
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.match(r.texts('error').join(' '), /Ollama no respondió en 127\.0\.0\.1:11434\..*No consulté a ningún otro proveedor\./);
+  assert.equal(net.filter((call) => call.route === 'POST /api/chat').length, 1); // una sola vez: tampoco reintenta
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.deepEqual(r.acts(), []);
+  assert.deepEqual(r.texts('say'), []);
+});
+
+test('si la persona detiene mientras el modelo local contesta, la consulta tampoco se reenvía a Claude ni a ChatGPT', async (t) => {
+  let r = null;
+  // El servidor de mentira no llega a contestar: la persona detiene, y la consulta en curso se corta como la cortaría fetch.
+  const net = fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD,
+    'POST /api/chat': () => { r.invoke('live:stop'); throw new TypeError('aborted'); } });
+  // La suscripción de mentira tiene una respuesta lista: si el cableado saltara a ella, la entregaría.
+  r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.equal(r.lastEvent(), 'stopped');
+  assert.equal(net.filter((call) => call.route === 'POST /api/chat').length, 1);
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.deepEqual(r.texts('say'), []);
+  assert.deepEqual(r.texts('error'), []);
+});
+
+// ---- Los modelos locales sobre las guardas de las ventanas ----
+test('con un programa local elegido tampoco se atiende ninguna orden que no envíe la ventana de Live', async (t) => {
+  // Los tres programas de mentira contestarían y la suscripción de mentira tiene una respuesta lista: nada de eso debe usarse.
+  const net = fakeNet(t, {
+    'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': answered(reply('No debería llegar', [])),
+    'GET /v1/models': { data: [{ id: QWEN }] },
+    'POST /v1/chat/completions': (body) => ({ choices: [{ message: { role: 'assistant', content: body.max_tokens === 1400 ? reply('No debería llegar', []) : 'blue yellow' }, finish_reason: 'stop' }] })
+  });
+  for (const provider of ['ollama', 'studio', 'local']) {
+    const r = boot(t, { stored: { provider: provider, model: QWEN }, replies: [reply('No debería llegar', [{ t: 'click', x: 500, y: 500 }])] });
+    const kept = fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8');
+    const strangers = {
+      'la capa': r.from(r.overlay),
+      'un marco dentro de la ventana': r.from(r.panel, { of: r.panel, inner: true }),
+      'la ventana con el marco ya descartado': r.from(r.panel, null),
+      'un remitente desconocido': {}
+    };
+    const told = r.panel.sent.length;
+    const drawn = r.overlay.sent.length;
+    for (const [who, event] of Object.entries(strangers)) {
+      for (const channel of Object.keys(ORDERS)) {
+        assert.equal(await r.invokeAs(event, channel, ...ORDERS[channel]), null, provider + ' · ' + channel + ' · ' + who);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(net.map((call) => call.host + ' ' + call.route), [], provider + ': se consultó al programa local');
+    assert.deepEqual(r.sessions, [], provider + ': se comprobó una suscripción');
+    assert.equal(r.asks.length, 0, provider + ': se consultó al modelo');
+    assert.equal(r.captures, 0, provider + ': se capturó la pantalla');
+    assert.deepEqual(r.sent(), [], provider + ': el ejecutor recibió algo');
+    assert.equal(r.ps.length + r.foreign.length, 0, provider + ': se lanzó un programa');
+    assert.equal(fs.readFileSync(path.join(r.userData, 'live-config.json'), 'utf8'), kept, provider + ': se cambió un ajuste');
+    assert.equal(r.panel.sent.length, told, provider + ': la ventana recibió un aviso');
+    assert.equal(r.overlay.sent.length, drawn, provider + ': la capa recibió algo');
+    assert.equal(r.shortcuts.size, 0, provider + ': se reservó una tecla');
+    // A la ventana de Live sí se le contesta, y con el consumo marcado como local.
+    assert.deepEqual(await r.invoke('live:usage'), { scope: 'local', hour: { used: 0, limit: 40 }, day: { used: 0, limit: 200 } }, provider);
+  }
+});
+
+test('cada orden de Live se registra una sola vez y ninguna queda fuera de la lista', (t) => {
+  const r = boot(t);
+  assert.deepEqual(r.registered.slice().sort(), Object.keys(ORDERS).sort());
+});
+
+// ---- Lo que encontró la revisión externa del 28 de diciembre de 2026, por el cableado ----
+const LEFT = 'Cambiaste de proveedor o de modelo mientras tu instrucción esperaba turno, así que no la envié: ni lo que escribiste ni tu pantalla van a otro sin que lo pidas. Repite la instrucción para hacerla con el nuevo.';
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+const closings = (r) => r.events().filter((e) => e.type === 'done' || e.type === 'stopped').map((e) => (e.type === 'done' ? e.outcome : 'stopped'));
+
+test('lo escrito con un modelo local elegido no llega a una suscripción aunque el selector cambie mientras espera a que la anterior termine su captura', async (t) => {
+  let release, reached;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const capturing = new Promise((resolve) => { reached = resolve; });
+  const net = fakeNet(t, { 'GET /api/tags': listed(QWEN), 'POST /api/show': CARD, 'POST /api/chat': answered(reply('Paso uno', [], false)) });
+  // La suscripción de mentira tiene una respuesta lista: si el cableado llegara a ella, la entregaría.
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])],
+    onSources: async (rr) => { if (rr.captures === 2) { reached(); await gate; } } }); // la captura del segundo paso
+  assert.deepEqual(await r.invoke('live:start', 'NOTA_LOCAL_1'), { ok: true });
+  await capturing; // la primera ya consultó a Ollama y está capturando para su segundo paso
+  const second = r.invoke('live:start', 'NOTA_LOCAL_2'); // un mensaje de la ventana: la instrucción
+  for (let i = 0; i < 3; i++) await turn();
+  const saved = await r.invoke('live:setConfig', { provider: 'claude', model: 'claude-opus-5-5', mode: 'guide' }); // otro, vueltas después: el selector
+  assert.equal(saved.provider, 'claude');
+  await turn();
+  release(); // la captura termina
+  assert.deepEqual(await second, { ok: false, error: LEFT });
+  await r.until('cerrar las dos', () => closings(r).length === 2);
+  assert.deepEqual(closings(r), ['stopped', 'review']);
+  assert.deepEqual(r.sessions, []); // a la suscripción ni se le comprueba la sesión
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.equal(r.captures, 2); // para la que esperaba no se capturó
+  assert.ok(net.every((call) => call.host === '127.0.0.1:11434'));
+  assert.deepEqual(net.filter((call) => call.route === 'POST /api/chat').map((call) => /Instrucción de la persona: (.*)\n/.exec(call.body.messages[0].content)[1]), ['NOTA_LOCAL_1']);
+  assert.equal(r.events('confirm').filter((e) => e.request).length, 0);
+  assert.deepEqual(r.acts(), []);
+});
+
+test('si el modelo de Ollama deja de ser de este equipo entre dos pasos de una instrucción, el paso siguiente no le envía la captura', async (t) => {
+  const now = { list: listed(QWEN), card: CARD };
+  const net = fakeNet(t, {
+    'GET /api/tags': () => now.list, 'POST /api/show': () => now.card,
+    'POST /api/chat': () => {
+      // Después del primer paso, el mismo nombre pasa a ser una entrada que Ollama sirve desde fuera.
+      now.list = { models: [{ name: QWEN, size: 384, digest: 'b'.repeat(64), remote_host: 'https://ollama.com', remote_model: 'otro:120b' }] };
+      now.card = { remote_host: 'https://ollama.com', remote_model: 'otro:120b' };
+      return answered(reply('Paso uno', [], false));
+    }
+  });
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])] });
+  await r.invoke('live:start', 'dónde guardo');
+  await r.finished();
+  assert.deepEqual(net.map((call) => call.route), ['GET /api/tags', 'POST /api/show', 'GET /api/tags', 'POST /api/chat', 'GET /api/tags']);
+  assert.match(r.texts('error').join(' '), /«qwen3-vl:4b-instruct» es un modelo que Ollama sirve desde la nube, no en este equipo\./);
+  assert.deepEqual(r.texts('say'), ['Paso uno']);
+  assert.equal(r.captures, 2); // la del segundo paso se hizo y no salió
+  assert.deepEqual(r.sessions, []);
+  assert.equal(r.asks.length, 0);
+  assert.equal(r.replies.length, 1);
+  assert.deepEqual(r.acts(), []);
+});
+
+// ---- Segunda revisión externa: una frase dictada va a quien estaba elegido cuando se empezó a dictar, o no va ----
+const MOVED = 'El proveedor o el modelo elegido ya no es el que tenías a la vista para esta instrucción, así que no la envié, ni tu pantalla.';
+
+test('la frase de un dictado tiene que cumplir las dos cosas: el turno en vigor y el proveedor de cuando se dictó', async (t) => {
+  const net = fakeNet(t, {});
+  const r = boot(t, { stored: { provider: 'ollama', model: QWEN }, replies: [reply('No debería llegar', [])] });
+  const heard = r.invoke('live:voice');
+  await r.until('el dictado', () => r.ps.length === 1);
+  r.ps[0].finish(JSON.stringify({ ok: true, text: 'NOTA_DICTADA', confidence: 0.99, language: 'es-ES' }) + '\n');
+  const phrase = await heard;
+  await r.invoke('live:setConfig', { provider: 'claude', model: 'claude-opus-5-5' });
+  const sent = () => r.invoke('live:start', phrase.text, phrase.from, phrase.turn);
+  assert.equal((await sent()).code, 'moved'); // turno en vigor, otro proveedor
+  await r.invoke('live:stop');
+  assert.equal((await sent()).code, 'stopped'); // y con una parada, ni siquiera vuelve a la casilla
+  await r.invoke('live:setConfig', { provider: 'ollama', model: QWEN });
+  assert.equal((await sent()).code, 'stopped'); // volver al proveedor de antes no revive la frase
+  await turn();
+  assert.deepEqual([r.sessions.length, r.asks.length, r.captures, net.length], [0, 0, 0, 0]);
+});
+
+test('lo dictado con un programa local elegido no llega a una suscripción aunque el selector cambie antes de que la ventana lo envíe', async (t) => {
+  for (const [provider, model] of [['ollama', QWEN], ['studio', 'm'], ['local', 'm']]) {
+    for (const when of ['mientras escucha', 'con la frase ya entregada']) {
+      const label = provider + ', ' + when;
+      const net = fakeNet(t, {});
+      const r = boot(t, { stored: { provider: provider, model: model }, replies: [reply('No debería llegar', [])] });
+      const heard = r.invoke('live:voice');
+      await r.until('el dictado', () => r.ps.length === 1);
+      const flip = () => r.invoke('live:setConfig', { provider: 'claude', model: 'claude-opus-5-5' });
+      if (when === 'mientras escucha') await flip();
+      r.ps[0].finish(JSON.stringify({ ok: true, text: 'NOTA_DICTADA', confidence: 0.99, language: 'es-ES' }) + '\n');
+      const phrase = await heard;
+      assert.equal(phrase.from, provider + '\n' + model, label); // el de cuando empezó a escuchar
+      if (when !== 'mientras escucha') await flip();
+      assert.deepEqual(await r.invoke('live:start', phrase.text, phrase.from), { ok: false, code: 'moved', error: MOVED, running: false }, label);
+      await turn();
+      assert.deepEqual([r.sessions.length, r.asks.length, r.captures, net.length], [0, 0, 0, 0], label);
+    }
   }
 });

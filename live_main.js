@@ -14,6 +14,7 @@ const { createRunner, sleep } = require('./lib/live_loop');
 const { createBudget } = require('./lib/live_budget');
 const { createConfirm, CONFIRM_KEY } = require('./lib/live_confirm');
 const liveConfig = require('./lib/live_config');
+const liveLocal = require('./lib/live_local');
 const screens = require('./lib/live_screens');
 const shield = require('./lib/live_shield');
 const guard = require('./lib/live_guard');
@@ -264,10 +265,13 @@ function setup() {
     registerKey: (key, press) => globalShortcut.register(key, press),
     unregisterKey: (key) => globalShortcut.unregister(key)
   });
+  // Los modelos locales tienen su propio cliente, que solo habla con este equipo. Una consulta va al proveedor
+  // elegido y a ningún otro: si ese falla, la instrucción termina con el error, sin probar el siguiente.
+  const local = liveLocal.createLocal();
   runner = createRunner({
     config: () => config,
-    sessionStatus: (provider) => subs.sessionStatus(provider),
-    ask: (request) => subs.ask(request),
+    sessionStatus: (provider, options) => (liveLocal.supported(provider) ? local.sessionStatus(provider, options) : subs.sessionStatus(provider)),
+    ask: (request) => (liveLocal.supported(request.provider) ? local.ask(request) : subs.ask(request)),
     screens: allScreens,
     pickScreen: (claim) => { saveConfig({ screen: claim }); syncScreens(); },
     // «solo guía» escrita o dictada: se guarda como si se hubiera escogido en el selector, y la ventana lo refleja.
@@ -338,9 +342,10 @@ async function dictate() {
   listening = true;
   const turn = cuts; // la frase sale con el turno en que se pidió: `live:start` lo compara con el que esté en vigor
   try {
+    const from = runner.addressee(); // la frase es para quien está elegido al empezar a escuchar: ver start() en lib/live_loop.js
     send({ type: 'status', text: voice.listeningText(config.voiceLanguage) });
     const heard = await runListen({ language: config.voiceLanguage }, VOICE_TIMEOUT_MS, (cut) => { hush = cut; });
-    return heard.ok ? Object.assign({}, heard, { turn: turn }) : heard;
+    return heard.ok ? Object.assign({}, heard, { from: from, turn: turn }) : heard;
   } finally { listening = false; hush = null; }
 }
 
@@ -360,17 +365,18 @@ function registerIpc() {
   ipcReady = true;
   ipcMain.handle('live:getConfig', own(() => loadConfig()));
   ipcMain.handle('live:setConfig', own((_e, patch) => saveConfig(patch)));
-  ipcMain.handle('live:start', own((_e, instruction, turn) => {
+  ipcMain.handle('live:start', own((_e, instruction, from, turn) => {
     // La frase de un dictado llega con su turno. Si después hubo una parada, por la vía que sea, no arranca, y eso
     // se decide aquí, que es donde se reconocen todas. Lo que escribe la persona no trae turno.
     if (turn !== undefined && turn !== null && turn !== cuts) return Object.assign(voice.stopped(), { running: runner.running() });
     shielded = null; // cada instrucción vuelve a comprobar qué deja Windows fuera de las capturas
-    return runner.start(instruction);
+    return runner.start(instruction, from);
   }));
   ipcMain.handle('live:stop', own(() => { stopLoop(); return { ok: true }; }));
   ipcMain.handle('live:clear', own(() => { runner.clear(); return { ok: true }; }));
   ipcMain.handle('live:confirm', own((_e, reply) => ({ ok: Boolean(reply && typeof reply === 'object' && confirm.answer(reply.id, reply.allow === true)) })));
-  ipcMain.handle('live:usage', own(() => budget.usage()));
+  // El contador del proveedor elegido: las consultas locales no gastan el tope de la suscripción, ni al revés.
+  ipcMain.handle('live:usage', own(() => (liveLocal.supported(config.provider) ? Object.assign({ scope: 'local' }, budget.local.usage()) : budget.usage())));
   ipcMain.handle('live:voice', own(() => dictate()));
   ipcMain.handle('live:voiceCheck', own(() => checkMicrophone()));
   ipcMain.handle('live:screens', own(() => screens.panel(allScreens(), config.screen)));

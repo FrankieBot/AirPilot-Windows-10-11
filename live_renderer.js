@@ -7,6 +7,7 @@ const input = $('#instruction');
 let busy = false;
 let question = null; // pregunta de permiso que está en pantalla
 let countdown = null;
+let stored = null; // los últimos ajustes que el proceso principal confirmó
 let halts = 0; // veces que la persona detuvo desde esta ventana: un dictado pedido antes ya no escribe ni envía nada
 let heard = null; // la frase dictada que espera revisión en la casilla, con el turno de su dictado
 
@@ -24,9 +25,22 @@ function setBusy(value) {
   statusEl.classList.toggle('on', value);
 }
 
+// Los proveedores que son un programa en este mismo equipo. La lista manda en lib/live_local.js; una prueba las compara.
+const LOCAL_PROVIDERS = ['ollama', 'studio', 'local'];
+
+/** El consumo del proveedor elegido. El de un modelo local va rotulado: no gasta el tope de la suscripción. */
 function showUsage(usage) {
   if (!usage || !usage.hour || !usage.day) return;
-  $('#usage').textContent = 'Consultas: ' + usage.hour.used + '/' + usage.hour.limit + ' esta hora · ' + usage.day.used + '/' + usage.day.limit + ' en 24 h';
+  $('#usage').textContent = (usage.scope === 'local' ? 'Consultas locales: ' : 'Consultas: ')
+    + usage.hour.used + '/' + usage.hour.limit + ' esta hora · ' + usage.day.used + '/' + usage.day.limit + ' en 24 h';
+}
+
+/**
+ * Mientras una instrucción corre, el rótulo es el del proveedor con el que empezó. Al acabar se vuelve a pedir, para
+ * que sea el del proveedor que quedó elegido si la persona lo cambió a mitad.
+ */
+async function refreshUsage() {
+  try { showUsage(await window.liveApi.usage()); } catch { /* queda el último consumo que se enseñó */ }
 }
 
 /** El selector de pantalla solo aparece con más de una. Elegir ahí es lo mismo que escribir «pantalla N». */
@@ -97,7 +111,13 @@ window.liveApi.onEvent((ev) => {
   } else if (ev.type === 'usage') { showUsage(ev); }
   else if (ev.type === 'confirm') { showQuestion(ev.request); }
   else if (ev.type === 'screens') { showScreens(ev); }
-  else if (ev.type === 'mode') { $('#mode').value = ev.mode === 'guide' ? 'guide' : 'act'; }
+  else if (ev.type === 'mode') {
+    // El proceso principal ya guardó ese modo: también es lo último confirmado. Si no, un guardado que falle después
+    // repintaría el de antes, y el cambio siguiente de cualquier ajuste lo guardaría.
+    const mode = ev.mode === 'guide' ? 'guide' : 'act';
+    $('#mode').value = mode;
+    if (stored) stored = Object.assign({}, stored, { mode: mode });
+  }
   else if (ev.type === 'trace') { addLine('info', ev.text); }
   else if (ev.type === 'done' && ev.outcome === 'joined') {
     // Se le sumó una instrucción, que arranca enseguida: el trabajo sigue y la ventana sigue ocupada.
@@ -105,12 +125,13 @@ window.liveApi.onEvent((ev) => {
   }
   else if (ev.type === 'done') {
     setBusy(false);
+    refreshUsage();
     // 'ended': una observación que terminó sin fallo (la cerró el modelo, un tope sin renovar o el bloqueo del equipo).
     statusEl.textContent = ev.outcome === 'complete' ? 'Listo'
       : ev.outcome === 'limit' ? 'Límite de pasos alcanzado'
         : ev.outcome === 'ended' ? 'Observación terminada' : 'Revisar';
   }
-  else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; }
+  else if (ev.type === 'stopped') { setBusy(false); statusEl.textContent = 'Detenido'; refreshUsage(); }
 });
 
 /** La casilla guarda, sin que nadie la haya cambiado, la frase dictada que espera revisión. */
@@ -132,21 +153,36 @@ function halt() {
   window.liveApi.stop();
 }
 
+/** El proveedor y el modelo que la ventana enseña ahora, en la forma en que el bucle nombra a quién va una instrucción. */
+function aimed() {
+  return $('#provider').value + '\n' + $('#model').value.trim();
+}
+
 /**
- * Envía una instrucción a Live. `turn` es el turno del dictado del que salió la frase: con él, Live no la arranca si
- * después de pedir aquel dictado hubo una parada, la viera o no esta ventana. Lo que escribe la persona no lleva turno.
+ * Envía una instrucción a Live. `from` es lo que la persona tenía elegido a la vista, al enviarla o al empezar a
+ * dictarla: si eso no llegó a guardarse, el bucle no la envía al que siga en uso. `turn` es el turno del dictado del
+ * que salió la frase: con él, Live no la arranca si después de pedir aquel dictado hubo una parada, la viera o no esta
+ * ventana. Lo que escribe la persona no lleva turno.
  */
-async function submit(text, turn) {
+async function submit(text, from, turn) {
   setBusy(true);
   addLine('you', text);
-  const res = await window.liveApi.start(text, turn);
+  const res = await window.liveApi.start(text, from, turn);
   if (res && res.code === 'stopped') {
     addLine('info', 'No la envié: detuviste después de dictarla.'); // no es un fallo que anunciar
     setBusy(Boolean(res.running));
     if (!busy) statusEl.textContent = 'Detenido';
   } else if (res && !res.ok) {
     addLine('error', res.error || 'No se pudo iniciar.');
-    setBusy(false);
+    setBusy(Boolean(res.running)); // una instrucción que no se envió no detiene lo que estuviera en marcha
+    if (res.code === 'moved' && !input.value) {
+      input.value = text;
+      if (turn !== undefined) heard = { text: text, turn: turn }; // si era dictada, sigue siéndolo: detener la retira
+      addLine('info', 'Quedó escrita en la casilla: revísala y pulsa Enter para enviarla al que está elegido ahora.');
+      input.focus();
+    } else if (res.code === 'moved') {
+      addLine('info', 'No la puse en la casilla porque tiene texto tuyo. Para usarla, escríbela o díctala otra vez.');
+    }
   } else if (res && res.handled && !res.running) {
     setBusy(false); // una orden que Live resolvió sin el modelo: no quedó ninguna instrucción en marcha
     statusEl.textContent = res.order === 'stop' ? 'Detenido' : 'Listo';
@@ -162,7 +198,7 @@ function send() {
   const turn = waits() ? heard.turn : undefined;
   heard = null;
   input.value = '';
-  submit(text, turn);
+  submit(text, aimed(), turn);
 }
 
 async function pickScreen() {
@@ -181,7 +217,7 @@ async function checkMicrophone() {
   box.hidden = !box.textContent;
 }
 
-$('#send').addEventListener('click', send);
+$('#send').addEventListener('click', () => send());
 $('#stop').addEventListener('click', () => { halt(); statusEl.textContent = 'Deteniendo…'; });
 $('#clear').addEventListener('click', () => window.liveApi.clear());
 $('#allow').addEventListener('click', () => answer(true));
@@ -190,6 +226,7 @@ $('#screen').addEventListener('change', pickScreen);
 $('#voice').addEventListener('click', async () => {
   const button = $('#voice');
   const asked = halts;
+  const target = aimed();
   button.disabled = true;
   try {
     const res = await window.liveApi.voice();
@@ -207,7 +244,7 @@ $('#voice').addEventListener('click', async () => {
     const free = !input.value.trim() || waits();
     if (free) { input.value = ''; heard = null; }
     if (!res.review) {
-      submit(res.text, res.turn); // clara: se envía al llegar, sin pasar por la casilla
+      submit(res.text, target, res.turn); // clara: se envía al llegar, sin pasar por la casilla
     } else if (free) {
       heard = { text: res.text, turn: res.turn };
       input.value = res.text;
@@ -230,11 +267,34 @@ async function init() {
     pace: $('#pace'), voiceLanguage: $('#voiceLanguage'), perHour: $('#perHour'), perDay: $('#perDay'),
     watchEvery: $('#watchEvery'), watchAsks: $('#watchAsks'), watchMinutes: $('#watchMinutes')
   };
+  const modeTitle = fields.mode.title;
+  const effortTitle = fields.effort.title;
+  // El modelo que cada proveedor tenía escrito mientras la ventana está abierta. Un nombre local no vale para una
+  // suscripción, ni el de un programa para otro: al cruzar, el cuadro muestra el del proveedor elegido, o queda vacío.
+  // Entre Claude y ChatGPT lo escrito se conserva, como siempre; solo si el cuadro llega vacío vuelve el que tenía.
+  const models = {};
+  let shown = ''; // el proveedor al que pertenece lo que hay en el cuadro del modelo
+  let flying = 0; // guardados que salieron y todavía no han contestado
+  let latest = 0; // el número del último guardado que salió
+  let settled = 0; // el número del guardado más reciente que el proceso principal confirmó
+  const isLocal = (provider) => LOCAL_PROVIDERS.includes(provider);
+  // Un modelo local solo guía: el modo queda a la vista y sin poder cambiarse, y el razonamiento no se le envía.
+  const lock = (provider) => {
+    const onDevice = isLocal(provider);
+    fields.mode.disabled = onDevice;
+    fields.mode.title = onDevice ? 'Un modelo local solo guía: indica en pantalla y no toca el ratón ni el teclado.' : modeTitle;
+    fields.effort.disabled = onDevice;
+    fields.effort.title = onDevice ? 'El razonamiento solo se elige con Claude o ChatGPT.' : effortTitle;
+    fields.model.placeholder = onDevice ? 'nombre exacto del modelo local' : 'modelo';
+  };
   const fill = (cfg) => {
+    stored = cfg;
     fields.provider.value = cfg.provider || 'claude';
+    shown = fields.provider.value;
     fields.model.value = cfg.model || '';
     fields.effort.value = cfg.effort || 'max';
     fields.mode.value = cfg.mode || 'act';
+    lock(fields.provider.value);
     fields.pace.value = String(cfg.paceMs || 400);
     fields.voiceLanguage.value = cfg.voiceLanguage || 'es';
     fields.perHour.value = String(cfg.limits ? cfg.limits.perHour : '');
@@ -244,14 +304,49 @@ async function init() {
     fields.watchMinutes.value = String(cfg.watch ? cfg.watch.minutes : '');
   };
   const save = async () => {
-    fill(await window.liveApi.setConfig({
-      provider: fields.provider.value, model: fields.model.value, effort: fields.effort.value, mode: fields.mode.value,
-      paceMs: Number(fields.pace.value), voiceLanguage: fields.voiceLanguage.value,
-      limits: { perHour: Number(fields.perHour.value), perDay: Number(fields.perDay.value) },
-      // Tal como están escritos: un campo vaciado no es un cero, y las reglas lo dejan como estaba.
-      watch: { everySec: fields.watchEvery.value, asks: fields.watchAsks.value, minutes: fields.watchMinutes.value }
-    }));
-    showUsage(await window.liveApi.usage());
+    const picked = fields.provider.value;
+    const written = fields.model.value.trim(); // un nombre hecho solo de espacios es un cuadro vacío
+    let model = written;
+    if (shown && picked !== shown) {
+      // El cuadro pasa a ser del proveedor elegido ahora, no cuando el guardado conteste: lo que se elija o se
+      // escriba entretanto ya es suyo, y lo que había escrito se le queda a quien lo tenía. Con el modo pasa lo
+      // mismo: un programa local lo deja en Solo guía en el momento, y por eso «Actuar» no vuelve solo si enseguida
+      // se elige una suscripción. Así, mientras ningún guardado falle, una ráfaga de cambios acaba igual que los
+      // mismos cambios hechos con calma.
+      if (isLocal(shown) || isLocal(picked) || !written) model = models[picked] || '';
+      models[shown] = written;
+      shown = picked;
+      fields.model.value = model;
+      if (isLocal(picked)) fields.mode.value = 'guide';
+      lock(picked);
+    }
+    const turn = ++latest;
+    flying += 1;
+    let saved = null;
+    let failed = false;
+    try {
+      saved = await window.liveApi.setConfig({
+        provider: picked, model: model, effort: fields.effort.value, mode: fields.mode.value,
+        paceMs: Number(fields.pace.value), voiceLanguage: fields.voiceLanguage.value,
+        limits: { perHour: Number(fields.perHour.value), perDay: Number(fields.perDay.value) },
+        // Tal como están escritos: un campo vaciado no es un cero, y las reglas lo dejan como estaba.
+        watch: { everySec: fields.watchEvery.value, asks: fields.watchAsks.value, minutes: fields.watchMinutes.value }
+      });
+    } catch (_error) {
+      failed = true;
+    }
+    flying -= 1;
+    // Cada guardado lleva la ventana entera. Si después de este salió otro, lo que este llevaba va también en aquel:
+    // solo se dice que no se guardó cuando el que falla es el último que salió.
+    if (failed) { if (turn === latest) addLine('error', 'No pude guardar ese ajuste. Lo dejé como estaba.'); }
+    else if (turn > settled) { settled = turn; stored = saved; }
+    // Mientras otro guardado siga en camino, la ventana es de lo que la persona está eligiendo: la respuesta de un
+    // guardado anterior no la devuelve a un proveedor que ya dejó ni le borra lo que escribió después. Cuando contesta
+    // el último se pinta una vez, con lo más reciente que el proceso principal confirmó. Así, si alguno no se guardó,
+    // la ventana tampoco se queda enseñando un ajuste que no es el que está en uso.
+    if (flying) return;
+    fill(stored);
+    await refreshUsage();
   };
   fill(await window.liveApi.getConfig());
   for (const field of Object.values(fields)) field.addEventListener('change', save);
