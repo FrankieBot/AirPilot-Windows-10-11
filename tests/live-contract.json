@@ -389,5 +389,86 @@
         ]
       }
     ]
+  },
+  "partial": {
+    "unit": "un texto de varias líneas sale como un lote de acciones (batch); si a medias la ventana activa deja de ser la esperada, el ejecutor se niega y dice en count cuántas acciones del lote hizo antes. arrived es lo que con ellas llegó al equipo, con cada Enter como un salto de línea, y pending lo que de eso queda escrito sin enviar (null: nada)",
+    "cases": [
+      {
+        "text": "uno\ndos",
+        "batch": [
+          {
+            "t": "type",
+            "text": "uno"
+          },
+          {
+            "t": "key",
+            "keys": "enter"
+          },
+          {
+            "t": "type",
+            "text": "dos"
+          }
+        ],
+        "count": 0,
+        "arrived": "",
+        "pending": null
+      },
+      {
+        "text": "uno\ndos",
+        "batch": [
+          {
+            "t": "type",
+            "text": "uno"
+          },
+          {
+            "t": "key",
+            "keys": "enter"
+          },
+          {
+            "t": "type",
+            "text": "dos"
+          }
+        ],
+        "count": 1,
+        "arrived": "uno",
+        "pending": "uno"
+      },
+      {
+        "text": "uno\ndos",
+        "batch": [
+          {
+            "t": "type",
+            "text": "uno"
+          },
+          {
+            "t": "key",
+            "keys": "enter"
+          },
+          {
+            "t": "type",
+            "text": "dos"
+          }
+        ],
+        "count": 2,
+        "arrived": "uno\n",
+        "pending": null
+      },
+      {
+        "text": "uno\n",
+        "batch": [
+          {
+            "t": "type",
+            "text": "uno"
+          },
+          {
+            "t": "key",
+            "keys": "enter"
+          }
+        ],
+        "count": 1,
+        "arrived": "uno",
+        "pending": "uno"
+      }
+    ]
   }
 }

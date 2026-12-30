@@ -360,6 +360,16 @@ class FocusTest(unittest.TestCase):
         self.assertEqual(desk.did("key"), [("key", 0, ord("a"), 0x4), ("key", 0, ord("a"), 0x6),
                                            ("key", 0x0D, 0, 0), ("key", 0x0D, 0, 0x2)])
 
+    def test_a_text_cut_short_reports_the_actions_of_its_batch_that_were_done(self):
+        # The same batches and counts the Node suite reads: Live takes the count as actions of the batch it sent.
+        for case in CONTRACT["partial"]["cases"]:
+            with self.subTest(text=case["text"], count=case["count"]):
+                desk = Desk(front=[FRONT] * case["count"] + [(555, 9)])  # another window is active from then on
+                self.assertEqual(self.refused({"actions": case["batch"], "expect": SEEN}, desk), ("focus", case["count"]))
+                pressed = [call for call in desk.did("key") if not call[3] & 0x2]  # key presses, not releases
+                arrived = "".join("\n" if vk == 0x0D else chr(scan) for _, vk, scan, _ in pressed)
+                self.assertEqual(arrived, case["arrived"])
+
     def test_it_gives_windows_a_moment_and_looks_again_before_each_further_action(self):
         desk = Desk()
         run({"actions": [{"t": "type", "text": "a"}, {"t": "type", "text": "b"}]}, desk)
