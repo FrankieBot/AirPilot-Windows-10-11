@@ -352,7 +352,7 @@ Después de una segunda revisión independiente del código, este cambio añade 
 
 Reglas que fijan las pruebas:
 
-1. **La orden de detener corta también el dictado.** «detente» y las demás frases de detener, escritas o dictadas, solas o detrás de «pantalla N», cierran el programa que escucha en cuanto Live las reconoce, sin esperar a que la instrucción en marcha suelte el equipo. La frase que ese dictado alcance a entregar después no se escribe en la casilla ni se envía. Para eso, la ventana espera la respuesta a todo lo que se envió mientras se escuchaba y solo después usa la frase dictada. «borra las marcas», «solo guía» y «pantalla N» sin más no cortan el dictado, y lo que se escribe sin detener tampoco lo descarta: la frase se envía después, en su orden.
+1. **La orden de detener corta también el dictado.** «detente» y las demás frases de detener, escritas o dictadas, solas o detrás de «pantalla N», cierran el programa que escucha en cuanto Live las reconoce, sin esperar a que la instrucción en marcha suelte el equipo. La frase que ese dictado alcance a entregar después no se escribe en la casilla ni se envía. Para eso, la ventana espera la respuesta a todo lo que se envió mientras se escuchaba y solo después usa la frase dictada. «borra las marcas», «solo guía» y «pantalla N» sin más no cortan el dictado, y lo que se escribe sin detener tampoco lo descarta: la frase se envía después, en su orden. (Desde el 30 de diciembre la ventana ya no espera esas respuestas: lo decide el proceso principal con el turno del dictado. Ver el apartado siguiente.)
 2. **Un bloqueo con la pregunta de observar delante deja sin efecto esa respuesta.** Si el equipo se bloquea o se suspende mientras la tarjeta que pide permiso para observar está en pantalla, un sí a esa tarjeta no vale: Live lo avisa y pregunta otra vez antes de empezar a mirar, las veces que haga falta. Un no se respeta sin volver a preguntar.
 
 Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **704 pruebas de JavaScript** (697 anteriores y 7 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
@@ -368,8 +368,40 @@ Fallos provocados a propósito en las líneas de este cambio: 20 (10 en el bucle
 **Lo que no cubre.**
 
 - **Nada de esto ha corrido en Windows ni dentro de Electron.** Tampoco se ha comprobado en un equipo en qué casos una tarjeta de Live sigue en pantalla después de un bloqueo o una suspensión: la regla 2 vale para cuando ocurra.
-- **Un dictado pedido después de enviar la orden de detener y antes de que Live la conteste se descarta con ella.** Se deja así: ante la duda, no se envía.
-- La frase dictada espera lo mismo que una instrucción escrita: a que lo anterior suelte el equipo y Live conteste lo último que se le envió.
+- **Un dictado pedido después de enviar la orden de detener y antes de que Live la conteste se descarta con ella.** Se deja así: ante la duda, no se envía. (Ya no aplica desde el 30 de diciembre: ver el apartado siguiente.)
+- La frase dictada espera lo mismo que una instrucción escrita: a que lo anterior suelte el equipo y Live conteste lo último que se le envió. (Ya no aplica desde el 30 de diciembre: ver el apartado siguiente.)
+
+## AirPilot Live · el turno del dictado y la casilla de quien escribe (30 de diciembre de 2026)
+
+Después de una tercera revisión independiente del código, este cambio precisa cómo se decide que la frase de un dictado ya no vale después de detener, que era la regla 1 del apartado anterior, y fija de quién es la casilla de la instrucción. No añade funciones.
+
+Reglas que fijan las pruebas:
+
+1. **Cada dictado lleva el turno en que se pidió, y detener cambia el turno.** El proceso principal cuenta las paradas que reconoce: ■, la tecla Esc con la ventana de Live delante o mientras Live la tiene reservada, enviar con la casilla vacía cuando hay algo en marcha y la orden de detener, escrita o dictada, sola o detrás de «pantalla N». La frase de un dictado vuelve a la ventana con el turno en que se pidió, y la ventana la envía con él. Si entre pedir el dictado y recibir su frase como instrucción hubo una parada, Live no la arranca. Lo decide el proceso principal al recibirla, que es donde se reconocen todas las paradas: no depende de que la ventana se haya enterado, ni de lo que el bucle conteste a la orden de detener, ni de lo que llegue detrás de ella. «borra las marcas», «solo guía», «pantalla N» sin más y una instrucción corriente no cambian el turno. Un dictado pedido después de la parada vale como siempre.
+2. **Lo que escribe la persona no lleva turno.** Una instrucción escrita arranca aunque acabe de haber una parada. Con turno, solo arranca la frase cuyo turno es exactamente el que está en vigor.
+3. **La frase dictada no espera a lo anterior.** Una frase clara se envía en cuanto llega, sin pasar por la casilla y sin esperar a que Live conteste lo que se le envió antes.
+4. **La casilla es de quien escribe.** Una frase dictada nunca sustituye lo que la persona tiene escrito, lo haya escrito antes o después de pedir el dictado. La frase clara no toca la casilla. La dudosa se pone en la casilla para revisarla solo si está vacía o si guarda, sin tocar, la frase dudosa anterior; si tiene texto de la persona, Live enseña en la conversación lo que oyó y deja la casilla como estaba.
+5. **La frase dudosa conserva su turno mientras nadie la cambie.** Enviada tal como llegó, sale con el turno de su dictado, y una parada posterior a ese dictado la deja sin efecto. Cambiada, es de quien la escribió y sale sin turno. Detener desde la ventana retira de la casilla la frase dudosa que nadie tocó y dice cuál era; lo que la persona escribió se queda.
+6. **Una frase que no arranca por una parada no se anuncia como un fallo.** La ventana lo dice con una línea de aviso y queda en «Detenido», o sigue ocupada si lo que quedó en marcha es otra instrucción.
+
+Resultado en el contenedor Linux (Node 22, Python 3.13 con Tk simulado): **720 pruebas de JavaScript** (704 anteriores, menos 2 que fijaban la espera que este cambio quita, más 18 nuevas) y **206 de Python** (sin cambios; 1 omitida a propósito fuera de Windows). Pasaron todas. Un resultado en Linux no demuestra el comportamiento en Windows.
+
+| Grupo | Casos | Evidencia y límite |
+| --- | --- | --- |
+| Cableado del proceso principal | 69 (antes 61) | El dictado entrega su frase con el turno en que se pidió; con ese turno arranca si nadie detuvo después y no arranca después de ■, de la tecla Esc reservada ni de la orden de detener, sola o detrás de «pantalla N», hubiera o no algo en marcha y llegue lo que llegue detrás de la orden; ningún otro valor de turno arranca; lo escrito, sin turno, arranca; «borra las marcas», «solo guía», «pantalla N» y una instrucción corriente no cambian el turno; un dictado pedido después de la parada arranca. Electron y PowerShell de mentira. |
+| Contrato de páginas | 55 (antes 47) | Ejecutando el script de la ventana y su puente con dobles que contestan cuando la prueba lo decide: la frase clara sale con su turno, sin esperar respuestas anteriores y sin tocar la casilla; lo escrito sale sin turno; la dudosa espera en la casilla solo si está libre, sale con su turno si nadie la cambió y sin él si se cambió; lo que la persona tiene escrito sigue en la casilla cuando llega una frase y cuando Live contesta una instrucción anterior; detener desde la ventana retira la frase dudosa sin tocar, lo dice y deja lo escrito; la negativa de Live se enseña como aviso; el puente entrega el turno al proceso principal. Sin navegador real. |
+
+Fallos provocados a propósito en las líneas de este cambio: 44 (19 en el proceso principal, 2 en el puente y 23 en la ventana). Las pruebas detectan 42. Los otros dos no cambian lo que hace el programa: uno toma el turno al terminar de escuchar en vez de al pedir el dictado, y una parada durante la escucha ya corta ese dictado; el otro repite una parada que el bucle ya hizo. En la primera pasada, uno de los de la ventana señaló una comprobación que faltaba, la del estado de la ventana cuando la frase dudosa no se pone en la casilla; se añadió y lo detecta. Los 37 del apartado del permiso de la observación se repitieron sobre este código y se detectan todos. De los 20 del apartado anterior, 10 siguen aplicando y se detectan; los otros 10 eran de líneas que este cambio sustituyó.
+
+Además, fuera del repositorio se ensayaron juntos la ventana, su puente y el proceso principal, con Electron, el reconocedor, el modelo y el ejecutor de mentira y la respuesta del dictado retenida a mitad de camino: 13 secuencias. En las 9 con una parada entre pedir el dictado y la llegada de su frase, la frase no produjo ninguna consulta ni ningún clic. En las 3 con un borrador escrito, el borrador siguió en la casilla. La de control, sin parada, hizo su consulta y su clic.
+
+**Lo que no cubre.**
+
+- **Nada de esto ha corrido en Windows ni dentro de Electron.** El orden en que se cruzan los mensajes entre la ventana y el proceso principal se ensayó con dobles.
+- **Una parada deja sin efecto también la frase dudosa que la persona ya tenía a la vista.** Si la parada no vino de la ventana, la frase sigue en la casilla y Live no la arranca al enviarla: lo dice, y hay que dictarla o escribirla otra vez. Es a propósito: después de detener, lo dictado antes no arranca.
+- **Una orden de detener dictada cuenta como cualquier otra frase dictada.** Si después de pedir ese dictado ya hubo otra parada, no se envía.
+- **La frase dudosa que no se pone en la casilla queda solo en la conversación.** Para usarla hay que escribirla o dictarla otra vez.
+- La ventana reconoce por su texto la frase dudosa que espera: si la persona la borra y escribe exactamente lo mismo, sigue contando como dictada.
 
 ## Diseño y límites de confianza
 
