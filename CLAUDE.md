@@ -16,6 +16,8 @@ El objetivo inicial era un asistente personal para Windows que le permita pedir 
 
 ### Cómo retomar la sesión
 
+Para revisar los controles de Live del PR #27, consulta [Validación del resultado](docs/Validacion-de-controles.md). El ensayo aislado distingue el cierre de la instrucción del estado observado y comprueba si la imagen y la lista de controles corresponden a la misma ventana.
+
 1. Identifica la raíz, la rama, el último commit y cambios locales. Si la versión es posterior a la indicada aquí, contrasta las diferencias y conserva el trabajo existente. Nunca restaures la rama a este commit solo para coincidir con la guía.
 2. Lee [README.md](README.md) para los flujos, [Verificacion.md](docs/Verificacion.md) para los límites comprobados, [Suscripciones.md](docs/Suscripciones.md) para las cuentas y [Referencias.md](docs/Referencias.md) para la investigación. Si una explicación y el código difieren, reproduce la diferencia y corrige la documentación.
 3. Ejecuta la línea base antes de cambiar código. Aísla el trabajo en una rama pequeña, por ejemplo `feat/overlay-target-validation`, si no existe una rama de trabajo acordada. Respeta los cambios ajenos, revisa el diff y mantén los datos privados fuera del repositorio.
